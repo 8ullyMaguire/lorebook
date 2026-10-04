@@ -46,6 +46,26 @@ Verified:
 - 117 cargo tests, `svelte-check` clean, clippy clean.
 - 11 end-to-end checks against a real `calibre` binary, in both directions.
 
+
+**Audit 2026-10-04.** Claims re-verified rather than trusted:
+
+| claim | measured |
+|---|---|
+| 117 cargo tests | **117 passed, 0 failed, 0 ignored** — exact |
+| clippy clean | `cargo clippy --workspace --all-targets`, no output |
+| tree clean | 0 modified |
+
+The 6.8 GB this repo appeared to occupy is **not** source: `.git` is 956 KB and `target/` is
+6.5 GB of build cache. Real source is **10,492 lines across 25 `.rs` files** in 5 crates
+(`lorebook-core`, `lorebook-calibre`, `lorebook-parse`, `lorebook-scan`,
+`lorebook-interop-check`). `target/` is correctly gitignored.
+
+**The one open item is not fixable here.** M1's final hop — webview loads the UI, IPC round
+trip — is unverifiable in this environment: the app launches and its window maps, but the
+window does not paint, so there is nothing to assert against. It needs a display. That is an
+environment fact, not an unfinished feature, and `docs/PLAN.md` M1.4 already records exactly
+what was and was not checked.
+
 ### M2 — Storage model
 
 Done:
