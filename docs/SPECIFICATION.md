@@ -7,7 +7,7 @@ the spec to review before anything is built.
 **Reference implementation:** Calibre, read from a shallow clone at
 `~/code-local/research/calibre` (HEAD `00200f5`, 2026-09-25) and the locally
 installed Calibre 9.15.
-**Related:** [[lorehaven]] — a different application (fanfiction archive, HTTP
+**Related:** [[lorehaven]] (now darkhold) — a different application (fanfiction archive, HTTP
 service). It shares vocabulary, not code. Nothing here touches it.
 
 > **Placement note.** This was first drafted into `lorehaven/docs/plans/`, which
@@ -448,8 +448,8 @@ would degrade a library the user already curated with it. Every other feature
 is unaffected; the only losses are the "instance suggests" prompts and the
 curated-taxonomy badge.
 
-**The server side is specified in Lorehaven's `docs/spec.md`**, not here, and is
-filed for triage in `lorehaven/docs/plans/metadata-exchange-triage.md`. From
+**The server side is specified in Darkhold's `docs/spec.md`**, not here, and is
+filed for triage in `lorehaven/docs/plans/metadata-exchange-triage.md` (now darkhold). From
 this application's perspective an instance is a metadata oracle: its internal
 curation is opaque and irrelevant.
 
@@ -992,9 +992,9 @@ read-position writes.
 
 - **No code, no repo, no scaffold.** Calibre was cloned to
   `~/code-local/research/calibre` for reading only.
-- **No changes to Lorehaven's spec.** The server-side half of the metadata
+- **No changes to Darkhold's spec.** The server-side half of the metadata
   exchange is filed for triage in
-  `lorehaven/docs/plans/metadata-exchange-triage.md` and has **not** been
+  `lorehaven/docs/plans/metadata-exchange-triage.md` (now darkhold) and has **not** been
   written into `docs/spec.md`. That triage records which of the proposal's
   section citations were wrong and which items were rejected.
 - **No content downloading.** Metadata backfill looks up catalog entries for
@@ -1010,7 +1010,7 @@ read-position writes.
 §0 decisions 4–6 and §3.6–§3.9 were added 2026-09-25 after triaging an
 external AI proposal. The proposal's central claim was correct and load-bearing:
 the spec as originally written was a better Calibre, and the user does not know
-what their files are. Its section citations for the Lorehaven side were
+what their files are. Its section citations for the Darkhold side were
 substantially wrong and its credit-for-submission and `signal_count`-as-demand
 ideas were rejected on conflict with the existing spec — both decisions are
 recorded with their reasoning in the triage document rather than silently
