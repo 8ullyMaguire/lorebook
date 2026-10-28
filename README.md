@@ -222,3 +222,25 @@ pass all three:
    test is what keeps it caught.
 3. **End-to-end against a real `calibre` binary**, in both directions: a library
    we create that Calibre reads, and a library Calibre creates that we read.
+
+## Stack and language policy
+
+What this repo is: a Rust workspace (edition 2021) — `lorebook-core`,
+`lorebook-calibre`, `lorebook-scan`, `lorebook-parse`,
+`lorebook-interop-check` — behind a Tauri 2 desktop shell, with a SvelteKit
+(Svelte 5, adapter-static) UI in `ui/`.
+
+The estate default for new work is an axum + Postgres core, a SvelteKit front
+end, the shared design tokens for anything that draws a UI, and contracts
+between services — work-manifest v1, OpenAPI, RSS/ActivityPub — instead of a
+shared database. Services read each other's published contracts; they do not
+read each other's tables.
+
+This repo is the default, with one deviation that follows from what it is: it
+is a desktop application with no server, so the axum + Postgres half does not
+apply. Its store is Calibre's own `metadata.db`, read and written in place,
+and that is the product rather than a shortcut around it. The SvelteKit and
+design token parts do apply.
+
+The rules that apply to every repo in the estate are in
+`10-Projects/estate-master-prompt.md` in the secondbrain vault.
