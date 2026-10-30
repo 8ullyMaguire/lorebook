@@ -7,10 +7,10 @@ the spec to review before anything is built.
 **Reference implementation:** Calibre, read from a shallow clone at
 `~/code-local/research/calibre` (HEAD `00200f5`, 2026-09-25) and the locally
 installed Calibre 9.15.
-**Related:** [[lorehaven]] (now darkhold) — a different application (fanfiction archive, HTTP
+**Related:** [[darkhold]] (now darkhold) — a different application (fanfiction archive, HTTP
 service). It shares vocabulary, not code. Nothing here touches it.
 
-> **Placement note.** This was first drafted into `lorehaven/docs/plans/`, which
+> **Placement note.** This was first drafted into `darkhold/docs/plans/`, which
 > was wrong: it is a separate application with its own lifecycle and no
 > dependency on that codebase. It belongs here, and when it is adopted it should
 > become its own repository rather than a directory inside either existing
@@ -449,7 +449,7 @@ is unaffected; the only losses are the "instance suggests" prompts and the
 curated-taxonomy badge.
 
 **The server side is specified in Darkhold's `docs/spec.md`**, not here, and is
-filed for triage in `lorehaven/docs/plans/metadata-exchange-triage.md` (now darkhold). From
+filed for triage in `darkhold/docs/plans/metadata-exchange-triage.md` (now darkhold). From
 this application's perspective an instance is a metadata oracle: its internal
 curation is opaque and irrelevant.
 
@@ -994,7 +994,7 @@ read-position writes.
   `~/code-local/research/calibre` for reading only.
 - **No changes to Darkhold's spec.** The server-side half of the metadata
   exchange is filed for triage in
-  `lorehaven/docs/plans/metadata-exchange-triage.md` (now darkhold) and has **not** been
+  `darkhold/docs/plans/metadata-exchange-triage.md` (now darkhold) and has **not** been
   written into `docs/spec.md`. That triage records which of the proposal's
   section citations were wrong and which items were rejected.
 - **No content downloading.** Metadata backfill looks up catalog entries for
