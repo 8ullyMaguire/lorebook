@@ -465,6 +465,28 @@ above — scan a real directory, watch a pair land in the inbox, accept it — r
 against `library_with_books`, i.e. a constructed library, not a scanned
 directory on disk. It is the remaining manual gate.
 
+**Correction, 2026-11-06: the missing E2E is not a missing TEST, it is a missing
+WIRE, and M3.1 is why.** Measured by grep, not memory:
+
+- `dedupe_decision` and the `ScannedEntry` it takes are constructed **nowhere in
+  the application**: `ScannedEntry {` appears only inside `dedup.rs`' own unit
+  tests.
+- `propose_pair` is called **only from `resolve.rs` its own tests**.
+- `lib.rs` mentions `inbox` exactly once — the `pub mod` line. `scan()` writes
+  `books` and `book_sources` and nothing else.
+
+So there is no code path from a file on disk to an inbox pair at all, and the
+E2E cannot be written honestly until there is one. The blocker is M3.1: without
+a filename parser there is no `title`/`author` to build a `ScannedEntry` from,
+and a test that constructs the entry by hand would be a second copy of the unit
+tests already in `dedup.rs`.
+
+Consequence for how this milestone is described: "the remaining item is a test,
+not a hole in the dedupe semantics" understates it. The dedupe SEMANTICS are
+proven; the PIPELINE that would use them is unbuilt. Do M3.1 first, then wire
+`scan`'s output into `dedupe_decision` and `propose_pair`, then the E2E is a
+half-hour of work rather than a redesign.
+
 ---
 
 ## M4–M6 — Search, templates, columns
