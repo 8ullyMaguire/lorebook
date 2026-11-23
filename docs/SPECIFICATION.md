@@ -244,6 +244,14 @@ can surprise someone who has a read-only archive. Rules:
 - Deleting a `reference` book removes the row only. The file is never touched.
   The UI says so explicitly in the confirmation.
 
+**Calibre write-path decision, 2026-11-23 (delegated best judgement).** Lorebook never writes to Calibre's
+`metadata.db` directly, and never treats WAL mode as a concurrency strategy with a running Calibre. Metadata changes
+are queued in Lorebook's own journal and applied through `calibredb` under a single-writer lock; opening a library
+that Calibre currently holds refuses with a named error instead of racing it. This closes the review's one
+library-losing failure mode. Acceptance for the follow-up code change: a test proves two queued writes cannot
+interleave, a test proves the refusal when the library is held, and a migration proves the journal survives a crash
+between queue and apply. This note is a decision, not a claim that the current build already behaves this way.
+
 ### 3.4 Scanning
 
 A watched root is a `scan_root` row: path, recursive, include globs, exclude
