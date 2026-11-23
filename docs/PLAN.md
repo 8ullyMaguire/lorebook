@@ -507,7 +507,10 @@ Build M6 first and the app opens with a broken library view.
 
 ---
 
-## M7–M14
+## M7–M14 — deferred, not scheduled
+
+Active scope is M1 only (scope decision 2026-11-23, recorded in `SPECIFICATION.md` before the milestone table).
+These rows are ordering constraints for a future cycle, not a commitment.
 
 Listed with their ordering constraints. Detail belongs in a per-milestone
 section written *before* that milestone starts — not now, because writing it now

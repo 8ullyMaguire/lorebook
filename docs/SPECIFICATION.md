@@ -901,6 +901,12 @@ preference. The three orderings that matter:
   with no pipeline has no signals to send, and nothing to do with what comes
   back.
 
+> **Scope decision, 2026-11-23 (delegated best judgement):** only **M1 — Core** is an active milestone. M2–M14
+> below are deferred candidates kept for their ordering constraints, not work scheduled this cycle. The 61–83-day
+> total and the M1–M3 "minimum viable replacement" note are historical estimates, not the current commitment.
+> Reopen M2 only with owner capacity and a measured M1 result. Rationale: a library tool with no deployment should
+> not carry a fourteen-milestone plan; the review called the mismatch out before any scope was cut.
+
 | # | Milestone | Ships | Est. |
 |---|---|---|---|
 | M1 | **Core** | Tauri shell, SQLite open/create, Calibre schema read-write, book list + detail, no search | 3–4 d |
