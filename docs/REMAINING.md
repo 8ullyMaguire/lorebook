@@ -1,0 +1,108 @@
+# Lorebook — what is left
+
+**As of 2026-12-05.** Branch `m3-2-dedupe`, 155 workspace tests pass, clippy
+clean, `svelte-check` clean, UI build succeeds. R0 is complete except the live
+webview gate; R1.1 (read-only libraries) is done.
+
+This file is the execution checklist, not the design. `docs/ROADMAP.md` owns the
+direction and stage definitions; `docs/PLAN.md` owns the detail and evidence;
+`docs/PLUGIN-KERNEL.md` owns the plugin contract.
+
+## R0 — Custody wire (done except one environment gate)
+
+- [x] Scan → filename parser → dedupe → inbox → import.
+- [x] Managed copy is the default; symlink is opt-in; reference is explicit.
+- [x] `scan.locate` heals a missing source after format/hash checks.
+- [x] `calibredb list` reads a managed import.
+- [x] 100-file fixture: 100 books, 100 sources, 0 duplicate hashes.
+- [ ] Live webview check. Blocked by WebKitGTK not painting under Hyprland
+      (M1.4). Re-test on a working display; do not treat it as a code bug.
+
+## R1 — General library foundation (active)
+
+- [ ] **Extraction crate (`lorebook-extract`).** EPUB OPF metadata and cover;
+      MOBI/AZW3 EXTH metadata and cover; PDF Info metadata and a poppler
+      (`pdftoppm`) cover; CBZ `ComicInfo.xml` and first-image cover; TXT
+      filename-only. Content sniffing by magic bytes, not only extension.
+      Capability matrix for EPUB, MOBI/AZW3, PDF, TXT, CBZ/CBR, DJVU.
+      Wire into scan/import: embedded metadata first, filename fallback;
+      cover copied as `cover.jpg`; no half-written files.
+- [ ] **Book editor.** Title, authors, series + index, tags, publisher,
+      languages, identifiers, comments, cover. Validation, conflict handling,
+      transactional write, `metadata_dirtied`. Every action a command.
+- [ ] **Bulk operations.** Multi-select, bulk edit series/tags/publisher/
+      languages, delete to trash, restore, merge duplicates with preview.
+- [ ] **Custom columns.** All non-composite Calibre datatypes, including series
+      and rating. A real column editor that creates the Calibre column and link
+      tables. Composite columns and display templates stay R2.
+- [ ] **Metadata providers.** Registry with capability flags (`requiresKey`,
+      covers, subjects, language, free text), keys, rate limits, caching and
+      per-field suggestions. Open Library, Google Books, Hardcover, DNB,
+      K10plus, LOC. The provider is data; no hardcoded menu.
+- [ ] **Library modes.** Multiple libraries, recent list, Calibre schema
+      v25-v28+ compatibility with a migration harness, Windows path tests.
+      Read-only open is done (R1.1); these are not.
+- [ ] **Performance baseline.** 10k-book fixture, cold/warm query timings,
+      import throughput, startup; committed baseline and a gate derived from it.
+- [ ] **Distribution.** macOS/Windows/Linux x64 (and Linux aarch64) CI, signed
+      builds, update path, reproducible-build check.
+- [ ] **Packaging proof.** 100 mixed EPUB/PDF/CBZ import with metadata and
+      covers; Calibre opens every library written; installers exist.
+
+## R2 — Calibre parity and discovery
+
+- [ ] Port Calibre's search parser and compile it to SQL: bare terms,
+      `field:value`, comparisons, dates, `and`/`or`/`not`, parentheses, custom
+      columns, saved searches.
+- [ ] FTS5 over title/authors/series/tags/comments/descriptions and book text;
+      EPUB chapters and PDF text layers, incremental, off the UI thread,
+      per-book status and snippets.
+- [ ] Template language with a fixed function registry: composite columns,
+      display templates, save-to-disk, metadata mapping, chain steps.
+- [ ] Tag browser with hierarchy, counts, `count`/`tag` combine modes; column
+      colouring; virtual libraries as saved queries with counts.
+- [ ] Full column editor: create/edit/delete/reorder/hide, display templates,
+      per-column formatting.
+
+## R3 — Configurable surface
+
+- [ ] Command registry metadata: undo information, permissions, stable ids.
+- [ ] Command palette, keymaps and TOML profiles (global + per-library,
+      exportable, documented precedence).
+- [ ] User-defined views and layouts: query, columns, sort, grouping, pane
+      layout, density; themes.
+- [ ] CLI/JSON surface: `lorebook query`, `scan`, `import`, `export`.
+- [ ] Command history and macros (may land with R5's chain engine).
+
+## R4 — Interop
+
+- [ ] Optional read-only HTTP server.
+- [ ] OPDS 1.x with per-device keys.
+- [ ] Calibre sync protocol.
+- [ ] Users/roles/view-only grants later; the desktop must not require a server.
+
+## R5 — Automation and plugins
+
+- [ ] WASM plugin host, deny-by-default capabilities, event bus.
+- [ ] Action chains, undo/redo, command history, macros.
+- [ ] Built-ins: Count Pages, Metadata Backfill, Filename Parser, EpubMerge/
+      EpubSplit — as plugins, exercising the public API.
+
+## R6 — Reading and ecosystem
+
+- [ ] EPUB reader and reading progress (`reading_state`).
+- [ ] Optional metadata exchange and conversion.
+- [ ] Send-to-device: deferred; OPDS is the default for moving books.
+
+## Standing rules for every turn
+
+1. Spec/plan first for a new subsystem; docs and code in the same commit.
+2. Every action is a kernel command; no new global state.
+3. TDD: see RED, implement minimally, see GREEN, then mutate the guard once.
+4. Targeted tests while working; full `cargo test --workspace` and clippy
+   before a commit. `svelte-check` and the UI production build for UI changes.
+5. Never modify an applied migration or a Calibre table; additive tables only.
+6. Destructive operations need an explicit action plus a preview; missing is a
+   state, not a delete.
+7. Commit every checkpoint with explicit paths; no `git add .`.
+8. Counts in docs must come with the command that produced them.

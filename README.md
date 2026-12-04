@@ -15,6 +15,7 @@ See `docs/ROADMAP.md`.
 | `docs/SPECIFICATION.md` | The product spec - what it is and why |
 | `docs/PLAN.md` | The implementation plan - sequence, exact files, per-step verification |
 | `docs/ROADMAP.md` | Direction and stages: general Calibre replacement, configurable surface, Citadel comparison |
+| `docs/REMAINING.md` | The live checklist from R0 to R6, and the standing rules for each turn |
 | `docs/PLUGIN-KERNEL.md` | The plugin kernel: effects, coeffects, core-as-plugin, lifecycle and tests |
 | `docs/CALIBRE-PROVENANCE.md` | How Calibre compatibility is verified, and how to re-verify after an upgrade |
 
