@@ -1593,7 +1593,7 @@ compare as numbers) and inserts group header rows when `groupBy` is set.
 `clear` releases the view.
 
 **Proof:** svelte-check 0/0 and `node node_modules/vite/bin/vite.js build`
-both succeed; workspace 248 tests and clippy unchanged. The view row logic is
+both succeed; workspace 251 tests and clippy unchanged. The view row logic is
 UI-only, so no Rust test covers it.
 
 **Still open:** pane layout, a view editor, and custom columns in the table.
