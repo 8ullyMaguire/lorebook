@@ -80,6 +80,10 @@ export function listBooks(limit: number, offset: number): Promise<BookPage> {
   return invoke<BookPage>('list_books', { limit, offset });
 }
 
+export function searchBooks(query: string, limit: number, offset: number): Promise<BookPage> {
+  return invoke<BookPage>('search_books', { query, limit, offset });
+}
+
 export function getBook(id: number): Promise<Book | null> {
   return invoke<Book | null>('get_book', { id });
 }

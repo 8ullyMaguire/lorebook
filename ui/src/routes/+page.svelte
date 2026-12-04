@@ -28,6 +28,10 @@
   let columnForm = $state({ label: '', name: '', datatype: 'text', multiple: false, enumValues: '' });
   let metadataProvider = $state('openlibrary');
   let recent = $state<string[]>([]);
+  let searchQuery = $state('');
+  let searchResults = $state<api.Book[] | null>(null);
+  let searchTotal = $state(0);
+  let searchError = $state('');
   let suggestions = $state<import('$lib/api').Suggestion[]>([]);
   let bulkOpen = $state(false);
   let bulkMessage = $state<string | null>(null);
@@ -388,11 +392,38 @@
     detail = null;
     page = 0;
     view = 'library';
+    clearSearch();
   }
 
   const pageBooks = $derived(
     library.isOpen ? library.books.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE) : []
   );
+  const visibleBooks = $derived(searchResults ?? pageBooks);
+
+  async function runSearch(event: Event) {
+    event.preventDefault();
+    searchError = '';
+    const query = searchQuery.trim();
+    if (!query) {
+      searchResults = null;
+      return;
+    }
+    try {
+      const page = await api.searchBooks(query, 200, 0);
+      searchResults = page.books;
+      searchTotal = page.total;
+    } catch (e) {
+      searchError = String(e);
+      searchResults = [];
+      searchTotal = 0;
+    }
+  }
+
+  function clearSearch() {
+    searchQuery = '';
+    searchResults = null;
+    searchError = '';
+  }
 
   function fmt(ms: number | null) {
     if (ms === null) return '\u2014';
@@ -671,6 +702,19 @@
           {/if}
         {/if}
         {#if bulkMessage}<p class="ok">{bulkMessage}</p>{/if}
+        <form class="search" onsubmit={runSearch}>
+          <input
+            bind:value={searchQuery}
+            placeholder="search: title:dune tag:sci-fi rating:&gt;=8"
+            aria-label="Search books"
+          />
+          <button type="submit" disabled={library.loading}>search</button>
+          {#if searchResults !== null}
+            <button type="button" class="secondary" onclick={clearSearch}>clear</button>
+            <span class="meta">{searchTotal} matches</span>
+          {/if}
+        </form>
+        {#if searchError}<p class="error" role="alert">{searchError}</p>{/if}
         <table>
           <thead>
             <tr>
@@ -679,7 +723,7 @@
             </tr>
           </thead>
           <tbody>
-            {#each pageBooks as book (book.id)}
+            {#each visibleBooks as book (book.id)}
               <tr class:selected={detail?.id === book.id} onclick={() => select(book.id)}>
                 <td class="pick">
                   <input
@@ -695,12 +739,16 @@
                 <td class="formats">{book.formats.join(' ') || '\u2014'}</td>
               </tr>
             {:else}
-              <tr><td colspan="4" class="empty">No books in this library yet.</td></tr>
+              <tr>
+                <td colspan="4" class="empty">
+                  {searchResults !== null ? 'No books match this search.' : 'No books in this library yet.'}
+                </td>
+              </tr>
             {/each}
           </tbody>
         </table>
 
-        {#if library.pageCount > 1}
+        {#if searchResults === null && library.pageCount > 1}
           <nav>
             <button onclick={() => (page = Math.max(0, page - 1))} disabled={page === 0}>
               \u2039 Prev
@@ -934,6 +982,9 @@
   .suggestions { list-style: none; padding: 0; margin: var(--space-2) 0; font-size: var(--size-sm); }
   .suggestions li { padding: var(--space-2) 0; border-bottom: 1px solid var(--border); display: flex; gap: var(--space-2); align-items: baseline; flex-wrap: wrap; }
   .suggestions strong { flex: 1; }
+  .search { display: flex; gap: var(--space-2); align-items: center; padding: var(--space-2) var(--space-3); }
+  .search input { flex: 1; max-width: 34rem; }
+  .search .meta { color: var(--text-muted); font-size: var(--size-sm); }
   .recent { display: flex; flex-direction: column; gap: var(--space-1); margin-top: var(--space-4); max-width: 36rem; }
   .recent h2 { font-size: var(--size-sm); color: var(--text-muted); margin: 0 0 var(--space-1); }
   .recent button { text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

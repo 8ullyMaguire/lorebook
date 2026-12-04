@@ -216,6 +216,18 @@ impl LibraryService {
         })
     }
 
+    pub fn search(&self, query: &str, limit: i64, offset: i64) -> Result<BookPage, LibraryError> {
+        self.with_library(|library| {
+            let page = lorebook_calibre::search_books(library.conn(), query, limit, offset)?;
+            Ok(BookPage {
+                books: page.books.iter().map(BookDto::from).collect(),
+                total: page.total,
+                offset: offset.max(0),
+                limit: limit.clamp(1, PAGE_MAX_LIMIT),
+            })
+        })
+    }
+
     pub fn get(&self, id: i64) -> Result<Option<BookDto>, LibraryError> {
         self.with_library(|library| {
             let book = lorebook_calibre::get_book(library.conn(), id)?;
@@ -650,6 +662,26 @@ impl Plugin for LibraryPlugin {
                     let offset = arg_i64_or(&invocation, "offset", 0)?;
                     library
                         .list_page(limit, offset)
+                        .map(|page| json!(page))
+                        .map_err(command_error)
+                }
+            },
+        )?;
+
+        register(
+            ctx,
+            CommandSpec::new("book.search", "Search books with Calibre-style syntax")
+                .arg("query", true)
+                .arg("limit", false)
+                .arg("offset", false),
+            {
+                let library = library.clone();
+                move |invocation| {
+                    let query = arg_string(&invocation, "query")?;
+                    let limit = arg_i64_or(&invocation, "limit", 50)?;
+                    let offset = arg_i64_or(&invocation, "offset", 0)?;
+                    library
+                        .search(&query, limit, offset)
                         .map(|page| json!(page))
                         .map_err(command_error)
                 }

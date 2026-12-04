@@ -1,7 +1,7 @@
 # Lorebook — Implementation Plan
 
 **Status:** M1-M3 **backend**, the **P0 plugin kernel**, the **R0 custody
-wire**, and **R1.1-R1.10** are built and verified, except the live webview gate.
+wire**, and **R1.1-R1.10 plus the first R2 search slice** are built and verified, except the live webview gate.
 **R1 is active**; extraction, read-only libraries and busy-timeout handling are
 done, and the book editor has landed. This
 plan is the execution contract for P0, R0
@@ -36,8 +36,8 @@ tree, not intentions.
 
 - Branch `m3-2-dedupe`. The R1.2 extraction slice is committed with this plan
   update (2026-12-05).
-- **188 tests pass** (`cargo test --workspace`): 188 passed, 0 failed, 0
-  ignored. Kernel 9; library plugin 17; metadata 7; scan plugin 8; scan unit 22 + integration
+- **196 tests pass** (`cargo test --workspace`): 196 passed, 0 failed, 0
+  ignored. Kernel 9; library plugin 18; metadata 7; scan plugin 8; scan unit 22 + integration
   32; extract 9; app wiring 3; calibre interop 29; the rest are the M1-M3
   suites.
 - `cargo clippy --workspace --all-targets` is warning-free; `svelte-check` is
@@ -274,6 +274,36 @@ managed import with the title and author intact. Locate closed the same day:
 `locate_source` refuses a format change and, without `force`, a content-hash
 change; the UI's "locate file" action retries only after the user confirms the
 mismatch.
+
+---
+
+## R2.1 — Search parser, first slice (PARTIAL 2026-12-05)
+
+`lorebook-calibre::search` is a tokenizer + recursive-descent parser + SQL
+compiler. Grammar: `or`, implicit/`and`, `not`, parentheses, bare terms and
+`field:value`. Operators are `:` (case-insensitive contains), `=`, `!=`, `<`,
+`<=`, `>`, `>=`. Fields: title, author(s), tag(s), series, publisher,
+comments, format(s), isbn, identifier, language, path, id, rating,
+series_index, pubdate/timestamp/modified/date, and `#label` custom columns
+(non-composite). Values are always parameters; only a custom column's numeric
+id is interpolated, after a parameterised label lookup.
+
+Bare terms search title, authors, series, tags, comments and publisher.
+Numeric fields reject non-numbers; unknown fields and composite columns are
+errors with messages, never empty result sets. `book.search` is the kernel
+command, `search_books` the Tauri adapter, and the library page has a search
+form showing the match count.
+
+**Proof:** `cargo test -p lorebook-calibre --test search` → 4 passed;
+`cargo test -p lorebook-library-plugin --test library book_search` → 1
+passed; full workspace 196 passed, clippy clean, svelte-check 0/0, UI build
+ok. Mutation: removing the contains→`LIKE` wrapping makes `author:gibson`
+return empty and the test fails at `tests/search.rs:86`; restored.
+
+**Still open in the search box:** saved searches, Calibre's `search:` and
+`@` prefixes, date ranges/years, the full field alias table, and FTS. The
+parser is intentionally not Calibre's Python parser ported line by line; it
+is a smaller grammar with the same surface for the common queries.
 
 ---
 

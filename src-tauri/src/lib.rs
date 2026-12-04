@@ -123,6 +123,21 @@ fn list_books(limit: i64, offset: i64, state: State<AppState>) -> IpcResult<Book
     )
 }
 
+/// Calibre-style search over the open library.
+#[tauri::command]
+fn search_books(
+    query: String,
+    limit: i64,
+    offset: i64,
+    state: State<AppState>,
+) -> IpcResult<BookPage> {
+    invoke(
+        &state,
+        "book.search",
+        serde_json::json!({ "query": query, "limit": limit, "offset": offset }),
+    )
+}
+
 /// One book in full, including its formats and file sources.
 #[tauri::command]
 fn get_book(id: i64, state: State<AppState>) -> IpcResult<Option<BookDto>> {
@@ -433,6 +448,7 @@ pub fn run() {
             library_path,
             library_read_only,
             list_books,
+            search_books,
             get_book,
             update_book,
             bulk_update_books,

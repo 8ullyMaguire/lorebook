@@ -33,6 +33,7 @@ fn the_library_plugin_registers_its_commands_and_service() {
         "library.path",
         "library.read_only",
         "library.list",
+        "book.search",
         "library.get",
         "book.update",
         "book.set_cover",
@@ -976,4 +977,28 @@ fn metadata_providers_are_listed_as_data_and_disabled_ones_explain_themselves() 
         "refused: {refused:?}"
     );
     assert!(refused.unwrap_err().to_string().contains("SRU"));
+}
+
+#[test]
+fn book_search_is_a_kernel_command_with_typed_args() {
+    let dir = tempfile::tempdir().unwrap();
+    let kernel = kernel_with_library();
+    let commands = kernel
+        .require_service::<CommandRegistry>("commands")
+        .unwrap();
+    let path = dir.path().join("Search");
+    commands
+        .invoke("library.create", json!({"path": path.to_string_lossy()}))
+        .unwrap();
+
+    let page = commands
+        .invoke("book.search", json!({"query": "dune"}))
+        .unwrap();
+    assert_eq!(page["total"], 0);
+    assert!(page["books"].as_array().unwrap().is_empty());
+
+    assert!(commands
+        .invoke("book.search", json!({"query": "nosuchfield:x"}))
+        .is_err());
+    assert!(commands.invoke("book.search", json!({})).is_err());
 }

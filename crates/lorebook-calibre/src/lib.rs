@@ -33,9 +33,11 @@ use std::time::SystemTime;
 pub mod additive;
 pub mod error;
 pub mod functions;
+pub mod search;
 
 pub use additive::{apply as migrate, is_applied};
 pub use error::{CalibreError, Result};
+pub use search::{search_books, SearchPage};
 
 /// Open an existing Calibre library, read-write.
 ///
