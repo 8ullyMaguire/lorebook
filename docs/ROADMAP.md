@@ -457,7 +457,12 @@ waiting for a release.
 without consent; a chain runs on a selection and on an event; undo restores the
 pre-change metadata; the run log explains a half-failed chain.
 
-#**R6.1 — Reader and progress. PARTIAL 2026-12-05.** `reading_state` read/write
+#**R6.2 — Conversion export. PARTIAL 2026-12-05.** `builtin.convert` wraps
+`ebook-convert` with a closed format allowlist and explicit output path; no
+format is added to the book. 1 test (EPUB→TXT); mutation zeroes the byte count.
+Metadata exchange and in-library conversion remain open.
+
+**R6.1 — Reader and progress. PARTIAL 2026-12-05.** `reading_state` read/write
 functions + commands; `epub_chapters` + `book.chapters`; sandboxed reader modal
 with per-device fraction. 3 tests + 1 extended assertion; mutation removes the
 upsert. CFI positions, assets, AZW3/MOBI and list progress remain open.

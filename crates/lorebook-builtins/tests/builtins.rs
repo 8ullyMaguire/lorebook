@@ -140,3 +140,73 @@ fn count_pages_reads_the_container_and_stores_the_column() {
     assert_eq!(parsed["parsed"]["author"], "Frank Herbert");
     assert_eq!(parsed["parsed"]["title"], "Dune");
 }
+
+#[test]
+fn conversion_exports_through_ebook_convert() {
+    if std::process::Command::new("ebook-convert")
+        .arg("--version")
+        .output()
+        .is_err()
+    {
+        eprintln!("ebook-convert is absent; skipping");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let library_path = dir.path().join("Library");
+    drop(lorebook_calibre::create_library(&library_path).unwrap());
+    let inbox = dir.path().join("inbox");
+    std::fs::create_dir_all(&inbox).unwrap();
+    epub_with_three_spine_items(&inbox.join("convert.epub"));
+    let opened = lorebook_calibre::Library::open(&library_path).unwrap();
+    lorebook_scan::scan(
+        opened.conn(),
+        &lorebook_scan::ScanRoot {
+            id: 0,
+            path: inbox,
+            recursive: false,
+        },
+        &lorebook_scan::ScanOptions::default(),
+    )
+    .unwrap();
+    let book: i64 = opened
+        .conn()
+        .query_row("SELECT DISTINCT book FROM book_sources", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    lorebook_scan::import_book(
+        opened.conn(),
+        book,
+        &library_path,
+        lorebook_scan::ImportMode::Reference,
+    )
+    .unwrap();
+    drop(opened);
+
+    let kernel = kernel();
+    let commands = kernel
+        .require_service::<CommandRegistry>("commands")
+        .unwrap();
+    commands
+        .invoke(
+            "library.open",
+            json!({"path": library_path.to_string_lossy()}),
+        )
+        .unwrap();
+    let out = dir.path().join("converted.txt");
+    let converted = commands
+        .invoke(
+            "builtin.convert",
+            json!({"book": book, "format": "txt", "out": out.to_string_lossy()}),
+        )
+        .unwrap();
+    assert_eq!(converted["format"], "txt");
+    assert!(converted["bytes"].as_u64().unwrap() > 0);
+    assert!(std::fs::read_to_string(&out).unwrap().contains("chapter"));
+    assert!(commands
+        .invoke(
+            "builtin.convert",
+            json!({"book": book, "format": "exe", "out": out.to_string_lossy()}),
+        )
+        .is_err());
+}

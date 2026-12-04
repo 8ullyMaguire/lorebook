@@ -36,8 +36,8 @@ tree, not intentions.
 
 - Branch `m3-2-dedupe`. The R1.2 extraction slice is committed with this plan
   update (2026-12-05).
-- **231 tests pass** (`cargo test --workspace`): 213 passed, 0 failed, 0
-  ignored. Kernel 9; library plugin 23; CLI 2; profile 5; OPDS 3; builtins 2; reading 1; chapters 1; metadata 7; scan plugin 8; template 6; scan unit 22 + integration
+- **232 tests pass** (`cargo test --workspace`): 213 passed, 0 failed, 0
+  ignored. Kernel 9; library plugin 23; CLI 2; profile 5; OPDS 3; builtins 2; reading 1; chapters 1; conversion 1; metadata 7; scan plugin 8; template 6; scan unit 22 + integration
   32; extract 9; app wiring 3; calibre interop 29; the rest are the M1-M3
   suites.
 - `cargo clippy --workspace --all-targets` is warning-free; `svelte-check` is
@@ -1376,3 +1376,16 @@ fails; restored.
 
 **Still open:** CFI-level (not chapter-level) positions, images/CSS inside the
 reader, AZW3/MOBI readers, and reading progress in the book list.
+
+## R6.2 — Conversion export (PARTIAL 2026-12-05)
+
+`builtin.convert` runs the installed `ebook-convert` from the first usable
+source to an explicit output path. The target format is a closed allowlist
+(`epub`, `mobi`, `azw3`, `pdf`, `txt`, `docx`, `htmlz`), and failure carries the
+tool's stderr. It exports; it deliberately does not add the result as a book
+format, because that write belongs to the import pipeline.
+
+**Proof:** `cargo test -p lorebook-builtins conversion` → 1 passed (EPUB → TXT
+contains the chapter text; an `exe` target is refused). Workspace 232 passed,
+clippy clean. Mutation reports `bytes: 0` and the non-empty assertion fails;
+restored.

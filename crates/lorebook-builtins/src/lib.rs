@@ -40,6 +40,18 @@ impl Plugin for BuiltinsPlugin {
             move |invocation| count_pages(&for_pages, invocation),
         )?;
 
+        let for_convert = library.clone();
+        commands.register(
+            CommandSpec::new(
+                "builtin.convert",
+                "Convert a book to another format with ebook-convert (export)",
+            )
+            .arg("book", true)
+            .arg("format", true)
+            .arg("out", true),
+            move |invocation| convert(&for_convert, invocation),
+        )?;
+
         let for_names = library.clone();
         commands.register(
             CommandSpec::new(
@@ -82,6 +94,49 @@ fn count_pages(
             .map_err(command_error)?;
     }
     Ok(json!({ "book": book, "pages": pages, "format": source.format }))
+}
+
+fn convert(library: &LibraryService, invocation: CommandInvocation) -> Result<Value, CommandError> {
+    let book = arg_i64(&invocation, "book")?;
+    let format = invocation
+        .args
+        .get("format")
+        .and_then(Value::as_str)
+        .ok_or_else(|| CommandError::InvalidArgs("format is required".into()))?
+        .to_ascii_lowercase();
+    let out = invocation
+        .args
+        .get("out")
+        .and_then(Value::as_str)
+        .ok_or_else(|| CommandError::InvalidArgs("out is required".into()))?;
+    const ALLOWED: &[&str] = &["epub", "mobi", "azw3", "pdf", "txt", "docx", "htmlz"];
+    if !ALLOWED.contains(&format.as_str()) {
+        return Err(CommandError::InvalidArgs(format!(
+            "format must be one of {ALLOWED:?}"
+        )));
+    }
+    let sources = library
+        .with_library(|opened| list_sources(opened.conn(), book))
+        .map_err(command_error)?;
+    let source = sources
+        .iter()
+        .find(|source| source.state.is_usable())
+        .ok_or_else(|| CommandError::Handler(format!("book {book} has no usable file")))?;
+    let output = std::process::Command::new("ebook-convert")
+        .arg(&source.path)
+        .arg(out)
+        .output()
+        .map_err(|e| CommandError::Handler(format!("ebook-convert: {e}")))?;
+    if !output.status.success() {
+        return Err(CommandError::Handler(format!(
+            "ebook-convert failed: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        )));
+    }
+    let bytes = std::fs::metadata(out)
+        .map(|metadata| metadata.len())
+        .unwrap_or(0);
+    Ok(json!({ "book": book, "from": source.format, "format": format, "out": out, "bytes": bytes }))
 }
 
 fn filename_metadata(
