@@ -1583,3 +1583,17 @@ file. Workspace 248 passed, clippy clean, svelte-check 0/0, UI build ok.
 Mutation removes the record call and the history is empty.
 
 **Still open:** replay/macros from history and a chain editor.
+
+## R3.3b — Profile views apply sort and grouping (2026-12-05)
+
+Clicking a profile view now keeps it active, runs its query, sorts the hit
+list by `sort` (`-field` for descending, numeric fields compare as numbers)
+and inserts group header rows when `groupBy` is set. `clear` releases the
+view. A view with neither still behaves as a saved query.
+
+**Proof:** svelte-check 0/0 and `node node_modules/vite/bin/vite.js build`
+both succeed; workspace 248 tests and clippy unchanged. The view row logic is
+UI-only, so no Rust test covers it.
+
+**Still open:** pane layout, a view editor, and column selection actually
+reordering the table.

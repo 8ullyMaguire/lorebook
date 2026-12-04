@@ -104,7 +104,8 @@ direction and stage definitions; `docs/PLAN.md` owns the detail and evidence;
       `core.commands`, dynamic args, single-key dispatch; chords open.
 - [ ] User-defined views and layouts: query, columns, sort, grouping, pane
       layout, density; themes. **Partial:** profile views carry query/columns/
-      sort/groupBy and act as chips; pane layout and an editor are open.
+      sort/groupBy, **apply sort and group headers**, and act as chips; pane
+      layout, a view editor and column selection are open.
 - [x] CLI/JSON surface: `lorebook query`, `scan`, `import`, `export`
       (`crates/lorebook-cli`, 2 tests).
 - [ ] Command history and macros. **Persistent history done** (`core.history`,

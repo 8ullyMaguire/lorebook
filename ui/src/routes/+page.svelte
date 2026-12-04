@@ -32,6 +32,7 @@
   let searchResults = $state<api.Book[] | null>(null);
   let searchTotal = $state(0);
   let searchError = $state('');
+  let activeView = $state<api.ProfileView | null>(null);
   let savedSearches = $state<api.SavedSearch[]>([]);
   let paletteOpen = $state(false);
   let paletteFilter = $state('');
@@ -654,6 +655,64 @@
   );
   const visibleBooks = $derived(searchResults ?? pageBooks);
 
+  function viewValue(book: Book, field: string): string {
+    switch (field.toLowerCase()) {
+      case 'authors':
+      case 'author':
+        return book.authors[0] ?? '';
+      case 'series':
+        return book.series ?? '';
+      case 'formats':
+      case 'format':
+        return book.formats[0] ?? '';
+      case 'added':
+      case 'timestamp':
+        return String(book.timestampMs ?? 0);
+      case 'published':
+      case 'pubdate':
+        return String(book.pubdateMs ?? 0);
+      case 'series_index':
+        return String(book.seriesIndex ?? 0);
+      default:
+        return book.title;
+    }
+  }
+
+  const viewBooks = $derived.by(() => {
+    const books = [...visibleBooks];
+    const sort = activeView?.sort?.trim();
+    if (!sort) return books;
+    const descending = sort.startsWith('-');
+    const field = sort.replace(/^-/, '').trim().toLowerCase();
+    const numeric = ['added', 'timestamp', 'published', 'pubdate', 'series_index'].includes(field);
+    return books.sort((a, b) => {
+      const left = viewValue(a, field);
+      const right = viewValue(b, field);
+      const difference = numeric
+        ? Number(left) - Number(right)
+        : left.localeCompare(right, undefined, { sensitivity: 'base' });
+      return (descending ? -1 : 1) * difference;
+    });
+  });
+
+  const viewGroups = $derived.by(() => {
+    const field = activeView?.groupBy?.trim();
+    if (!field) return [];
+    const groups = new Map<string, Book[]>();
+    for (const book of viewBooks) {
+      const key = viewValue(book, field) || '—';
+      const list = groups.get(key) ?? [];
+      list.push(book);
+      groups.set(key, list);
+    }
+    return [...groups.entries()].map(([key, books]) => ({ key, books }));
+  });
+
+  function applyView(view: api.ProfileView) {
+    activeView = view;
+    void executeSearch(view.query);
+  }
+
   async function executeSearch(query: string) {
     searchError = '';
     savedMessage = '';
@@ -1094,7 +1153,7 @@
         {#if library.profile && library.profile.views.length > 0}
           <div class="saved profile-views">
             {#each library.profile.views as view (view.name)}
-              <button class="chip" onclick={() => executeSearch(view.query)} title={view.query}>
+              <button class="chip" onclick={() => applyView(view)} title={view.query}>
                 {view.name}
               </button>
             {/each}
@@ -1108,32 +1167,43 @@
               <th>Title</th><th>Authors</th><th>Formats</th>
             </tr>
           </thead>
+          {#snippet bookRow(book: Book)}
+            <tr class:selected={detail?.id === book.id} onclick={() => select(book.id)}>
+              <td class="pick">
+                <input
+                  type="checkbox"
+                  checked={selectedIds.includes(book.id)}
+                  onclick={(event) => event.stopPropagation()}
+                  onchange={(event) => toggleSelected(book.id, event.currentTarget.checked)}
+                  aria-label={`Select ${book.title}`}
+                />
+              </td>
+              <td>
+                {book.title}
+                {#if snippets[book.id]}<div class="snippet">{snippets[book.id]}</div>{/if}
+              </td>
+              <td>{book.authors.join(', ') || '\u2014'}</td>
+              <td class="formats">{book.formats.join(' ') || '\u2014'}</td>
+            </tr>
+          {/snippet}
           <tbody>
-            {#each visibleBooks as book (book.id)}
-              <tr class:selected={detail?.id === book.id} onclick={() => select(book.id)}>
-                <td class="pick">
-                  <input
-                    type="checkbox"
-                    checked={selectedIds.includes(book.id)}
-                    onclick={(event) => event.stopPropagation()}
-                    onchange={(event) => toggleSelected(book.id, event.currentTarget.checked)}
-                    aria-label={`Select ${book.title}`}
-                  />
-                </td>
-                <td>
-                  {book.title}
-                  {#if snippets[book.id]}<div class="snippet">{snippets[book.id]}</div>{/if}
-                </td>
-                <td>{book.authors.join(', ') || '\u2014'}</td>
-                <td class="formats">{book.formats.join(' ') || '\u2014'}</td>
-              </tr>
-            {:else}
+            {#if viewGroups.length > 0}
+              {#each viewGroups as group (group.key)}
+                <tr class="group-row">
+                  <td colspan="4">{group.key} <span class="meta">{group.books.length}</span></td>
+                </tr>
+                {#each group.books as book (book.id)}{@render bookRow(book)}{/each}
+              {/each}
+            {/if}
+            {#if viewGroups.length === 0 && viewBooks.length > 0}
+              {#each viewBooks as book (book.id)}{@render bookRow(book)}{/each}
+            {:else if viewGroups.length === 0}
               <tr>
                 <td colspan="4" class="empty">
                   {searchResults !== null ? 'No books match this search.' : 'No books in this library yet.'}
                 </td>
               </tr>
-            {/each}
+            {/if}
           </tbody>
         </table>
 
@@ -1430,6 +1500,7 @@
     position: sticky; top: 0; background: var(--bg);
   }
   td { padding: var(--space-1) var(--space-3); border-bottom: 1px solid var(--border); }
+  .group-row td { background: var(--surface-raised); font-weight: 600; }
   tbody tr { cursor: pointer; }
   tbody tr:hover { background: var(--surface); }
   tbody tr.selected { background: var(--surface-raised); }
