@@ -24,10 +24,7 @@ const SCHEMA: &str = include_str!("../src/calibre_schema.sql");
 /// deliberately has no `tempfile` dev-dependency, and a test that needs a
 /// throwaway library should not be the reason one is added.
 fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!(
-        "lorebook-schema-{name}-{}",
-        std::process::id()
-    ));
+    let dir = std::env::temp_dir().join(format!("lorebook-schema-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("create scratch dir");
     dir
@@ -115,19 +112,19 @@ fn deleting_a_book_works_on_a_library_we_create() {
     conn.execute("INSERT INTO books (title) VALUES ('doomed')", [])
         .expect("insert book");
     let id: i64 = conn
-        .query_row(
-            "SELECT id FROM books WHERE title = 'doomed'",
-            [],
-            |r| r.get(0),
-        )
+        .query_row("SELECT id FROM books WHERE title = 'doomed'", [], |r| {
+            r.get(0)
+        })
         .expect("find it back");
 
     // The assertion is that this does not return Err. Before the `annotations`
     // table was added it failed here, and the error named a table that is
     // nowhere in this test.
     conn.execute("DELETE FROM books WHERE id = ?1", [id])
-        .expect("deleting a book must not fail: the cascade trigger is the library's \
-                 whole contract for cleaning up after a merge");
+        .expect(
+            "deleting a book must not fail: the cascade trigger is the library's \
+                 whole contract for cleaning up after a merge",
+        );
 
     let left: i64 = conn
         .query_row("SELECT count(*) FROM books", [], |r| r.get(0))
@@ -135,5 +132,8 @@ fn deleting_a_book_works_on_a_library_we_create() {
     assert_eq!(left, 0, "the book is actually gone, not just un-deleted");
 
     drop(conn);
-    assert!(Path::new(&path).exists(), "the database file itself is still there");
+    assert!(
+        Path::new(&path).exists(),
+        "the database file itself is still there"
+    );
 }

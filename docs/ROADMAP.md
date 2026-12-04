@@ -5,7 +5,7 @@ plugin kernel and the `lorebook.library` / `lorebook.scan` plugins are loaded by
 the Tauri shell. R1 is active: read-only libraries, busy-timeout handling,
 embedded metadata/cover extraction, the book editor, bulk edit, trash, merge, custom columns and the metadata
 provider registry are done; recent libraries, a real Calibre v27→v28 migration gate and the 10k
-performance baseline exist. Three providers still need XML/GraphQL adapters. This
+performance baseline exist, and CI covers the three desktop platforms. Three providers still need XML/GraphQL adapters. This
 file owns product direction and stage order. `SPECIFICATION.md` owns the data
 model and the Calibre compatibility contract; `PLAN.md` owns the per-milestone
 implementation detail. Where this roadmap and the spec disagree, this file
@@ -302,6 +302,13 @@ offset page; `docs/perf-baseline.md` holds the numbers and hardware. Measured:
 2,380 ms insert (0.238 ms/book), 2 ms cold open, 1 ms warm page, 74 ms deep
 page. Gates (1 s warm, 5 s cold) were fixed before the run; forcing the warm
 gate to 0 fails the test, then restored.
+
+**R1.9 — Distribution. PARTIAL 2026-12-04.** CI (fmt, clippy, tests, UI
+check/build) on Linux, macOS and Windows, plus tag-only bundle jobs for x86_64
+Linux, aarch64 macOS and x86_64 Windows. The release binary builds locally in
+2m 03s. **Blocker:** no signing or updater keys on this host
+(`ls ~/.tauri/lorebook.key` → missing), so signed installers, update manifests
+and a reproducible-build gate remain open.
 
 **Remaining R1:**
 

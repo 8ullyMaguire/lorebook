@@ -58,8 +58,10 @@ direction and stage definitions; `docs/PLAN.md` owns the detail and evidence;
       import throughput, startup; committed in `docs/perf-baseline.md` with an
       executable gate. Done 2026-12-04: 0.238 ms/book insert, 2 ms cold open,
       1 ms warm page, 74 ms deep page; gate-forced failure proves it can fail.
-- [ ] **Distribution.** macOS/Windows/Linux x64 (and Linux aarch64) CI, signed
-      builds, update path, reproducible-build check.
+- [ ] **Distribution.** Partial: CI on Linux/macOS/Windows and tag-only bundle
+      jobs exist; release binary builds in 2m 03s. **Still open:** signed
+      builds, update path, reproducible-build check. Blocker: no signing or
+      updater key on this host (`ls ~/.tauri/lorebook.key` → missing).
 - [ ] **Packaging proof.** 100 mixed EPUB/PDF/CBZ import with metadata and
       covers; Calibre opens every library written; installers exist.
 

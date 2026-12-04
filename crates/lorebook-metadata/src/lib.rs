@@ -142,7 +142,9 @@ impl Registry {
         if !spec.enabled {
             return Err(MetadataError::Disabled(
                 spec.id.clone(),
-                spec.reason.clone().unwrap_or_else(|| "not implemented".into()),
+                spec.reason
+                    .clone()
+                    .unwrap_or_else(|| "not implemented".into()),
             ));
         }
         if query.trim().is_empty() {
@@ -295,10 +297,7 @@ pub fn parse_response(
                     .and_then(|head| head.parse::<i32>().ok())
                     .or_else(|| text.parse::<i32>().ok())
             });
-        let isbn = fields
-            .isbn
-            .as_deref()
-            .and_then(|path| text_at(item, path));
+        let isbn = fields.isbn.as_deref().and_then(|path| text_at(item, path));
         let language = fields
             .language
             .as_deref()
@@ -341,10 +340,21 @@ mod tests {
     #[test]
     fn the_registry_lists_six_providers_as_data() {
         let registry = registry();
-        let ids: Vec<&str> = registry.specs().iter().map(|spec| spec.id.as_str()).collect();
+        let ids: Vec<&str> = registry
+            .specs()
+            .iter()
+            .map(|spec| spec.id.as_str())
+            .collect();
         assert_eq!(
             ids,
-            vec!["openlibrary", "googlebooks", "hardcover", "dnb", "k10plus", "loc"]
+            vec![
+                "openlibrary",
+                "googlebooks",
+                "hardcover",
+                "dnb",
+                "k10plus",
+                "loc"
+            ]
         );
         let disabled: Vec<&str> = registry
             .specs()

@@ -1,7 +1,7 @@
 # Lorebook — Implementation Plan
 
 **Status:** M1-M3 **backend**, the **P0 plugin kernel**, the **R0 custody
-wire**, and **R1.1-R1.8** are built and verified, except the live webview gate.
+wire**, and **R1.1-R1.9** are built and verified, except the live webview gate.
 **R1 is active**; extraction, read-only libraries and busy-timeout handling are
 done, and the book editor has landed. This
 plan is the execution contract for P0, R0
@@ -274,6 +274,24 @@ managed import with the title and author intact. Locate closed the same day:
 `locate_source` refuses a format change and, without `force`, a content-hash
 change; the UI's "locate file" action retries only after the user confirms the
 mismatch.
+
+---
+
+## R1.9 — Distribution (PARTIAL 2026-12-04)
+
+`.github/workflows/ci.yml` runs fmt, clippy, the full Rust suite and the UI
+check/build on Linux, macOS and Windows for every push and pull request, plus a
+tag-only bundle job for x86_64 Linux, aarch64 macOS and x86_64 Windows. The
+release binary was built here: `cargo build --release -p lorebook` took 2m 03s;
+the Tauri CLI is not installed locally, so the installer path is CI-only.
+
+**Proof:** `cargo fmt --all -- --check` → exit 0 (after formatting two
+previously unformatted files), release build exit 0. `docs/DISTRIBUTION.md`
+records what is and is not covered.
+
+**Real blocker:** signing keys and updater keys do not exist on this host;
+`ls ~/.tauri/lorebook.key` → `No such file or directory`. Signed installers,
+the updater manifest and the reproducible-build comparison stay open.
 
 ---
 
