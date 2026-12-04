@@ -1,13 +1,12 @@
 # Lorebook — Implementation Plan
 
-**Status:** M1-M3 **backend** and the **P0 plugin kernel** are built and
-verified; the active stage is **R0** in `docs/ROADMAP.md` — wire the existing
-scan, parser, dedupe and inbox into a usable import path. This plan is the
-execution contract for P0 and M1-M3; later stages get a detail section before
-they start. The 2026-12-05 direction is a general, configurable Calibre
-replacement; see `docs/ROADMAP.md` for the sequence,
-`docs/PLUGIN-KERNEL.md` for the plugin runtime, and `docs/SPECIFICATION.md` for
-the direction note.
+**Status:** M1-M3 **backend**, the **P0 plugin kernel**, and the **R0 custody
+wire** are built and verified, except the live webview gate. R1 is next. This
+plan is the execution contract for P0, R0
+and M1-M3; later stages get a detail section before they start. The 2026-12-05
+direction is a general, configurable Calibre replacement; see
+`docs/ROADMAP.md` for the sequence, `docs/PLUGIN-KERNEL.md` for the plugin
+runtime, and `docs/SPECIFICATION.md` for the direction note.
 
 **How to use this document.** Work the milestones in order. Each task names exact
 files, gives complete code, and ends with a verification command and its expected
@@ -33,18 +32,22 @@ Calibre does not have lives in additive, namespaced tables
 Verified by inspection and a test run on 2026-12-05. These are facts about the
 tree, not intentions.
 
-- Branch `m3-2-dedupe` at the P0 commit (2026-12-05), working tree clean.
-- **127 tests pass** (`cargo test --workspace`): 127 passed, 0 failed, 0 ignored.
-  The 117 M1-M3 tests, 9 plugin-kernel tests, and 1 app wiring test.
+- Branch `m3-2-dedupe`, working tree clean at the R0 wire commit (2026-12-05).
+- **151 tests pass** (`cargo test --workspace`): 151 passed, 0 failed, 0
+  ignored. Kernel 9; library plugin 4; scan plugin 7; scan unit 22 + integration
+  28; app wiring 3; the rest are the M1-M3 suites.
 - `cargo clippy --workspace --all-targets` is warning-free; `svelte-check` is
-  clean.
+  clean and the UI production build succeeds.
 - Crates existing: `lorebook-core` (types, BLAKE3 hashing),
   `lorebook-calibre` (Calibre interop, SQL functions, additive schema),
   `lorebook-parse` (filename parser, 33 cases), `lorebook-scan` (scan,
-  dedupe, inbox, resolve), `lorebook-kernel` (plugin runtime, services,
-  `CorePlugin`), `lorebook-interop-check` (test helper).
+  dedupe, inbox, resolve, import), `lorebook-kernel` (plugin runtime, services,
+  `CorePlugin`), `lorebook-library-plugin` (`lorebook.library`),
+  `lorebook-scan-plugin` (`lorebook.scan`), `lorebook-interop-check`.
 - The Tauri shell and SvelteKit UI exist: open/create a library, page books,
-  one book's detail. The UI is four source files.
+  one book's detail, scan a folder, Inbox pairs with merge/keep-separate/defer,
+  missing files with a "locate file" action, and an explicit "import to Calibre"
+  action.
 - **M1.4 is still environment-blocked:** the release binary launches and the
   window maps, but WebKitGTK does not paint under the current Hyprland session,
   so the webview → IPC hop is unverified. This is a display fact, not a code
@@ -52,18 +55,17 @@ tree, not intentions.
 - **M2 is built:** content hashing, incremental scan, `book_sources`,
   missing-file state, symlink policy.
 - **M3.1 is built (2026-09-29):** `crates/lorebook-parse`, 33-case table,
-  measured against Calibre's save format.
+  measured against Calibre's save format. The scan now calls it.
 - **M3.2 and M3.3 are built:** dedupe decisions, `inbox_items`, transactional
-  merge, keep-separate and defer.
-- **What is not wired:** `lorebook-scan` depends on `lorebook-parse` but
-  `record_file` still titles a new book from its file stem; `dedupe_decision`
-  and `propose_pair` are called only from tests; `scan()` writes `books` and
-  `book_sources` only. There is no scan/inbox IPC command and no Inbox view.
-  This is the R0 gap, not a missing test.
-- **The kernel is loaded, but the library and scan are not plugins yet.** The
-  Tauri shell loads `lorebook.core` and exposes `kernel_commands` /
-  `kernel_invoke`; the existing library commands still talk to `AppState`
-  directly. Moving `Library` behind `lorebook.library` is R1, not an R0 blocker.
+  merge, keep-separate and defer. The scan calls `dedupe_decision` and
+  `propose_pair` after every scan.
+- **The kernel, library and scan are plugins.** `lorebook.library` owns the
+  open library and provides `LibraryService`; `lorebook.scan` depends on it and
+  registers `scan.*`. The Tauri shell loads core → library → scan; every Tauri
+  library/scan command is a thin adapter over a kernel command id.
+- **R0 still missing:** a live webview check (M1.4). The locate-file action and
+  the real `calibredb list` gate are built and recorded below. Everything else
+  in R0's list is built.
 
 ### What M1-M3 already give us, and what they do not
 
@@ -73,10 +75,11 @@ can walk a folder, hash files, avoid duplicates by content, mark missing files
 and record sources. `lorebook-parse` can turn a filename into title/author/
 series/index. `lorebook-scan::inbox` can store and resolve an uncertain pair.
 
-**Not yet:** a path from a file on disk to an inbox pair; a UI for scanning,
-resolving or importing; embedded metadata and cover extraction; a book editor;
-search, templates, custom columns, the library/scan plugins or readers. R0
-closes the first; R1-R6 in `docs/ROADMAP.md` cover the rest.
+**Not yet:** embedded metadata and cover extraction; a metadata editor; search,
+templates, custom columns, providers, readers; a locate-file action. R0's
+custody path now runs from a file on disk to parsed metadata, a dedupe pair in
+the inbox, and a managed copy Calibre can open. R1-R6 in `docs/ROADMAP.md`
+cover the rest.
 
 ### Verified Calibre facts this plan depends on
 
@@ -177,9 +180,91 @@ is not decorative. Restored immediately.
 loads `CorePlugin`; `kernel_commands` and `kernel_invoke` are registered in
 `tauri::generate_handler!`.
 
-**Not done here:** `lorebook.library` and `lorebook.scan` are still
-`AppState`/direct-crate calls. That migration is R1; the kernel does not block
-the R0 custody wire. External WASM plugins and capabilities are R5.
+**Done after P0:** `lorebook.library` and `lorebook.scan` were migrated in the
+same R0 slice; see the R0 section below. External WASM plugins and capabilities
+are still R5.
+
+---
+
+## R0 — Custody wire (DONE 2026-12-05, except the webview gate)
+
+**Goal:** a real folder becomes curated books, with an inbox for uncertainty,
+and Calibre can open the result. Every action is a kernel command.
+
+**Files:**
+
+- `crates/lorebook-scan/src/lib.rs` — `record_file` calls
+  `lorebook_parse::parse` and attaches title/author/series/tags;
+  `propose_dedup_pairs` compares books with `dedupe_decision` and calls
+  `propose_pair` once per pair; `import_source`, `import_book`, `ImportMode`,
+  `ImportOutcome` copy into the Calibre book layout.
+- `crates/lorebook-scan/src/resolve.rs` — `propose_pair` and `resolve_pair`
+  take `&Connection` and use `unchecked_transaction`, so the scan plugin can
+  call them through the library service without a second connection.
+- `crates/lorebook-library-plugin/` — `LibraryPlugin` (`lorebook.library`),
+  `LibraryService`, DTOs, six library commands, unload test.
+- `crates/lorebook-scan-plugin/` — `ScanPlugin` (`lorebook.scan`), scan, inbox,
+  resolve, missing, import, import-book and adopt commands.
+- `src-tauri/src/lib.rs` — loads core → library → scan; Tauri commands are
+  adapters over `CommandRegistry::invoke`.
+- `ui/src/lib/api.ts`, `ui/src/lib/inbox.svelte.ts`,
+  `ui/src/routes/+page.svelte` — scan, Inbox, missing files, import action.
+
+**Command surface (all registered):**
+
+| Command | What it does |
+|---|---|
+| `scan.run` | Scan a folder; parse filenames; record reference sources; propose dedupe pairs. |
+| `scan.inbox` | Unresolved pairs plus single-file items, with titles and evidence. |
+| `scan.resolve` | `merge`, `keep_separate` or `defer` one pair. |
+| `scan.missing` | Sources whose file is gone. |
+| `scan.locate` | Re-point a missing source; format must match, bytes must match unless `force`. |
+| `scan.import` | Import one source; `managed` (default), `symlink` or `reference`. |
+| `scan.import_book` | Import every usable source of one book. |
+| `scan.adopt` | Low-level copy to an explicit destination. |
+
+**Verified:**
+
+```
+$ CARGO_TARGET_DIR=/home/alvaro/.cargo-target/lorebook \
+    cargo test -p lorebook-scan --test scan
+running 28 tests
+...
+test result: ok. 28 passed; 0 failed
+```
+
+The scan integration suite includes a 100-unique-file scan (`100` books, `100`
+sources, `0` duplicate hashes), parsed metadata, one-pair proposal, no
+re-proposal on rescan, an answered pair staying answered, managed / symlink /
+reference imports, three locate cases (heal, hash mismatch with and without
+`force`, format refusal), and `calibredb list` reading a managed import.
+
+```
+$ cargo test -p lorebook-scan-plugin
+running 7 tests
+...
+test result: ok. 7 passed; 0 failed
+```
+
+**Mutation check:** replacing the `pair_is_known` guard with `if false` makes
+`same_work_different_files_are_proposed_once_even_after_a_rescan` fail with
+`left: 1, right: 0`; restored immediately. The dedupe pass is not decorative.
+
+**Managed import layout:** a scanned `Author - Title.epub` becomes
+`books.path = "Author/Title (1)"`, `data.name = "Title - Author.epub"`, and the
+file is copied under the library root. The copy is written to a temporary name
+and renamed, so a failed import cannot leave a half-written book. The test
+asserts the bytes and both Calibre columns.
+
+**Still open in R0:**
+
+- A live webview check: M1.4 is the same Hyprland paint blocker.
+
+`calibredb` gate closed on 2026-12-05: Calibre 9.19's `calibredb list` reads the
+managed import with the title and author intact. Locate closed the same day:
+`locate_source` refuses a format change and, without `force`, a content-hash
+change; the UI's "locate file" action retries only after the user confirms the
+mismatch.
 
 ---
 

@@ -29,12 +29,14 @@ fanfiction-first manager. The fanfiction column set is a preset. See
 `docs/ROADMAP.md` for the stages, the Citadel feature comparison, and the
 decisions recorded in §7.
 
-**M1-M3 backend and the plugin kernel are built.** 127 tests pass. The active
-stage is **R0**: wire the existing scan, filename parser, dedupe and inbox into
-a usable import path. There is no scan/inbox UI yet. M1 is still open on one
-environment-blocked check: the app launches and its window maps, but WebKitGTK
-does not paint under this Hyprland session, so the webview → IPC hop is
-unverified. See `docs/PLAN.md` M1.4 for exactly what was and was not checked.
+**M1-M3 backend, the plugin kernel, and the library and scan plugins are built.**
+151 tests pass. The active stage is **R0**: the custody wire now runs from a
+folder through the filename parser and dedupe into the inbox, and a managed
+import copies a file into the Calibre book layout, and a missing file can be
+located again. `calibredb` itself lists a managed import. The UI has scan, inbox,
+missing-file and locate views. What R0 still lacks is a live webview check;
+M1.4 remains environment-blocked because WebKitGTK does not paint under this
+Hyprland session.
 
 Done:
 - Open an existing Calibre library; create a new one Calibre can open.
@@ -46,37 +48,56 @@ Done:
   transcribed from Calibre 9.15 source, byte-exact against Calibre's own Python
   across 103 cases.
 - Filename parsing (`crates/lorebook-parse`, built 2026-09-29) with a 33-case
-  table, measured against Calibre's own save format.
+  table, measured against Calibre's own save format. The scan now calls it, so
+  a scanned file carries its parsed title, author, series and tags.
 - Additive, namespaced tables for Lorebook's own data (`book_sources`,
   `scan_roots`, `reading_state`, …), applied idempotently and invisible to
   Calibre.
 - Tauri v2 shell and SvelteKit UI: open or create a library, page through its
-  books, see one book's detail. Svelte 5, static adapter, IPC over `invoke`.
+  books, see one book's detail, scan a folder, resolve an inbox pair, and see
+  missing files.
 - Plugin kernel (`crates/lorebook-kernel`, 9 tests): revertible effects,
   declared service dependencies, dependency-driven activation, cycle and
   duplicate detection. `lorebook.core` is a plugin providing `commands`,
   `events` and `config`; the Tauri shell loads it and exposes
   `kernel_commands` / `kernel_invoke`.
+- `lorebook.library` owns the open library and publishes `library.open`,
+  `library.create`, `library.close`, `library.path`, `library.list`,
+  `library.get` as commands. The Tauri commands are thin adapters over those
+  ids; unloading the plugin removes the service and every command.
+- `lorebook.scan` registers `scan.run`, `scan.inbox`, `scan.resolve`,
+  `scan.missing`, `scan.locate`, `scan.import`, `scan.import_book` and
+  `scan.adopt`. It depends on `lorebook.library` for the open connection, so
+  there is one writer. `scan.import` defaults to a managed copy, supports a
+  symlink as the no-copy option, and keeps `reference` as the explicit
+  Lorebook-only mode. `scan.locate` heals a missing source only when the
+  format matches and, unless forced, the bytes match the recorded hash.
 
 Verified:
 - Our listing of a Calibre-created library is identical to `calibredb list` —
   same books, authors, tags, series, and the same article-stripped ordering.
-- 127 cargo tests, `svelte-check` clean, clippy clean.
+- A managed import is listed by Calibre 9.19's own `calibredb list`, title and
+  author intact (`calibredb_lists_a_managed_import`).
+- 151 cargo tests, `svelte-check` clean, clippy clean across the workspace.
 - 11 end-to-end checks against a real `calibre` binary, in both directions.
+- The duplicate-pair test is mutation-checked: removing the `pair_is_known`
+  guard makes a rescan re-propose the same pair (`left: 1, right: 0`) and the
+  test goes red.
 
 
 **Audit 2026-10-04.** Claims re-verified rather than trusted:
 
 | claim | measured |
 |---|---|
-| 117 cargo tests (audit) | **117 passed, 0 failed, 0 ignored** on 2026-10-04; **127 passed** on 2026-12-05 after adding the 9 kernel tests and 1 app wiring test |
+| 117 cargo tests (audit) | **117 passed, 0 failed, 0 ignored** on 2026-10-04; **151 passed** on 2026-12-05 after the plugin kernel, library/scan plugins, parser wiring, dedupe-to-inbox, import and UI work |
 | clippy clean | `cargo clippy --workspace --all-targets`, no output |
 | tree clean | 0 modified |
 
 The 6.8 GB this repo appeared to occupy is **not** source: `.git` is 956 KB and `target/` is
-6.5 GB of build cache. Current source is **8,621 lines across 24 `.rs` files** in 6 crates
-(`lorebook-core`, `lorebook-calibre`, `lorebook-parse`, `lorebook-scan`,
-`lorebook-kernel`, `lorebook-interop-check`). `target/` is correctly gitignored.
+6.5 GB of build cache. Current source is **13,839 lines across 33 `.rs` files** in 8 crates
+(`lorebook-core`, `lorebook-calibre`, `lorebook-parse`, `lorebook-scan`, `lorebook-kernel`,
+`lorebook-library-plugin`, `lorebook-scan-plugin`, `lorebook-interop-check`), plus the
+`src-tauri` shell. `target/` is correctly gitignored.
 
 **M1's open item is not fixable here.** M1's final hop — webview loads the UI, IPC round
 trip — is unverifiable in this environment: the app launches and its window maps, but the
@@ -112,17 +133,17 @@ Verified: 85 cargo tests at M2 (M2 adds 25), clippy clean across the workspace, 
 the 11-check real-Calibre interop suite still passes — extending the library has
 not broken Calibre reading it.
 
-Not done in M2: the scan is not yet exposed over IPC to the UI, and a scanned
-book is still titled from its filename stem. The M3.1 parser exists but is not
-wired into the scan; R0 does that.
+Not done in M2: the scan was not exposed over IPC to the UI, and a scanned
+book was titled from its filename stem. R0 closed both: `lorebook.scan` exposes
+the scan, the parser feeds new books, and the UI has an inbox.
 
 Not done: M1's window-level check — the app starts and the window maps, but
 WebKitGTK does not paint under this Hyprland session, so the UI itself is
-unverified. The scan/parser/dedupe/inbox backend is built but not wired into a
-UI (R0); the library and scan crates are not yet loaded as plugins (R1);
-everything from search, templates and columns onward is R2-R6 in
-`docs/ROADMAP.md`. `book_sources` and the additive schema are in place for
-them.
+unverified. The scan/parser/dedupe/inbox path **is** wired into the UI and is
+registered as `lorebook.scan`; the library is `lorebook.library`. R0 still
+lacks a live webview check. Everything from search,
+templates and columns onward is R2-R6 in `docs/ROADMAP.md`; `book_sources` and
+the additive schema are in place for them.
 
 ### M3.2 / M3.3 — Version-aware dedup, and the inbox
 
@@ -143,7 +164,7 @@ Done:
   "through" would be to drop a file the user still has. The loser keeps its own
   path, hash, kind and state when it does move.
 
-Verified: 117 cargo tests at M3, 127 with the kernel, clippy clean across the workspace, and the 11-check
+Verified: 151 cargo tests, clippy clean across the workspace, and the 11-check
 real-Calibre interop suite still passes.
 
 **The bug that was hiding under two broken tests.** `calibre_schema.sql` never
@@ -197,7 +218,10 @@ crates/lorebook-calibre    Calibre metadata.db interop
   tests/matches_calibre.rs differential test vs Calibre's own Python
   tests/interop_with_calibre.sh   11 end-to-end checks against a real binary
 crates/lorebook-parse      filename parsing, 33-case table
-crates/lorebook-scan       scan, content hashing, dedupe, inbox, resolve
+crates/lorebook-scan       scan, content hashing, dedupe, inbox, resolve, import
+crates/lorebook-kernel     plugin runtime, commands, events, config
+crates/lorebook-library-plugin  lorebook.library: owns the open library
+crates/lorebook-scan-plugin     lorebook.scan: scan/inbox/import commands
 crates/lorebook-interop-check  helper binary used by the shell test
 tools/                     extract_schema.py, gen_calibre_expected.py
 fixtures/                  a real Calibre 9.15 metadata.db, used by the tests
@@ -207,7 +231,7 @@ fixtures/                  a real Calibre 9.15 metadata.db, used by the tests
 
 ```sh
 cargo build
-cargo test          # 127 tests, no external dependencies needed
+cargo test          # 151 tests, no external dependencies needed
 ```
 
 The end-to-end interop test needs `calibre` on `PATH` and exits 77 (skip)

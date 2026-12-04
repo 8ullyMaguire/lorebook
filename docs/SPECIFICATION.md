@@ -84,8 +84,8 @@ optional mode; where it conflicts with this note, this note wins.
 
 Read `docs/ROADMAP.md` for the backlog, stages, Citadel comparison and success
 metrics. The plugin architecture is recorded in `docs/PLUGIN-KERNEL.md`: the
-built-in kernel and `lorebook.core` are implemented (R0.0); the WASM host in
-§6 is R5.
+built-in kernel, `lorebook.core`, `lorebook.library` and `lorebook.scan` are
+implemented (R0, 2026-12-05); the WASM host in §6 is R5.
 
 ---
 
@@ -685,8 +685,9 @@ slow on a large library.
 ## 6. The plugin system
 
 **Direction 2026-12-05:** this is the extension layer of the configurable
-surface, not a late nice-to-have. The built-in kernel and `lorebook.core` are
-implemented (R0.0, `docs/PLUGIN-KERNEL.md`); the WASM host described here is
+surface, not a late nice-to-have. The built-in kernel, `lorebook.core`,
+`lorebook.library` and `lorebook.scan` are implemented (R0, 2026-12-05,
+`docs/PLUGIN-KERNEL.md`); the WASM host described here is
 R5, after the command registry and profile config (R3), because a plugin API
 without a command API is a second API. See `docs/ROADMAP.md` R5.
 
@@ -952,8 +953,8 @@ enforced in the interface is not enforced.
 
 **Direction 2026-12-05:** this table is the **feature inventory**, not the
 current execution order. The sequence is in `docs/ROADMAP.md` (R0-R6). M1-M3's
-backend is built; R0 is the active stage, R1 is the general library foundation,
-and M9/M12 are optional rather than core.
+backend is built; R0 is built except the live webview gate, R1 is the general
+library foundation, and M9/M12 are optional rather than core.
 
 Each is independently shippable, in dependency order, and the order is not
 preference. The three orderings that matter:
@@ -983,10 +984,10 @@ preference. The three orderings that matter:
 > not carry a fourteen-milestone plan; the review called the mismatch out before any scope was cut.
 
 > **Superseded 2026-12-05:** the M1-only scope is replaced by
-> `docs/ROADMAP.md`. M1-M3's backend is built; R0 (wire scan → inbox → import)
-> is the active stage; the feature inventory below is retained for its ordering
-> constraints and per-milestone detail. The historical estimate is not a
-> commitment to R1-R6.
+> `docs/ROADMAP.md`. M1-M3's backend is built; R0 (scan → inbox → import) is
+> built except the live webview gate; the feature inventory below is retained
+> for its ordering constraints and per-milestone detail. The historical estimate
+> is not a commitment to R1-R6.
 
 | # | Milestone | Ships | Est. |
 |---|---|---|---|

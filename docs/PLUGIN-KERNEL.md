@@ -115,9 +115,12 @@ It registers two commands as proof and as a health check:
 - `core.ping` → `{"pong": true}`
 - `core.commands` → the current command list
 
-The Tauri shell loads `CorePlugin` at startup and exposes `kernel_commands` and
-`kernel_invoke`. That is intentionally the first wire: a command surface exists
-before the library commands are migrated onto it.
+The Tauri shell loads `CorePlugin`, `LibraryPlugin` and `ScanPlugin` at startup
+and exposes `kernel_commands` and `kernel_invoke`. `lorebook.library` provides
+`LibraryService` and the six `library.*` commands; `lorebook.scan` declares the
+`library` dependency and provides `scan.*`. Unloading core deactivates the whole
+chain, which is the test that the top of the graph is not special. Every Tauri
+library and scan command is now a one-line adapter over a command id.
 
 ## 4. Rules for plugin authors
 
@@ -182,11 +185,12 @@ the evidence the test is not decorative.
 ## 7. Migration order
 
 1. **P0 (done):** kernel, core plugin, Tauri command surface.
-2. **R0:** scan/parser/dedupe/inbox wire; the scan and import commands register
-   into the kernel rather than growing new Tauri commands.
-3. **R1:** move `Library` behind a `lorebook.library` plugin; move scan behind
-   `lorebook.scan`; extract metadata through `lorebook.extract`. The Tauri
-   commands become thin wrappers over `kernel_invoke`.
+2. **R0 (done 2026-12-05):** scan/parser/dedupe/inbox/import/locate wire;
+   `lorebook.library` owns the open library, `lorebook.scan` depends on it, and
+   every Tauri library/scan command is an adapter over a command id.
+3. **R1:** extract metadata through `lorebook.extract`; the remaining R1
+   subsystems become plugins. New actions register into the kernel; no new
+   global state.
 4. **R3:** command palette, keymaps, profiles and views read the command
    registry and config store; no new global state.
 5. **R5:** WASM host loads external plugins into the same `Plugin` contract;

@@ -1,7 +1,8 @@
 # Lorebook — Roadmap
 
-**Status:** direction, 2026-12-05. The P0 plugin kernel is implemented and
-loaded by the Tauri shell (R0.0); the custody wire is the active R0 work. This
+**Status:** direction, 2026-12-05. R0 is built except the live webview gate; the
+plugin kernel and the `lorebook.library` / `lorebook.scan` plugins are loaded by
+the Tauri shell. R1 is next. This
 file owns product direction and stage order. `SPECIFICATION.md` owns the data
 model and the Calibre compatibility contract; `PLAN.md` owns the per-milestone
 implementation detail. Where this roadmap and the spec disagree, this file
@@ -155,7 +156,7 @@ Stages are outcomes, not a waterfall. The command registry (R3) is started in
 R1 because every R1 action should be a command from its first commit. R0 is the
 only active stage; the others are sequenced but not promised.
 
-### R0 — Kernel and custody wire (active)
+### R0 — Kernel and custody wire (DONE 2026-12-05, except the webview gate)
 
 **Outcome:** a real folder becomes curated books, with an inbox for uncertainty,
 and Calibre can open the result — all actions registered through the plugin
@@ -171,31 +172,44 @@ before their provider, cycles and duplicate services are refused, and a failed
 lorebook-kernel --test kernel` (9 passing); `kernel_commands` includes
 `core.ping` and `core.commands`. Full design: `docs/PLUGIN-KERNEL.md`.
 
-The custody backend exists: `lorebook-scan` scans, hashes, deduplicates and marks
-missing files; `lorebook-parse` parses filenames; `lorebook-scan::inbox` and
-`resolve` store and resolve pairs. The missing piece is the wire:
+**R0.1 — Custody wire. DONE 2026-12-05.** The plugin migration and the wire
+landed together:
 
-- call `lorebook_parse::parse` from `record_file` and construct a
-  `ScannedEntry` with title/author/series;
-- call `dedupe_decision` and `propose_pair` from the scan path;
-- expose `scan`, `list_inbox`, `resolve_inbox`, `import_source` over Tauri IPC;
-- add the Inbox view: candidate list, evidence, merge/keep/defer, import
-  destination, preview;
-- make "accept" produce a `managed` copy by default or a `symlink` when the
-  user chooses no-copy; on Windows a symlink needs Developer Mode or elevation,
-  so fall back to managed or reference there. Accept calls the existing
-  `adopt_source` path; the scan itself still never writes `managed`;
-- add a "Missing files" view and a "Locate file" action;
-- keep the existing rules: scan never writes `managed`, missing never deletes,
-  merge is a transaction.
+- `lorebook.library` owns the open library behind `LibraryService` and
+  registers `library.create/open/close/path/list/get`.
+- `lorebook.scan` depends on `lorebook.library` and registers
+  `scan.run/inbox/resolve/missing/locate/adopt/import/import_book`. One writer,
+  no second connection.
+- `record_file` calls `lorebook_parse::parse` and attaches title, author,
+  series, series index and tags; `propose_dedup_pairs` calls `dedupe_decision`
+  and `propose_pair`, and a known pair is not re-proposed.
+- `import_source` defaults to a managed copy in the Calibre layout
+  (`{author}/{title} ({book})/{title} - {author}.{ext}`), with `books.path` and
+  `data.name` updated and a temporary-file + rename write. Symlink is the
+  no-copy option; `reference` is the explicit Lorebook-only mode.
+- `scan.locate` re-points a missing source; format must match and, unless
+  `force`, the bytes must match the recorded hash. The UI asks before forcing.
+- The UI has scan, Inbox (merge/keep/defer with evidence), missing files with a
+  "locate file" action, and an explicit import action.
+- The scan itself still never writes `managed`; missing never deletes; merge is
+  a transaction.
 
-**Proof:** a 100-file fixture directory imports with zero duplicate rows; a
-pair with the same hash lands in the inbox and resolves; a vanished file shows
-as missing and heals on rescan; `calibredb list` sees the imported books; the
-kernel suite passes and every new import/scan action is a registered command;
-the UI path is exercised where the webview paints. On the current Hyprland
-session the webview hop is the same M1.4 blocker, so the CLI/backend proof is
-the gate until a display is available.
+**Proof:** `cargo test -p lorebook-scan --test scan` — 28 passing, including a
+100-unique-file scan (100 books, 100 sources, 0 duplicate hashes), one
+proposal per pair, no re-proposal on rescan, an answered pair staying answered,
+managed/symlink/reference imports, three locate cases, and Calibre 9.19's own
+`calibredb list` reading a managed import. `cargo test -p lorebook-scan-plugin`
+— 7 passing. Mutation check: removing the `pair_is_known` guard makes the
+re-proposal test fail `left: 1, right: 0`, then restored. Full suite: 151
+passing; clippy clean; UI check and build clean.
+
+**Still open in R0:**
+
+- A live webview check. On the current Hyprland session the webview hop is the
+  same M1.4 blocker; the CLI/backend proof is the gate until a display is
+  available.
+
+The locate-file action and the real-`calibredb` gate closed on 2026-12-05.
 
 ### R1 — General library foundation
 
@@ -407,12 +421,14 @@ accident. Reversing one requires a dated amendment, not a quiet edit.
 Each stage has a proof, not a vibe. The numbers are recorded with the command
 that produced them.
 
-- **R0:** the kernel suite passes (9 tests) and `kernel_commands` lists
-  `core.ping`; 100-file fixture; zero duplicate rows; one ambiguous pair
-  resolved in the inbox; one vanished file shown as missing and healed;
-  `calibredb list` sees every imported book; every import/scan action is a
-  registered command; UI path exercised where the webview paints (the current
-  Hyprland session is the M1.4 blocker).
+- **R0:** achieved 2026-12-05 except the webview clause. Kernel suite 9/9;
+  `kernel_commands` lists `core.ping`; 100-file fixture scanned with zero
+  duplicate rows; one ambiguous pair resolved in the inbox; one vanished file
+  shown as missing and healed through `scan.locate`; Calibre 9.19's own
+  `calibredb list` sees the managed import; every import/scan action is a
+  registered command. The UI path is exercised in `svelte-check` and a
+  production build, but not in a painted webview — the current Hyprland session
+  is the M1.4 blocker.
 - **R1:** 95% of a 100-file mixed EPUB/PDF/CBZ fixture get a title and author
   from the file or the filename; every imported book has a cover or an explicit
   "no cover" state; a 10k-book query baseline is committed; installers exist
