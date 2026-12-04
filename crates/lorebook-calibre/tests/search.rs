@@ -210,3 +210,20 @@ fn saved_searches_become_virtual_libraries_with_live_counts() {
     let scifi = virtuals.iter().find(|v| v.name == "Unread sci-fi").unwrap();
     assert_eq!(scifi.count, 2);
 }
+
+#[test]
+fn query_prefixes_resolve_saved_searches_and_search_colon() {
+    let (_dir, conn) = setup();
+    lorebook_calibre::save_search(&conn, "Herbert", "author:herbert").unwrap();
+    let page = lorebook_calibre::search_books(&conn, "@Herbert", 50, 0).unwrap();
+    assert_eq!(page.total, 2);
+    let page = lorebook_calibre::search_books(&conn, "@herbert", 50, 0).unwrap();
+    assert_eq!(page.total, 2, "saved search names are case-insensitive");
+
+    let page = lorebook_calibre::search_books(&conn, "search:title:dune", 50, 0).unwrap();
+    assert_eq!(page.total, 2);
+
+    assert!(lorebook_calibre::search_books(&conn, "@nope", 50, 0).is_err());
+    assert!(lorebook_calibre::search_books(&conn, "@", 50, 0).is_err());
+    assert!(lorebook_calibre::search_books(&conn, "search:  ", 50, 0).is_err());
+}

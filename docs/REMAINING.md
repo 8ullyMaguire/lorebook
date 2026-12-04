@@ -1,6 +1,6 @@
 # Lorebook — what is left
 
-**As of 2026-12-05.** Branch `m3-2-dedupe`, 245 workspace tests pass, clippy
+**As of 2026-12-05.** Branch `m3-2-dedupe`, 246 workspace tests pass, clippy
 clean, `svelte-check` clean, UI build succeeds. R0 is complete except the live
 webview gate; R1.1 (read-only libraries), R1.2 (extraction and covers) and R1.3
 (the book editor) are done.
@@ -71,8 +71,8 @@ direction and stage definitions; `docs/PLAN.md` owns the detail and evidence;
 - [ ] Port Calibre's search parser and compile it to SQL: bare terms,
       `field:value`, comparisons, dates, `and`/`or`/`not`, parentheses, custom
       columns, saved searches. **Partial:** parser/compiler, `book.search` and
-      the UI form and saved searches are done (198 tests); Calibre's `@` /
-      `search:` prefixes and date ranges are open.
+      the UI form and saved searches are done; **`@` / `search:` prefixes are
+      done**; date ranges are open.
 - [ ] FTS5 over title/authors/series/tags/comments/descriptions and book text;
       EPUB chapters and PDF text layers, incremental, off the UI thread,
       per-book status and snippets. **Partial:** metadata FTS5, snippets,

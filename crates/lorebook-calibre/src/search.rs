@@ -22,7 +22,7 @@
 
 use crate::{get_book, CalibreError, Result};
 use lorebook_core::Book;
-use rusqlite::{params_from_iter, Connection};
+use rusqlite::{params_from_iter, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -289,6 +289,40 @@ impl Parser {
             value,
         })
     }
+}
+
+/// Resolve Calibre's query prefixes. `@name` runs a saved search; `search:`
+/// is a user-typed pass-through (Calibre's search bar shows it), so it is
+/// stripped rather than searched as a bare word.
+pub fn resolve_query(conn: &Connection, query: &str) -> Result<String> {
+    let trimmed = query.trim();
+    if let Some(name) = trimmed.strip_prefix('@') {
+        let name = name.trim();
+        if name.is_empty() {
+            return Err(CalibreError::Invalid("@ needs a saved search name".into()));
+        }
+        let saved: Option<String> = conn
+            .query_row(
+                "SELECT query FROM saved_searches WHERE name = ?1 COLLATE NOCASE",
+                [name],
+                |r| r.get(0),
+            )
+            .optional()?;
+        return saved
+            .ok_or_else(|| CalibreError::Invalid(format!("unknown saved search {name:?}")));
+    }
+    if let Some(rest) = trimmed
+        .strip_prefix("search:")
+        .or_else(|| trimmed.strip_prefix("SEARCH:"))
+        .or_else(|| trimmed.strip_prefix("Search:"))
+    {
+        let rest = rest.trim();
+        if rest.is_empty() {
+            return Err(CalibreError::Invalid("search: needs a query".into()));
+        }
+        return Ok(rest.to_string());
+    }
+    Ok(trimmed.to_string())
 }
 
 pub fn parse(input: &str) -> Result<Expr> {
@@ -616,7 +650,8 @@ fn bare_term(op: Op, value: &str, conn: &Connection) -> Result<(String, Vec<Stri
 /// Compile and run a search. `limit` is clamped by the caller-facing command;
 /// this function only enforces a non-negative offset and a positive limit.
 pub fn search_books(conn: &Connection, query: &str, limit: i64, offset: i64) -> Result<SearchPage> {
-    let expr = parse(query)?;
+    let query = resolve_query(conn, query)?;
+    let expr = parse(&query)?;
     let (where_sql, params) = compile(&expr, conn)?;
     let limit = limit.clamp(1, 500);
     let offset = offset.max(0);

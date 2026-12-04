@@ -36,7 +36,7 @@ tree, not intentions.
 
 - Branch `m3-2-dedupe`. The R1.2 extraction slice is committed with this plan
   update (2026-12-05).
-- **245 tests pass** (`cargo test --workspace`): 213 passed, 0 failed, 0
+- **246 tests pass** (`cargo test --workspace`): 213 passed, 0 failed, 0
   ignored. Kernel 9; library plugin 23; CLI 2; profile 5; OPDS 3; builtins 2; reading 1; chapters 1; conversion 1; undo 1; chains 1; WASM 5; metadata exchange 1; EPUB split/merge 1; backfill 1; book text 2; save-to-disk 1; metadata 7; scan plugin 8; template 6; scan unit 22 + integration
   32; extract 9; app wiring 3; calibre interop 29; the rest are the M1-M3
   suites.
@@ -1542,3 +1542,17 @@ Workspace 245 passed, clippy clean. Mutation indexes only the full tag name
 and the parent assertion fails.
 
 **Still open:** `count`/`tag` combine modes and per-column colouring.
+
+## R2.1b — Query prefixes (PARTIAL 2026-12-05)
+
+`search_books` resolves `@name` against `saved_searches` (case-insensitive,
+erroring on a missing name) and strips a leading `search:` before parsing.
+Saved searches therefore compose with the UI and the CLI, which both call the
+same function.
+
+**Proof:** `cargo test -p lorebook-calibre --test search query_prefixes` → 1
+passed: `@Herbert` runs the saved query, `search:title:dune` finds 2, missing
+`@nope` and empty prefixes error. Workspace 246 passed, clippy clean. Mutation
+disables the `@` branch and the first count assertion fails.
+
+**Still open:** Calibre's explicit date-range syntax beyond `date()` compares.
