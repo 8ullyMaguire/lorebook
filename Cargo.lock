@@ -1862,6 +1862,7 @@ dependencies = [
  "lorebook-core",
  "lorebook-kernel",
  "lorebook-library-plugin",
+ "lorebook-scan-plugin",
  "rusqlite",
  "serde",
  "serde_json",
@@ -1945,6 +1946,23 @@ dependencies = [
  "lorebook-parse",
  "rusqlite",
  "serde",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tracing",
+]
+
+[[package]]
+name = "lorebook-scan-plugin"
+version = "0.1.0"
+dependencies = [
+ "lorebook-calibre",
+ "lorebook-core",
+ "lorebook-kernel",
+ "lorebook-library-plugin",
+ "lorebook-scan",
+ "rusqlite",
+ "serde",
+ "serde_json",
  "tempfile",
  "thiserror 2.0.21",
  "tracing",

@@ -22,7 +22,6 @@ impl PairAction {
             PairAction::Defer => "defer",
         }
     }
-
 }
 
 /// Parse a stored value, as the `FromStr` trait rather than an inherent
@@ -123,7 +122,7 @@ pub enum MergeOutcome {
 /// - `evidence` empty or whitespace: enforced by the table, so the error comes
 ///   from SQLite. Asserted anyway, so the failure names the cause.
 pub fn propose_pair(
-    conn: &mut Connection,
+    conn: &Connection,
     book: i64,
     other_book: i64,
     reason: PairReason,
@@ -143,7 +142,7 @@ pub fn propose_pair(
     }
 
     let tx = conn
-        .transaction()
+        .unchecked_transaction()
         .map_err(|e| ScanError::Sql(e.to_string()))?;
 
     let item = inbox::propose_inbox_item(&tx, book, reason.as_str(), "", confidence)?;
@@ -215,12 +214,12 @@ pub fn list_pairs(conn: &Connection) -> Result<Vec<InboxPair>, ScanError> {
 ///   no-op, not a failure).
 /// - `Merge` when both books hold the same format.
 pub fn resolve_pair(
-    conn: &mut Connection,
+    conn: &Connection,
     inbox_item: i64,
     action: PairAction,
 ) -> Result<Option<MergeOutcome>, ScanError> {
     let tx = conn
-        .transaction()
+        .unchecked_transaction()
         .map_err(|e| ScanError::Sql(e.to_string()))?;
 
     // The pair, locked against a concurrent resolve. `book` is the inbox item's
@@ -470,9 +469,8 @@ mod tests {
     #[test]
     fn a_proposed_pair_is_listed_with_both_books_and_its_evidence() {
         let (_d, conn) = library_with_books(2);
-        let mut conn = conn;
         let item = propose_pair(
-            &mut conn,
+            &conn,
             1,
             2,
             PairReason::ProbableCrossPost,
@@ -496,16 +494,8 @@ mod tests {
     #[test]
     fn a_self_pair_is_rejected() {
         let (_d, conn) = library_with_books(1);
-        let mut conn = conn;
-        let err = propose_pair(
-            &mut conn,
-            1,
-            1,
-            PairReason::ProbableCrossPost,
-            "itself",
-            0.5,
-        )
-        .expect_err("a self-pair must be rejected");
+        let err = propose_pair(&conn, 1, 1, PairReason::ProbableCrossPost, "itself", 0.5)
+            .expect_err("a self-pair must be rejected");
         assert!(
             err.to_string().contains("two different books"),
             "error should name the self-pair, got: {err}"
@@ -518,16 +508,8 @@ mod tests {
     #[test]
     fn a_pair_without_evidence_is_rejected() {
         let (_d, conn) = library_with_books(2);
-        let mut conn = conn;
-        let err = propose_pair(
-            &mut conn,
-            1,
-            2,
-            PairReason::ProbableCrossPost,
-            "   ",
-            0.5,
-        )
-        .expect_err("blank evidence must be rejected");
+        let err = propose_pair(&conn, 1, 2, PairReason::ProbableCrossPost, "   ", 0.5)
+            .expect_err("blank evidence must be rejected");
         assert!(
             err.to_string().contains("evidence"),
             "error should name the evidence, got: {err}"
@@ -540,9 +522,9 @@ mod tests {
         // The Rust guard is the friendly error; this proves the table would
         // catch a row written by anything else. A hand-edited database or a
         // future migration is exactly the case the CHECK exists for.
-        let (_d, mut conn) = library_with_books(2);
+        let (_d, conn) = library_with_books(2);
         let item = propose_pair(
-            &mut conn,
+            &conn,
             1,
             2,
             PairReason::ProbableCrossPost,
@@ -569,16 +551,8 @@ mod tests {
         // hazard `propose_inbox_item` guards, and it must still fire when the
         // pair is proposed through the pair API.
         let (_d, conn) = library_with_books(2);
-        let mut conn = conn;
-        let err = propose_pair(
-            &mut conn,
-            1,
-            2,
-            PairReason::ProbableCrossPost,
-            "evidence",
-            1.0,
-        )
-        .expect_err("confidence 1.0 must be rejected");
+        let err = propose_pair(&conn, 1, 2, PairReason::ProbableCrossPost, "evidence", 1.0)
+            .expect_err("confidence 1.0 must be rejected");
         assert!(
             err.to_string().contains("confidence == 1.0"),
             "error should name the confidence guard, got: {err}"
@@ -605,7 +579,7 @@ mod tests {
     /// complements and only the pair covers both directions.
     #[test]
     fn a_merge_works_against_a_library_calibre_itself_wrote() {
-        let (d, mut conn) = library_with_fixture();
+        let (d, conn) = library_with_fixture();
 
         // The fixture's own book, plus a second of ours in a different format.
         // The keeper is Calibre's book, so the cascade runs on Calibre's rows.
@@ -624,7 +598,7 @@ mod tests {
 
         let loser = add_book(&conn, 1, "PDF", "ok");
         let item = propose_pair(
-            &mut conn,
+            &conn,
             keeper,
             loser,
             PairReason::ProbableCrossPost,
@@ -635,7 +609,7 @@ mod tests {
 
         // Before `annotations` was added to our schema this returned
         // Err("no such table: main.annotations") from inside the cascade.
-        let outcome = resolve_pair(&mut conn, item, PairAction::Merge)
+        let outcome = resolve_pair(&conn, item, PairAction::Merge)
             .expect("a merge against a real Calibre library must not fail")
             .expect("the pair was listed, so it resolves");
         assert_eq!(
@@ -650,7 +624,11 @@ mod tests {
         let sources = sources_of(&conn, keeper);
         assert_eq!(sources.len(), 2, "both files survive the merge");
         let gone: i64 = conn
-            .query_row("SELECT count(*) FROM books WHERE id = ?1", params![loser], |r| r.get(0))
+            .query_row(
+                "SELECT count(*) FROM books WHERE id = ?1",
+                params![loser],
+                |r| r.get(0),
+            )
             .expect("count the loser");
         assert_eq!(gone, 0, "the losing book is gone");
 
@@ -676,7 +654,10 @@ mod tests {
             let stored = action.as_str();
             let back = PairAction::from_str(stored)
                 .unwrap_or_else(|e| panic!("{stored:?} did not parse back: {e:?}"));
-            assert_eq!(back, action, "{stored:?} changed meaning across the round trip");
+            assert_eq!(
+                back, action,
+                "{stored:?} changed meaning across the round trip"
+            );
             assert_eq!(
                 stored.parse::<PairAction>().expect("trait parse"),
                 action,
@@ -699,84 +680,90 @@ mod tests {
 
     #[test]
     fn merging_two_formats_leaves_one_book_with_two_sources() {
-            // The M3.3 end-to-end claim: a duplicate pair, accepted, becomes one
-            // book with two sources.
-            //
-            // Built on `library_with_books`, NOT on the Calibre fixture. The
-            // fixture's single book is Calibre's own `notes` book, which has a
-            // `books.path` but no `book_sources` row at all — so it is a book
-            // with no file this app has ever seen. Merging it correctly fails,
-            // because a side with no usable source cannot donate one. Asserting
-            // a merge there tests a fiction about the fixture.
-            let (d, mut conn) = library_with_books(1);
-            // Get the single book, which holds one EPUB at a distinct path.
-            let book1: i64 = conn.query_row("SELECT id FROM books LIMIT 1", [], |r| r.get(0))
-                .expect("failed to get book1");
-            // Add a second book in a different format so the merge is legal:
-            // `book_sources` is UNIQUE(book, format), so same-format on both
-            // sides is refused by design.
-            let book2 = add_book(&conn, 999, "PDF", "ok");
-            let item = propose_pair(
-                &mut conn,
-                book1,
-                book2,
-                PairReason::ProbableCrossPost,
-                "identical first chapter",
-                0.6,
-            )
-            .expect("propose");
+        // The M3.3 end-to-end claim: a duplicate pair, accepted, becomes one
+        // book with two sources.
+        //
+        // Built on `library_with_books`, NOT on the Calibre fixture. The
+        // fixture's single book is Calibre's own `notes` book, which has a
+        // `books.path` but no `book_sources` row at all — so it is a book
+        // with no file this app has ever seen. Merging it correctly fails,
+        // because a side with no usable source cannot donate one. Asserting
+        // a merge there tests a fiction about the fixture.
+        let (d, conn) = library_with_books(1);
+        // Get the single book, which holds one EPUB at a distinct path.
+        let book1: i64 = conn
+            .query_row("SELECT id FROM books LIMIT 1", [], |r| r.get(0))
+            .expect("failed to get book1");
+        // Add a second book in a different format so the merge is legal:
+        // `book_sources` is UNIQUE(book, format), so same-format on both
+        // sides is refused by design.
+        let book2 = add_book(&conn, 999, "PDF", "ok");
+        let item = propose_pair(
+            &conn,
+            book1,
+            book2,
+            PairReason::ProbableCrossPost,
+            "identical first chapter",
+            0.6,
+        )
+        .expect("propose");
 
-            let outcome = resolve_pair(&mut conn, item, PairAction::Merge)
-                .expect("resolve")
-                .expect("the pair was listed, so it resolves");
-            assert_eq!(
-                outcome,
-                MergeOutcome::Merged {
-                    kept_book: book1,
-                    kept_format: "EPUB".to_string()
-                }
-            );
+        let outcome = resolve_pair(&conn, item, PairAction::Merge)
+            .expect("resolve")
+            .expect("the pair was listed, so it resolves");
+        assert_eq!(
+            outcome,
+            MergeOutcome::Merged {
+                kept_book: book1,
+                kept_format: "EPUB".to_string()
+            }
+        );
 
-            // One book survives (we started with 2, merged one -> 1).
-            let books: i64 = conn
-                .query_row("SELECT count(*) FROM books", [], |r| r.get(0))
-                .expect("count books");
-            assert_eq!(books, 1, "the losing book must be gone");
+        // One book survives (we started with 2, merged one -> 1).
+        let books: i64 = conn
+            .query_row("SELECT count(*) FROM books", [], |r| r.get(0))
+            .expect("count books");
+        assert_eq!(books, 1, "the losing book must be gone");
 
-            // ...with the keeper's source and the loser's, both intact.
-            let sources = sources_of(&conn, book1);
-            assert_eq!(sources.len(), 2, "both files must survive the merge");
-            assert!(
-                sources.iter().any(|(_, p)| *p == format!("/books/book{book1}.EPUB")),
-                "the keeper's file must be untouched"
-            );
-            assert!(
-                sources.iter().any(|(_, p)| *p == format!("/books/book{book2}.PDF")),
-                "the loser's extra file must be carried across"
-            );
+        // ...with the keeper's source and the loser's, both intact.
+        let sources = sources_of(&conn, book1);
+        assert_eq!(sources.len(), 2, "both files must survive the merge");
+        assert!(
+            sources
+                .iter()
+                .any(|(_, p)| *p == format!("/books/book{book1}.EPUB")),
+            "the keeper's file must be untouched"
+        );
+        assert!(
+            sources
+                .iter()
+                .any(|(_, p)| *p == format!("/books/book{book2}.PDF")),
+            "the loser's extra file must be carried across"
+        );
 
-            // And the inbox is clear.
-            assert!(list_pairs(&conn).expect("list").is_empty());
-            assert!(inbox::list_unresolved(&conn).expect("list").is_empty());
+        // And the inbox is clear.
+        assert!(list_pairs(&conn).expect("list").is_empty());
+        assert!(inbox::list_unresolved(&conn).expect("list").is_empty());
 
-            // Clean up the temporary directory.
-            d.close().expect("tempdir close");
-        }
+        // Clean up the temporary directory.
+        d.close().expect("tempdir close");
+    }
 
     #[test]
     fn merging_moves_the_loser_path_and_hash_verbatim() {
         // `library_with_books`, not the Calibre fixture — see the note on
         // `merging_two_formats_leaves_one_book_with_two_sources`. The keeper
         // must hold a real `book_sources` row for the loser's row to move to.
-        let (d, mut conn) = library_with_books(1);
+        let (d, conn) = library_with_books(1);
         // Get the single book, which holds one EPUB at a distinct path.
-        let book1: i64 = conn.query_row("SELECT id FROM books LIMIT 1", [], |r| r.get(0))
+        let book1: i64 = conn
+            .query_row("SELECT id FROM books LIMIT 1", [], |r| r.get(0))
             .expect("failed to get book1");
         // Add a second book in PDF format.
         let book2 = add_book(&conn, 999, "PDF", "ok");
         // Propose a pair between book1 and book2.
         let item = propose_pair(
-            &mut conn,
+            &conn,
             book1,
             book2,
             PairReason::ProbableCrossPost,
@@ -784,7 +771,7 @@ mod tests {
             0.6,
         )
         .expect("propose");
-        resolve_pair(&mut conn, item, PairAction::Merge)
+        resolve_pair(&conn, item, PairAction::Merge)
             .expect("resolve")
             .expect("resolves");
 
@@ -797,7 +784,11 @@ mod tests {
             )
             .expect("the loser's source row moved across with its values");
         assert_eq!(fmt, "PDF");
-        assert_eq!(hash, format!("hash{book2}"), "the hash is the merge key and must not change");
+        assert_eq!(
+            hash,
+            format!("hash{book2}"),
+            "the hash is the merge key and must not change"
+        );
         assert_eq!(state, "ok");
 
         // Clean up the temporary directory.
@@ -810,18 +801,10 @@ mod tests {
         // EPUB cannot be merged without discarding one of the user's files, so
         // this must stay an inbox item rather than resolve.
         let (_d, conn) = library_with_books(2);
-        let mut conn = conn;
-        let item = propose_pair(
-            &mut conn,
-            1,
-            2,
-            PairReason::ProbableCrossPost,
-            "evidence",
-            0.6,
-        )
-        .expect("propose");
+        let item = propose_pair(&conn, 1, 2, PairReason::ProbableCrossPost, "evidence", 0.6)
+            .expect("propose");
 
-        let err = resolve_pair(&mut conn, item, PairAction::Merge)
+        let err = resolve_pair(&conn, item, PairAction::Merge)
             .expect_err("same-format merge must be refused");
         assert!(
             err.to_string().contains("UNIQUE(book, format)"),
@@ -840,17 +823,9 @@ mod tests {
         // the inbox item open. The same-format case is the natural failure:
         // it must not have half-moved the source row before erroring.
         let (_d, conn) = library_with_books(2);
-        let mut conn = conn;
-        let item = propose_pair(
-            &mut conn,
-            1,
-            2,
-            PairReason::ProbableCrossPost,
-            "evidence",
-            0.6,
-        )
-        .expect("propose");
-        let _ = resolve_pair(&mut conn, item, PairAction::Merge);
+        let item = propose_pair(&conn, 1, 2, PairReason::ProbableCrossPost, "evidence", 0.6)
+            .expect("propose");
+        let _ = resolve_pair(&conn, item, PairAction::Merge);
 
         // Both books still exist, and neither has gained the other's file.
         assert_eq!(sources_of(&conn, 1).len(), 1);
@@ -863,9 +838,8 @@ mod tests {
     #[test]
     fn keeping_them_separate_writes_nothing_to_the_library() {
         let (_d, conn) = library_with_books(2);
-        let mut conn = conn;
         let item = propose_pair(
-            &mut conn,
+            &conn,
             1,
             2,
             PairReason::ProbableCrossPost,
@@ -874,7 +848,7 @@ mod tests {
         )
         .expect("propose");
 
-        let outcome = resolve_pair(&mut conn, item, PairAction::KeepSeparate)
+        let outcome = resolve_pair(&conn, item, PairAction::KeepSeparate)
             .expect("resolve")
             .expect("resolves");
         assert_eq!(outcome, MergeOutcome::KeptSeparate);
@@ -889,19 +863,11 @@ mod tests {
     #[test]
     fn deferring_leaves_the_pair_exactly_as_it_was() {
         let (_d, conn) = library_with_books(2);
-        let mut conn = conn;
-        let item = propose_pair(
-            &mut conn,
-            1,
-            2,
-            PairReason::ProbableCrossPost,
-            "evidence",
-            0.6,
-        )
-        .expect("propose");
+        let item = propose_pair(&conn, 1, 2, PairReason::ProbableCrossPost, "evidence", 0.6)
+            .expect("propose");
         let before = pair_for(&conn, item);
 
-        let outcome = resolve_pair(&mut conn, item, PairAction::Defer)
+        let outcome = resolve_pair(&conn, item, PairAction::Defer)
             .expect("resolve")
             .expect("resolves");
         assert_eq!(outcome, MergeOutcome::Deferred);
@@ -923,32 +889,26 @@ mod tests {
     #[test]
     fn resolving_twice_does_nothing_the_second_time() {
         let (_d, conn) = library_with_books(2);
-        let mut conn = conn;
-        let item = propose_pair(
-            &mut conn,
-            1,
-            2,
-            PairReason::ProbableCrossPost,
-            "evidence",
-            0.6,
-        )
-        .expect("propose");
+        let item = propose_pair(&conn, 1, 2, PairReason::ProbableCrossPost, "evidence", 0.6)
+            .expect("propose");
 
-        assert!(resolve_pair(&mut conn, item, PairAction::KeepSeparate)
+        assert!(resolve_pair(&conn, item, PairAction::KeepSeparate)
             .expect("first")
             .is_some());
         // A second click on an already-answered item is a no-op, not an error:
         // the UI will happily send it when the user double-clicks.
         assert_eq!(
-            resolve_pair(&mut conn, item, PairAction::Merge)
-                .expect("second"),
+            resolve_pair(&conn, item, PairAction::Merge).expect("second"),
             None
         );
         // ...and critically, the second resolve did NOT merge anything.
         let books: i64 = conn
             .query_row("SELECT count(*) FROM books", [], |r| r.get(0))
             .expect("count");
-        assert_eq!(books, 2, "a double-click must not merge after keep_separate");
+        assert_eq!(
+            books, 2,
+            "a double-click must not merge after keep_separate"
+        );
     }
 
     #[test]
@@ -956,10 +916,10 @@ mod tests {
         // An `inbox_items` row with no pair — a file the pipeline could not
         // name, §3.7's first bullet. Resolving it through the pair API is not
         // an error; there is simply no pair to act on.
-        let (_d, mut conn) = library_with_books(1);
+        let (_d, conn) = library_with_books(1);
         let item = inbox::propose_inbox_item(&conn, 1, "unidentifiable", "", 0.2).expect("propose");
         assert_eq!(
-            resolve_pair(&mut conn, item, PairAction::Merge).expect("resolve"),
+            resolve_pair(&conn, item, PairAction::Merge).expect("resolve"),
             None
         );
     }

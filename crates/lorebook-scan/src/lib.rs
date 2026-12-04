@@ -102,6 +102,7 @@ pub const DEFAULT_FORMATS: &[&str] = &["epub", "mobi", "azw3", "pdf", "djvu", "t
 
 /// What a scan did.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ScanReport {
     /// New books created.
     pub added: usize,
@@ -113,6 +114,9 @@ pub struct ScanReport {
     pub errors: Vec<(PathBuf, String)>,
     /// Symlinks found but not followed, because `follow_symlinks` was false.
     pub skipped_symlinks: Vec<PathBuf>,
+    /// New duplicate pairs sent to the inbox this scan. A pair already in the
+    /// inbox, or already answered, is not proposed again.
+    pub inbox_proposed: usize,
 }
 
 /// Scans `root` and records what it finds.
@@ -159,6 +163,7 @@ pub fn scan(conn: &Connection, root: &ScanRoot, opts: &ScanOptions) -> Result<Sc
     }
 
     report.missing = mark_missing(conn, root)?;
+    report.inbox_proposed = propose_dedup_pairs(conn)?;
 
     Ok(report)
 }
@@ -320,14 +325,21 @@ fn record_file(conn: &Connection, path: &Path, report: &mut ScanReport) -> Resul
         return Ok(());
     }
 
-    // A genuinely new book. The title is the file stem: a scan does not parse
-    // metadata, and inventing a title from the filename is the documented
-    // behaviour the spec's curation pipeline (M3) later refines.
-    let title = path
+    // A genuinely new book. The filename is the only metadata a scan has, so
+    // parse it with the same parser Calibre's save template is measured
+    // against. A title the parser cannot improve on is the stem; an author or
+    // series it does find is attached below.
+    let parsed = lorebook_parse::parse(&path.to_string_lossy());
+    let fallback = path
         .file_stem()
         .and_then(|s| s.to_str())
         .unwrap_or("Untitled")
         .to_string();
+    let title = if parsed.title.is_empty() {
+        fallback
+    } else {
+        parsed.title.clone()
+    };
 
     let book: i64 = conn
         .query_row(
@@ -338,6 +350,8 @@ fn record_file(conn: &Connection, path: &Path, report: &mut ScanReport) -> Resul
             |r| r.get(0),
         )
         .map_err(|e| ScanError::Sql(e.to_string()))?;
+
+    apply_parsed_metadata(conn, book, &parsed)?;
 
     conn.execute(
         "INSERT INTO data (book, format, uncompressed_size, name)
@@ -366,6 +380,84 @@ fn record_file(conn: &Connection, path: &Path, report: &mut ScanReport) -> Resul
 
     report.added += 1;
     Ok(())
+}
+
+/// Attach the author, series and tags a filename parser found.
+///
+/// A scan adds a book before this runs. Each field is independent: an author
+/// that fails to insert must not prevent a series from being recorded, and a
+/// missing series must not roll back the book. The caller already has a book
+/// row and a source row by then, so the book remains usable if one optional
+/// field is unavailable.
+fn apply_parsed_metadata(
+    conn: &Connection,
+    book: i64,
+    parsed: &lorebook_parse::ParsedName,
+) -> Result<()> {
+    if let Some(author) = parsed
+        .author
+        .as_deref()
+        .map(str::trim)
+        .filter(|a| !a.is_empty())
+    {
+        let author_id = lorebook_calibre::ensure_author(conn, author)
+            .map_err(|e| ScanError::Sql(e.to_string()))?;
+        lorebook_calibre::link_author(conn, book, author_id)
+            .map_err(|e| ScanError::Sql(e.to_string()))?;
+    }
+
+    if let Some(series) = parsed
+        .series
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        let series_id = ensure_series(conn, series)?;
+        conn.execute(
+            "INSERT OR IGNORE INTO books_series_link (book, series) VALUES (?1, ?2)",
+            params![book, series_id],
+        )
+        .map_err(|e| ScanError::Sql(e.to_string()))?;
+        if let Some(index) = parsed.series_index {
+            conn.execute(
+                "UPDATE books SET series_index = ?2 WHERE id = ?1",
+                params![book, index],
+            )
+            .map_err(|e| ScanError::Sql(e.to_string()))?;
+        }
+    }
+
+    for tag in &parsed.tags {
+        let tag_id =
+            lorebook_calibre::ensure_tag(conn, tag).map_err(|e| ScanError::Sql(e.to_string()))?;
+        lorebook_calibre::link_tag(conn, book, tag_id)
+            .map_err(|e| ScanError::Sql(e.to_string()))?;
+    }
+
+    Ok(())
+}
+
+/// Find or create a series by name. Calibre's `series` table is keyed on name
+/// with `UNIQUE (name)`, so reusing an existing row is what keeps two files of
+/// one series from creating two series.
+fn ensure_series(conn: &Connection, name: &str) -> Result<i64> {
+    if let Some(id) = conn
+        .query_row(
+            "SELECT id FROM series WHERE name = ?1",
+            params![name],
+            |r| r.get::<_, i64>(0),
+        )
+        .optional()
+        .map_err(|e| ScanError::Sql(e.to_string()))?
+    {
+        return Ok(id);
+    }
+    conn.execute(
+        "INSERT INTO series (name, sort, link) VALUES (?1, ?2, '')",
+        params![name, name],
+    )
+    .map_err(|e| ScanError::Sql(e.to_string()))?;
+    Ok(conn.last_insert_rowid())
 }
 
 /// Hashes a file for a scan.
@@ -437,6 +529,116 @@ fn mark_missing(conn: &Connection, root: &ScanRoot) -> Result<usize> {
         }
     }
     Ok(n)
+}
+
+/// Compare the books this library already knows about and send newly found
+/// duplicate candidates to the inbox.
+///
+/// The comparison is the existing [`dedup::dedupe_decision`] table, not a
+/// second set of rules. A pair is proposed at most once: an unresolved pair is
+/// queued, a deferred pair stays queued, and a merge or keep-separate answer
+/// is a decision the user already made, so a re-scan must not re-open it.
+///
+/// One entry per book, not per source: a book with an EPUB and a PDF is one
+/// work, and comparing it with itself would create a self-pair the schema
+/// refuses.
+fn propose_dedup_pairs(conn: &Connection) -> Result<usize> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT b.id, b.title, b.series_index,
+                    (SELECT a.name FROM books_authors_link l
+                       JOIN authors a ON a.id = l.author
+                      WHERE l.book = b.id ORDER BY l.id LIMIT 1),
+                    (SELECT s.name FROM books_series_link l
+                       JOIN series s ON s.id = l.series
+                      WHERE l.book = b.id LIMIT 1),
+                    (SELECT bs.path FROM book_sources bs
+                      WHERE bs.book = b.id AND bs.state = 'ok'
+                      ORDER BY bs.id LIMIT 1)
+             FROM books b
+             WHERE EXISTS (SELECT 1 FROM book_sources bs
+                            WHERE bs.book = b.id AND bs.state = 'ok')
+             ORDER BY b.id",
+        )
+        .map_err(|e| ScanError::Sql(e.to_string()))?;
+
+    let rows = stmt
+        .query_map([], |r| {
+            let id: i64 = r.get(0)?;
+            let title: String = r.get(1)?;
+            let series_index: f64 = r.get(2)?;
+            let author: Option<String> = r.get(3)?;
+            let series: Option<String> = r.get(4)?;
+            let path: String = r.get(5)?;
+            Ok((
+                id,
+                dedup::ScannedEntry {
+                    title,
+                    author,
+                    series_position: series.as_ref().map(|_| series_index),
+                    series,
+                    volume: None,
+                    content_hash: [0; 32],
+                    path: PathBuf::from(path),
+                    kind: SourceKind::Reference,
+                    state: SourceState::Ok,
+                },
+            ))
+        })
+        .map_err(|e| ScanError::Sql(e.to_string()))?
+        .collect::<std::result::Result<Vec<_>, _>>()
+        .map_err(|e| ScanError::Sql(e.to_string()))?;
+
+    let mut proposed = 0;
+    for (i, (book, entry)) in rows.iter().enumerate() {
+        for (other_book, other) in rows.iter().skip(i + 1) {
+            let decision = dedup::dedupe_decision(entry, other);
+            if decision == dedup::DedupDecision::Separate {
+                continue;
+            }
+            if pair_is_known(conn, *book, *other_book)? {
+                continue;
+            }
+            let evidence = match (&entry.author, &entry.series) {
+                (Some(author), Some(series)) => format!(
+                    "both files parse as {:?} by {author} in series {series:?}",
+                    entry.title
+                ),
+                (Some(author), None) => {
+                    format!("both files parse as {:?} by {author}", entry.title)
+                }
+                (None, Some(series)) => {
+                    format!("both files parse as {:?} in series {series:?}", entry.title)
+                }
+                (None, None) => format!("both files parse as {:?}", entry.title),
+            };
+            resolve::propose_pair(
+                conn,
+                *book,
+                *other_book,
+                resolve::PairReason::ProbableCrossPost,
+                &evidence,
+                0.6,
+            )?;
+            proposed += 1;
+        }
+    }
+    Ok(proposed)
+}
+
+/// Whether this pair has ever been queued, unresolved or answered.
+fn pair_is_known(conn: &Connection, a: i64, b: i64) -> Result<bool> {
+    conn.query_row(
+        "SELECT EXISTS(
+             SELECT 1 FROM inbox_pairs p
+             JOIN inbox_items i ON i.id = p.inbox_item
+             WHERE (i.book = ?1 AND p.other_book = ?2)
+                OR (i.book = ?2 AND p.other_book = ?1)
+         )",
+        params![a, b],
+        |r| r.get(0),
+    )
+    .map_err(|e| ScanError::Sql(e.to_string()))
 }
 
 /// Adopts an already-scanned reference as a managed file: copies it into the

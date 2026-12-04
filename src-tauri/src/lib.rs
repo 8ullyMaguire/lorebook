@@ -21,6 +21,7 @@ use std::sync::Arc;
 
 use lorebook_kernel::{CommandRegistry, CorePlugin, Kernel};
 use lorebook_library_plugin::{BookDto, BookPage, LibraryPlugin};
+use lorebook_scan_plugin::ScanPlugin;
 use serde::de::DeserializeOwned;
 use tauri::{Manager, State};
 
@@ -39,6 +40,9 @@ impl Default for AppState {
         kernel
             .load(Arc::new(LibraryPlugin))
             .expect("the library plugin must load");
+        kernel
+            .load(Arc::new(ScanPlugin))
+            .expect("the scan plugin must load");
         Self { kernel }
     }
 }
@@ -115,6 +119,61 @@ fn get_book(id: i64, state: State<AppState>) -> IpcResult<Option<BookDto>> {
     invoke(&state, "library.get", serde_json::json!({ "id": id }))
 }
 
+/// Scan a folder into the open library. The report is the plugin's JSON shape.
+#[tauri::command]
+fn scan_directory(
+    path: String,
+    recursive: bool,
+    follow_symlinks: bool,
+    state: State<AppState>,
+) -> IpcResult<serde_json::Value> {
+    invoke(
+        &state,
+        "scan.run",
+        serde_json::json!({
+            "path": path,
+            "recursive": recursive,
+            "follow_symlinks": follow_symlinks,
+        }),
+    )
+}
+
+/// Unresolved inbox pairs and single-file items.
+#[tauri::command]
+fn list_inbox(state: State<AppState>) -> IpcResult<serde_json::Value> {
+    invoke(&state, "scan.inbox", serde_json::json!({}))
+}
+
+/// Answer one inbox pair: `merge`, `keep_separate` or `defer`.
+#[tauri::command]
+fn resolve_inbox(
+    item: i64,
+    action: String,
+    state: State<AppState>,
+) -> IpcResult<serde_json::Value> {
+    invoke(
+        &state,
+        "scan.resolve",
+        serde_json::json!({ "item": item, "action": action }),
+    )
+}
+
+/// Sources whose file has gone missing.
+#[tauri::command]
+fn missing_sources(state: State<AppState>) -> IpcResult<serde_json::Value> {
+    invoke(&state, "scan.missing", serde_json::json!({}))
+}
+
+/// Copy one scanned source to a destination and mark it managed.
+#[tauri::command]
+fn adopt_source(source: i64, destination: String, state: State<AppState>) -> IpcResult<String> {
+    invoke(
+        &state,
+        "scan.adopt",
+        serde_json::json!({ "source": source, "destination": destination }),
+    )
+}
+
 /// Every command the loaded plugins registered. A palette or CLI can discover
 /// the surface without knowing which plugin provided it.
 #[tauri::command]
@@ -159,6 +218,11 @@ pub fn run() {
             library_path,
             list_books,
             get_book,
+            scan_directory,
+            list_inbox,
+            resolve_inbox,
+            missing_sources,
+            adopt_source,
             kernel_commands,
             kernel_invoke,
         ])
@@ -227,5 +291,43 @@ mod tests {
             .invoke("library.close", serde_json::json!({}))
             .expect("close through the registry");
         std::fs::remove_dir_all(&path).ok();
+    }
+
+    #[test]
+    fn the_app_state_loads_the_scan_plugin_and_its_commands() {
+        let state = AppState::default();
+        assert!(state.kernel.is_active("lorebook.scan"));
+
+        let commands = state
+            .kernel
+            .require_service::<CommandRegistry>("commands")
+            .expect("core plugin provides commands");
+        assert!(commands.contains("scan.run"));
+        assert!(commands.contains("scan.inbox"));
+        assert!(commands.contains("scan.resolve"));
+
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!("lorebook-app-scan-{nonce}"));
+        std::fs::create_dir_all(root.join("books")).unwrap();
+        std::fs::write(root.join("books/Author - Title.epub"), b"book").unwrap();
+
+        commands
+            .invoke(
+                "library.create",
+                serde_json::json!({ "path": root.join("library").to_string_lossy() }),
+            )
+            .expect("create a library through the registry");
+        let report = commands
+            .invoke(
+                "scan.run",
+                serde_json::json!({ "path": root.join("books").to_string_lossy() }),
+            )
+            .expect("scan through the registry");
+        assert_eq!(report["added"], serde_json::json!(1));
+
+        std::fs::remove_dir_all(&root).ok();
     }
 }

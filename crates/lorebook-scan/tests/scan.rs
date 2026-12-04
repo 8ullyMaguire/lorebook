@@ -9,6 +9,7 @@ use std::fs;
 use std::path::PathBuf;
 
 use lorebook_calibre as cal;
+use lorebook_scan::resolve::{list_pairs, resolve_pair, PairAction};
 use lorebook_scan::{adopt_source, scan, ScanOptions, ScanReport, ScanRoot};
 use rusqlite::Connection;
 
@@ -563,4 +564,100 @@ fn an_empty_directory_is_a_clean_no_op() {
         scan(&conn, &fx.scan_root(true), &ScanOptions::default()).expect("scan");
     assert_eq!(report.added, 0);
     assert_eq!(count(&conn, "SELECT COUNT(*) FROM books"), 0);
+}
+
+// ---------------------------------------------------------------------------
+// R0: the filename parser feeds the new book, and dedupe feeds the inbox
+// ---------------------------------------------------------------------------
+
+#[test]
+fn a_scanned_filename_sets_title_author_series_and_tags() {
+    let fx = Fixture::new("parsed");
+    fx.file(
+        "Ursula K. Le Guin - The Dispossessed (Hainish Cycle #1) [Classic, Sci-Fi].epub",
+        b"parsed metadata",
+    );
+    let conn = fx.library();
+
+    let report = scan(&conn, &fx.scan_root(true), &ScanOptions::default()).expect("scan");
+    assert_eq!(report.added, 1);
+
+    let title: String = conn
+        .query_row("SELECT title FROM books", [], |r| r.get(0))
+        .expect("title");
+    assert_eq!(title, "The Dispossessed");
+
+    let author: String = conn
+        .query_row(
+            "SELECT a.name FROM authors a
+             JOIN books_authors_link l ON l.author = a.id",
+            [],
+            |r| r.get(0),
+        )
+        .expect("author");
+    assert_eq!(author, "Ursula K. Le Guin");
+
+    let (series, index): (String, f64) = conn
+        .query_row(
+            "SELECT s.name, b.series_index
+             FROM series s
+             JOIN books_series_link l ON l.series = s.id
+             JOIN books b ON b.id = l.book",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .expect("series");
+    assert_eq!(series, "Hainish Cycle");
+    assert!((index - 1.0).abs() < f64::EPSILON);
+
+    let tags: Vec<String> = {
+        let mut stmt = conn
+            .prepare(
+                "SELECT t.name FROM tags t JOIN books_tags_link l ON l.tag = t.id ORDER BY t.name",
+            )
+            .expect("prepare tags");
+        stmt.query_map([], |r| r.get(0))
+            .expect("query tags")
+            .map(|r| r.expect("tag"))
+            .collect()
+    };
+    assert_eq!(tags, vec!["Classic".to_string(), "Sci-Fi".to_string()]);
+}
+
+#[test]
+fn same_work_different_files_are_proposed_once_even_after_a_rescan() {
+    let fx = Fixture::new("dedupe");
+    fx.file("Author - Same Title.epub", b"one version");
+    fx.file("Author - Same Title.pdf", b"a different version");
+    let conn = fx.library();
+    let root = fx.scan_root(true);
+
+    let first = scan(&conn, &root, &ScanOptions::default()).expect("first scan");
+    assert_eq!(first.added, 2);
+    assert_eq!(first.inbox_proposed, 1, "one pair, proposed once");
+    assert_eq!(list_pairs(&conn).expect("pairs").len(), 1);
+
+    let second = scan(&conn, &root, &ScanOptions::default()).expect("rescan");
+    assert_eq!(second.inbox_proposed, 0, "a queued pair is not re-proposed");
+    assert_eq!(list_pairs(&conn).expect("pairs").len(), 1);
+}
+
+#[test]
+fn an_answered_pair_is_not_reopened_by_a_rescan() {
+    let fx = Fixture::new("answered");
+    fx.file("Author - Same Title.epub", b"one version");
+    fx.file("Author - Same Title.pdf", b"a different version");
+    let conn = fx.library();
+    let root = fx.scan_root(true);
+
+    scan(&conn, &root, &ScanOptions::default()).expect("first scan");
+    let item = list_pairs(&conn).expect("pairs")[0].inbox_item;
+    resolve_pair(&conn, item, PairAction::KeepSeparate).expect("keep separate");
+
+    let after = scan(&conn, &root, &ScanOptions::default()).expect("rescan");
+    assert_eq!(
+        after.inbox_proposed, 0,
+        "keep-separate is a decision, not silence"
+    );
+    assert!(list_pairs(&conn).expect("pairs").is_empty());
 }

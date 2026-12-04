@@ -9,10 +9,12 @@
 <script lang="ts">
   import { open } from '@tauri-apps/plugin-dialog';
   import { library, PAGE_SIZE } from '$lib/library.svelte';
+  import { inbox } from '$lib/inbox.svelte';
   import type { Book } from '$lib/api';
 
   let page = $state(0);
   let detail = $state<Book | null>(null);
+  let view = $state<'library' | 'inbox'>('library');
 
   /** Pick a directory and hand it to the right action. */
   async function pick(mode: 'open' | 'create') {
@@ -28,6 +30,27 @@
     else await library.create(picked);
     page = 0;
     detail = null;
+    view = 'library';
+    if (library.isOpen) await inbox.refresh();
+  }
+
+  /** Pick a folder to scan, then show what the scan found. */
+  async function scan() {
+    const picked = await open({
+      directory: true,
+      multiple: false,
+      title: 'Scan a folder into this library'
+    });
+    if (typeof picked !== 'string') return;
+    await inbox.scan(picked);
+    await library.reload();
+    view = 'inbox';
+  }
+
+  async function resolve(item: number, action: 'merge' | 'keep_separate' | 'defer') {
+    await inbox.resolve(item, action);
+    await library.reload();
+    detail = null;
   }
 
   async function select(id: number) {
@@ -39,6 +62,7 @@
     await library.close();
     detail = null;
     page = 0;
+    view = 'library';
   }
 
   const pageBooks = $derived(
@@ -68,6 +92,13 @@
     <header>
       <span class="path" title={library.path ?? ''}>{library.path}</span>
       <span class="count">{library.total} books</span>
+      <button onclick={scan} disabled={inbox.loading} class="secondary">scan\u2026</button>
+      <button
+        onclick={() => (view = view === 'inbox' ? 'library' : 'inbox')}
+        class="secondary"
+      >
+        inbox{inbox.count > 0 ? ` (${inbox.count})` : ''}
+      </button>
       <button onclick={close} class="link">close</button>
     </header>
 
@@ -77,7 +108,85 @@
         <button onclick={() => library.clearError()} class="link">dismiss</button>
       </p>
     {/if}
+    {#if inbox.error}
+      <p class="error" role="alert">
+        {inbox.error}
+        <button onclick={() => inbox.clearError()} class="link">dismiss</button>
+      </p>
+    {/if}
 
+    {#if view === 'inbox'}
+      <section class="inbox">
+        <div class="inbox-head">
+          <h2>Inbox</h2>
+          <span class="count">{inbox.count} unresolved</span>
+        </div>
+
+        {#if inbox.report}
+          <p class="report">
+            Last scan: {inbox.report.added} added, {inbox.report.updated} updated,
+            {inbox.report.missing} missing, {inbox.report.inboxProposed} proposed.
+          </p>
+        {/if}
+
+        {#each inbox.view.pairs as pair (pair.inboxItem)}
+          <article class="pair">
+            <h3>{pair.bookTitle} <span class="versus">\u2194</span> {pair.otherBookTitle}</h3>
+            <p class="evidence">{pair.evidence}</p>
+            <p class="meta">
+              {pair.reason} \u00b7 confidence {Math.round(pair.confidence * 100)}%
+              {#if pair.bookFormat && pair.otherFormat}
+                \u00b7 {pair.bookFormat} + {pair.otherFormat}
+              {/if}
+            </p>
+            <div class="actions">
+              <button onclick={() => resolve(pair.inboxItem, 'merge')} disabled={inbox.loading}>
+                merge
+              </button>
+              <button
+                onclick={() => resolve(pair.inboxItem, 'keep_separate')}
+                disabled={inbox.loading}
+                class="secondary"
+              >
+                keep separate
+              </button>
+              <button
+                onclick={() => resolve(pair.inboxItem, 'defer')}
+                disabled={inbox.loading}
+                class="link"
+              >
+                defer
+              </button>
+            </div>
+          </article>
+        {/each}
+
+        {#each inbox.view.items as item (item.id)}
+          <article class="pair">
+            <h3>{item.bookTitle || `book ${item.book}`}</h3>
+            <p class="evidence">{item.reason}{item.suggestion ? `: ${item.suggestion}` : ''}</p>
+            <p class="meta">confidence {Math.round(item.confidence * 100)}%</p>
+          </article>
+        {/each}
+
+        {#if inbox.count === 0}
+          <p class="empty">Nothing waiting. Scan a folder to add books.</p>
+        {/if}
+
+        {#if inbox.missing.length > 0}
+          <div class="inbox-head">
+            <h2>Missing files</h2>
+            <span class="count">{inbox.missing.length}</span>
+          </div>
+          {#each inbox.missing as source (source.source)}
+            <article class="pair">
+              <h3>{source.bookTitle}</h3>
+              <p class="meta">{source.format} \u00b7 {source.path}</p>
+            </article>
+          {/each}
+        {/if}
+      </section>
+    {:else}
     <div class="body">
       <section class="list">
         <table>
@@ -131,6 +240,7 @@
         {/if}
       </aside>
     </div>
+    {/if}
   </main>
 {/if}
 
@@ -192,4 +302,18 @@
   dl { display: grid; grid-template-columns: 6rem 1fr; gap: 0.35rem var(--space-3); }
   dt { color: var(--text-muted); }
   dd { margin: 0; overflow-wrap: anywhere; }
+
+  .inbox { flex: 1; overflow: auto; padding: var(--space-4); max-width: 52rem; width: 100%; margin: 0 auto; }
+  .inbox-head { display: flex; align-items: baseline; justify-content: space-between; margin: var(--space-3) 0 var(--space-2); }
+  .inbox-head h2 { margin: 0; font-size: var(--size-lg); }
+  .report { color: var(--text-muted); margin: 0 0 var(--space-3); }
+  .pair {
+    border: 1px solid var(--border); border-radius: var(--radius-sm);
+    padding: var(--space-3); margin-bottom: var(--space-3);
+  }
+  .pair h3 { margin: 0 0 var(--space-1); font-size: var(--size-md); }
+  .versus { color: var(--text-faint); }
+  .evidence { margin: 0 0 var(--space-1); }
+  .meta { margin: 0 0 var(--space-2); color: var(--text-muted); font-size: var(--size-sm); }
+  .pair .actions { display: flex; gap: var(--space-2); }
 </style>

@@ -59,3 +59,78 @@ export function listBooks(limit: number, offset: number): Promise<BookPage> {
 export function getBook(id: number): Promise<Book | null> {
   return invoke<Book | null>('get_book', { id });
 }
+
+/** One scan's result, as `ScanReport` in `lorebook-scan`. */
+export interface ScanReport {
+  added: number;
+  updated: number;
+  missing: number;
+  errors: [string, string][];
+  skippedSymlinks: string[];
+  inboxProposed: number;
+}
+
+/** A pair the scan believes may be one work. */
+export interface InboxPair {
+  inboxItem: number;
+  book: number;
+  bookTitle: string;
+  otherBook: number;
+  otherBookTitle: string;
+  reason: string;
+  evidence: string;
+  confidence: number;
+  bookFormat: string | null;
+  otherFormat: string | null;
+}
+
+/** An inbox item that is not a pair, e.g. a file with no parseable name. */
+export interface InboxItem {
+  id: number;
+  book: number;
+  bookTitle: string;
+  reason: string;
+  suggestion: string;
+  confidence: number;
+  createdAt: string;
+}
+
+export interface InboxView {
+  pairs: InboxPair[];
+  items: InboxItem[];
+}
+
+export interface MissingSource {
+  source: number;
+  book: number;
+  bookTitle: string;
+  format: string;
+  path: string;
+}
+
+export function scanDirectory(
+  path: string,
+  recursive = true,
+  followSymlinks = false
+): Promise<ScanReport> {
+  return invoke<ScanReport>('scan_directory', { path, recursive, followSymlinks });
+}
+
+export function listInbox(): Promise<InboxView> {
+  return invoke<InboxView>('list_inbox');
+}
+
+export function resolveInbox(
+  item: number,
+  action: 'merge' | 'keep_separate' | 'defer'
+): Promise<{ outcome: string }> {
+  return invoke<{ outcome: string }>('resolve_inbox', { item, action });
+}
+
+export function missingSources(): Promise<MissingSource[]> {
+  return invoke<MissingSource[]>('missing_sources');
+}
+
+export function adoptSource(source: number, destination: string): Promise<string> {
+  return invoke<string>('adopt_source', { source, destination });
+}
