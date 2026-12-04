@@ -36,7 +36,7 @@ tree, not intentions.
 
 - Branch `m3-2-dedupe`. The R1.2 extraction slice is committed with this plan
   update (2026-12-05).
-- **254 tests pass** (`cargo test --workspace`): 215 passed, 0 failed, 0
+- **256 tests pass** (`cargo test --workspace`): 217 passed, 0 failed, 0
   ignored. Kernel 9; library plugin 23; CLI 2; profile 5; OPDS 3; builtins 2; reading 1; chapters 1; conversion 1; undo 1; chains 1; WASM 7; metadata exchange 1; EPUB split/merge 1; backfill 1; book text 2; save-to-disk 1; metadata 7; scan plugin 8; template 6; scan unit 22 + integration
   32; extract 9; app wiring 3; calibre interop 29; the rest are the M1-M3
   suites.
@@ -505,7 +505,16 @@ book, `library.open_list` has two entries with the active first, and closing
 the active library leaves the second switchable. Workspace 254 passed, clippy
 clean. Mutation clears the map on create and the switch reports "not open".
 
-**Still open:** v25/v26 fixtures and Windows path tests.
+**Windows and UNC paths (2026-12-05).** The stem splitter accepts `/`, `\\` and a
+mixed path, so a drive path or a UNC share yields the filename rather than the
+whole path. Tests cover `C:\\Users\\...\\Author - Title (Series #1) (1965)
+[tag].epub`, a mixed-separator path, and `\\server\\share\\Author - Title.epub`.
+
+**Proof:** `cargo test -p lorebook-parse` → 11 passed (2 new); workspace 256
+passed, clippy clean. Mutation removes `\\` from the split set and the Windows
+author becomes `C:\\Users\\...\\Frank Herbert`.
+
+**Still open:** v25/v26 fixtures.
 
 ---
 

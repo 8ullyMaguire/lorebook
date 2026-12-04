@@ -290,11 +290,12 @@ adapters, per-field pick lists.
 
 **R1.7 — Library modes and schema harness. PARTIAL 2026-12-05.** Recent
 libraries persist in `recent.json` (deduplicated, 20 entries, override for
-tests) and the chooser lists them. The schema harness is real: our code creates
-v27, Calibre 9.19 upgrades it to v28, then our reads and writes still work and
-Calibre reads the new book back. **Proof:** interop script `15 passed, 0
-failed`; full suite 187. **Still open:** more than one library open at once,
-Windows path tests.
+tests); several libraries stay open with one active path (`library.switch`,
+`library.open_list`). The schema harness is real: our code creates v27,
+Calibre 9.19 upgrades it to v28, then our reads and writes still work and
+Calibre reads the new book back. Windows drive, mixed and UNC paths parse to
+the filename. **Proof:** interop script `15 passed, 0 failed`; parse 11 tests;
+workspace 256. **Still open:** v25/v26 fixtures.
 
 **R1.8 — 10k performance baseline. DONE 2026-12-04.** A committed ignored test
 builds 10,000 books and records insert throughput, cold open, warm page and deep
@@ -324,9 +325,9 @@ also caught that EPUB cover metadata names a manifest id, not a filename.
   covers, subjects, language, free-text), rate limits, caching and per-field
   suggestions. Start with Open Library, Google Books (key), Hardcover, DNB,
   K10plus and LOC; the registry is the API, not a hardcoded menu.
-- **Library modes.** Recent libraries and the Calibre v27→v28 harness are
-  done (R1.7). Still open: multiple libraries open at once, v25/v26 fixtures,
-  Windows path tests.
+- **Library modes.** Recent libraries, several open libraries and the Calibre
+  v27→v28 harness are done (R1.7); Windows/UNC path tests pass. Still open:
+  v25/v26 fixtures.
 - **Performance baseline.** Done (R1.8): `docs/perf-baseline.md`, executable
   ignored test, gate fixed before the run.
 - **Distribution.** macOS/Windows/Linux x64 (and Linux aarch64) CI, signed

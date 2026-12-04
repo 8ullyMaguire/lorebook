@@ -310,3 +310,27 @@ fn parsing_is_deterministic() {
         assert_eq!(parse(name), first);
     }
 }
+
+#[test]
+fn windows_paths_keep_the_filename_not_the_drive_or_directory() {
+    let got = parse(
+        r"C:\Users\Reader\Calibre\Frank Herbert\Frank Herbert - Dune (Dune #1) (1965) [Sci-Fi].epub",
+    );
+    assert_eq!(got.title, "Dune");
+    assert_eq!(got.author.as_deref(), Some("Frank Herbert"));
+    assert_eq!(got.series.as_deref(), Some("Dune"));
+    assert_eq!(got.series_index, Some(1.0));
+    assert_eq!(got.pubdate.as_deref(), Some("1965"));
+    assert_eq!(got.tags, vec!["Sci-Fi".to_string()]);
+
+    let mixed = parse(r"C:\Books/Dune.epub");
+    assert_eq!(mixed.title, "Dune");
+    assert_eq!(mixed.author, None);
+}
+
+#[test]
+fn unc_paths_are_split_at_the_last_backslash() {
+    let got = parse(r"\\server\share\Ursula K. Le Guin - The Dispossessed.epub");
+    assert_eq!(got.author.as_deref(), Some("Ursula K. Le Guin"));
+    assert_eq!(got.title, "The Dispossessed");
+}
