@@ -1,9 +1,12 @@
 # Lorebook — Implementation Plan
 
-**Status:** M1 in progress. This plan is the execution contract for the whole
-project. An implementer (human or LLM) should be able to work through it without
-consulting the spec for design decisions — the spec explains *why*, this
-explains *how* and *what proves it worked*.
+**Status:** M1-M3 **backend** is built and verified; the active stage is **R0**
+in `docs/ROADMAP.md` — wire the existing scan, parser, dedupe and inbox into a
+usable import path. This plan remains the execution contract for M1-M3 and will
+gain a detail section per later stage before that stage starts. The 2026-12-05
+direction is a general, configurable Calibre replacement; see
+`docs/ROADMAP.md` for the sequence and `docs/SPECIFICATION.md` for the direction
+note.
 
 **How to use this document.** Work the milestones in order. Each task names exact
 files, gives complete code, and ends with a verification command and its expected
@@ -13,7 +16,9 @@ before moving on — do not proceed on the assumption it will pass later.
 **Spec precedence.** `docs/SPECIFICATION.md` is authoritative for *what* and
 *why*. This plan is authoritative for *sequence and verification*. Where they
 conflict, the spec wins, and the conflict is corrected in the same commit
-(spec §2). Where this plan is silent, the spec decides.
+(spec §2). Where this plan is silent, the spec decides. The 2026-12-05 product
+direction and stage order live in `docs/ROADMAP.md`; it supersedes the old
+"M1 only" scope, not the Calibre compatibility rules.
 
 **Core rule, inherited from the spec and not to be broken:** Calibre's own
 tables are read and written **unmodified**. Everything Lorebook needs that
@@ -22,33 +27,49 @@ Calibre does not have lives in additive, namespaced tables
 
 ---
 
-## Current state, verified
+## Current state, verified 2026-12-05
 
-Verified by inspection on 2026-09-26. These are facts about the tree, not
-intentions.
+Verified by inspection and a test run on 2026-12-05. These are facts about the
+tree, not intentions.
 
-- Commit `8221370`, tag `v0.1.0-calibre-interop`. Working tree clean.
-- **59 tests pass** (`cargo test`): 18 unit in `lorebook-calibre`, 27 integration
-  in `tests/interop.rs`, 3 differential in `tests/matches_calibre`, 11 in
-  `tests/meta_view.rs` (the `meta` view and paging).
-- **11 interop checks pass** against a real Calibre 9.15 binary
-  (`bash crates/lorebook-calibre/tests/interop_with_calibre.sh`).
-- `cargo clippy --all-targets` is warning-free.
-- Crates existing: `lorebook-core` (types only, no logic), `lorebook-calibre`
-  (interop, complete for the M1 backend scope), `lorebook-interop-check` (test
-  helper binary).
-- **Not started:** the Tauri app, the SvelteKit UI, `book_sources` population,
-  scanning, search, templates, plugins.
+- Branch `m3-2-dedupe`, HEAD `31efbb8`, working tree clean.
+- **117 tests pass** (`cargo test --workspace`): 117 passed, 0 failed, 0 ignored.
+- `cargo clippy --workspace --all-targets` is warning-free; `svelte-check` is
+  clean.
+- Crates existing: `lorebook-core` (types, BLAKE3 hashing),
+  `lorebook-calibre` (Calibre interop, SQL functions, additive schema),
+  `lorebook-parse` (filename parser, 33 cases), `lorebook-scan` (scan,
+  dedupe, inbox, resolve), `lorebook-interop-check` (test helper).
+- The Tauri shell and SvelteKit UI exist: open/create a library, page books,
+  one book's detail. The UI is four source files.
+- **M1.4 is still environment-blocked:** the release binary launches and the
+  window maps, but WebKitGTK does not paint under the current Hyprland session,
+  so the webview → IPC hop is unverified. This is a display fact, not a code
+  defect.
+- **M2 is built:** content hashing, incremental scan, `book_sources`,
+  missing-file state, symlink policy.
+- **M3.1 is built (2026-09-29):** `crates/lorebook-parse`, 33-case table,
+  measured against Calibre's save format.
+- **M3.2 and M3.3 are built:** dedupe decisions, `inbox_items`, transactional
+  merge, keep-separate and defer.
+- **What is not wired:** `lorebook-scan` depends on `lorebook-parse` but
+  `record_file` still titles a new book from its file stem; `dedupe_decision`
+  and `propose_pair` are called only from tests; `scan()` writes `books` and
+  `book_sources` only. There is no scan/inbox IPC command and no Inbox view.
+  This is the R0 gap, not a missing test.
 
-### What M1 already gives us, and what it does not
+### What M1-M3 already give us, and what they do not
 
 `lorebook-calibre` can open and create libraries, and read/write books, authors,
-tags, series, identifiers and formats in Calibre's own tables. The additive
-schema exists and applies idempotently.
+tags, series, identifiers and formats in Calibre's own tables. `lorebook-scan`
+can walk a folder, hash files, avoid duplicates by content, mark missing files
+and record sources. `lorebook-parse` can turn a filename into title/author/
+series/index. `lorebook-scan::inbox` can store and resolve an uncertain pair.
 
-**Not yet:** any UI, any Tauri wiring, and no `book_sources` rows are ever
-written by the app itself (only the table definition ships). The scan pipeline
-that populates it is M2.
+**Not yet:** a path from a file on disk to an inbox pair; a UI for scanning,
+resolving or importing; embedded metadata and cover extraction; a book editor;
+search, templates, custom columns, plugins or readers. R0 closes the first;
+R1-R6 in `docs/ROADMAP.md` cover the rest.
 
 ### Verified Calibre facts this plan depends on
 
@@ -201,7 +222,7 @@ Three Tauri commands, each thin, over a `Mutex<Option<Library>>`:
 - `create_library(path: String) -> Result<i64, String>`
 - `list_books_page(limit: i64, offset: i64) -> Result<Vec<Book>, String>`
 
-**Verify:** `cargo test -p lorebook-calibre` still passes 59 tests.
+**Verify:** `cargo test -p lorebook-calibre` still passes its suite.
 
 ### M1.3 — SvelteKit UI: library chooser and book list
 
@@ -230,7 +251,7 @@ M1 is done when all of these are true. Run them; do not assume.
 # 1. Still green after all the new code
 cd /home/alvaro/code-local/rust/lorebook
 CARGO_TARGET_DIR=/home/alvaro/.cargo-target/lorebook cargo test
-#   expect: 59 passed; 0 failed  (more is fine)
+#   expect: 117 passed at HEAD; 0 failed  (more is fine)
 
 # 2. Calibre interop unbroken
 CARGO_TARGET_DIR=/home/alvaro/.cargo-target/lorebook \
@@ -351,7 +372,7 @@ export CARGO_TARGET_DIR=/home/alvaro/.cargo-target/lorebook
 
 # 1. The whole workspace is green
 cargo test --workspace
-#   expect: 85 passed; 0 failed
+#   expect: 117 passed at HEAD; 0 failed  (85 passed at M2)
 
 # 2. Extending the library has not broken Calibre reading it.
 #    This is the check that matters most: M2 writes to book_sources and to
@@ -395,16 +416,25 @@ Tag: `v0.2.0-m2-storage-model`
 
 **Goal:** identify, resolve, enrich, deduplicate, classify. Inbox view.
 
+**Status:** M3.1 (filename parser), M3.2 (dedupe decisions) and M3.3 (inbox and
+transactional merge) are built. The pipeline **wire** is R0 in
+`docs/ROADMAP.md`; enrich/classify are not built. The paragraph below explains
+why this milestone is still the right foundation, not a claim that it is
+complete.
+
 **The largest and most valuable milestone.** A library view built before this has
 unstable identities and no metadata worth filtering by, and has to be rebuilt
 rather than restyled. Do not reorder it earlier.
 
-### M3.1 — Filename parsers
+### M3.1 — Filename parsers — **DONE 2026-09-29**
 
 Port Calibre's `FileInfo` regex set rather than writing new patterns. The
 patterns live in Calibre's source; extract them the same way
 `tools/extract_schema.py` extracts the schema, so a Calibre upgrade surfaces a
 diff instead of a silent behaviour change.
+
+Built at `171a07a`: `crates/lorebook-parse/src/lib.rs` and a 33-case table in
+`crates/lorebook-parse/tests/parse.rs`, including Calibre's own save format.
 
 ```
 crates/lorebook-parse/src/lib.rs
@@ -415,9 +445,11 @@ crates/lorebook-parse/src/lib.rs
   pub fn parse(name: &str) -> ParsedName;
 ```
 
-**Verify:** a table-driven test over ≥20 real-world filenames
-(`Le Guin, Ursula K. - The Dispossessed.epub`,
-`[author] Title v03 (2020) [AO3].epub`, …) with the expected parse for each.
+**Verify:** `cargo test -p lorebook-parse` → the 33-case table passes.
+
+**Not wired:** `lorebook-scan` has the dependency, but `record_file` still
+titles a new book from its file stem. R0 calls `parse()` and constructs
+`ScannedEntry` from it.
 
 ### M3.2 — Deduplicate with version awareness
 
@@ -460,13 +492,13 @@ schema-based one names no fixture.
 `Result<Self, UnknownPairAction>`, so an unknown stored action is reportable
 rather than collapsing into "unresolved".
 
-**Still open in M3:** M3.1 (filename parsers). The end-to-end check written
-above — scan a real directory, watch a pair land in the inbox, accept it — runs
-against `library_with_books`, i.e. a constructed library, not a scanned
-directory on disk. It is the remaining manual gate.
+**Still open in M3:** the wire, not the parser. M3.1 is built (2026-09-29),
+M3.2 and M3.3 are built, but the end-to-end check — scan a real directory, watch
+a pair land in the inbox, accept it — runs against `library_with_books`, a
+constructed library, not a scanned directory on disk. R0 closes this.
 
 **Correction, 2026-11-06: the missing E2E is not a missing TEST, it is a missing
-WIRE, and M3.1 is why.** Measured by grep, not memory:
+WIRE, and M3.1 was why.** Measured by grep, not memory:
 
 - `dedupe_decision` and the `ScannedEntry` it takes are constructed **nowhere in
   the application**: `ScannedEntry {` appears only inside `dedup.rs`' own unit
@@ -475,21 +507,21 @@ WIRE, and M3.1 is why.** Measured by grep, not memory:
 - `lib.rs` mentions `inbox` exactly once — the `pub mod` line. `scan()` writes
   `books` and `book_sources` and nothing else.
 
-So there is no code path from a file on disk to an inbox pair at all, and the
-E2E cannot be written honestly until there is one. The blocker is M3.1: without
-a filename parser there is no `title`/`author` to build a `ScannedEntry` from,
-and a test that constructs the entry by hand would be a second copy of the unit
-tests already in `dedup.rs`.
-
-Consequence for how this milestone is described: "the remaining item is a test,
-not a hole in the dedupe semantics" understates it. The dedupe SEMANTICS are
-proven; the PIPELINE that would use them is unbuilt. Do M3.1 first, then wire
-`scan`'s output into `dedupe_decision` and `propose_pair`, then the E2E is a
+The parser now exists, so the original blocker is gone; the wire is still
+missing. There is no code path from a file on disk to an inbox pair, and the E2E
+cannot be written honestly until there is one. `lorebook-scan` depends on
+`lorebook-parse`, but `record_file` still titles a new book from its file stem.
+R0's first task is to call `parse()`, build `ScannedEntry`, and call
+`dedupe_decision` and `propose_pair` from the scan path; then the E2E is a
 half-hour of work rather than a redesign.
 
 ---
 
 ## M4–M6 — Search, templates, columns
+
+**Roadmap mapping:** these are **R2** in `docs/ROADMAP.md`, after R1's general
+library surface (embedded metadata, book editor, bulk edit, all column types,
+metadata providers, multiple/read-only libraries, packaging).
 
 Ordering is forced (spec §10): **the template language (M5) before composite
 columns (M6)**, because §5.1's default column set contains composite columns.
@@ -509,8 +541,11 @@ Build M6 first and the app opens with a broken library view.
 
 ## M7–M14 — deferred, not scheduled
 
-Active scope is M1 only (scope decision 2026-11-23, recorded in `SPECIFICATION.md` before the milestone table).
-These rows are ordering constraints for a future cycle, not a commitment.
+**Roadmap mapping:** M7/M8/M10 → **R5**; M9/M12 → optional / **R6**, not core;
+M11/M14 → **R6**; M13 → **R4**. The 2026-11-23 "M1 only" scope is superseded by
+`docs/ROADMAP.md`; these rows are ordering constraints, not a commitment.
+R1's extraction/editor/providers, R3's command/config surface and R4's server
+are new work not present in the M1-M14 table.
 
 Listed with their ordering constraints. Detail belongs in a per-milestone
 section written *before* that milestone starts — not now, because writing it now
@@ -558,6 +593,11 @@ about.
 8. **Commit at every task boundary**, explicit paths only in a repo that may
    have another agent in it. `git add -A` in such a repo absorbs someone else's
    work-in-progress into your commit.
+9. **Every user action is a command.** The UI, keymap, command palette, CLI and
+   plugins call the same registered command with the same validation. An action
+   that exists only as a button handler is not a feature of a configurable app.
+10. **Configuration is data.** A default is a preset, not a branch in Rust. A
+    setting that cannot be exported, imported and tested is not a setting.
 
 ## Adding a milestone's detail section
 

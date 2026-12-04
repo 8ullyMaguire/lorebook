@@ -1,29 +1,39 @@
 # Lorebook
 
 A local-first ebook library manager. Reads and writes **Calibre libraries
-directly** — the same `metadata.db` your existing library uses — so there is no
-import step and no second copy of your books.
+directly** — the same `metadata.db` your existing library uses — so an existing
+library is usable immediately. Import can copy into the library (the default),
+symlink to keep the bytes where they are, or reference files in an explicit
+Lorebook-only mode.
 
-Rust core, Tauri desktop shell, SvelteKit UI.
+Rust core, Tauri desktop shell, SvelteKit UI. The direction is a general,
+configurable Calibre replacement: Calibre-compatible core, vim-like surface.
+See `docs/ROADMAP.md`.
 
 | Document | What it is |
 |---|---|
 | `docs/SPECIFICATION.md` | The product spec - what it is and why |
 | `docs/PLAN.md` | The implementation plan - sequence, exact files, per-step verification |
+| `docs/ROADMAP.md` | Direction and stages: general Calibre replacement, configurable surface, Citadel comparison |
 | `docs/CALIBRE-PROVENANCE.md` | How Calibre compatibility is verified, and how to re-verify after an upgrade |
 
-Start with `docs/PLAN.md` to implement; it references the spec for design
-reasoning rather than restating it.
+Start with `docs/ROADMAP.md` for direction and `docs/PLAN.md` to implement; the
+plan references the spec for design reasoning rather than restating it.
 
 ## Status
 
-**M3.3 — Inbox.** Built and verified. See below. M1 is still open on one
-environment-blocked check.
+**Direction (2026-12-05).** Lorebook is now aimed at a general, configurable
+Calibre replacement — Calibre-compatible core, vim-like surface — not a
+fanfiction-first manager. The fanfiction column set is a preset. See
+`docs/ROADMAP.md` for the stages, the Citadel feature comparison, and the
+decisions that still need confirming.
 
-**M1 — Calibre interop core and app shell.** Built and verified at the library
-level. The app launches and its window maps, but the window does not paint in
-this environment, so the final hop — webview loads the UI, IPC round trip — is
-unverified. See `docs/PLAN.md` M1.4 for exactly what was and was not checked.
+**M1-M3 backend is built.** 117 tests pass. The active stage is **R0**: wire the
+existing scan, filename parser, dedupe and inbox into a usable import path.
+There is no scan/inbox UI yet. M1 is still open on one environment-blocked
+check: the app launches and its window maps, but WebKitGTK does not paint under
+this Hyprland session, so the webview → IPC hop is unverified. See `docs/PLAN.md`
+M1.4 for exactly what was and was not checked.
 
 Done:
 - Open an existing Calibre library; create a new one Calibre can open.
@@ -34,6 +44,8 @@ Done:
 - Reimplementation of `title_sort`, `author_sort`, `concat` and `sortconcat`
   transcribed from Calibre 9.15 source, byte-exact against Calibre's own Python
   across 103 cases.
+- Filename parsing (`crates/lorebook-parse`, built 2026-09-29) with a 33-case
+  table, measured against Calibre's own save format.
 - Additive, namespaced tables for Lorebook's own data (`book_sources`,
   `scan_roots`, `reading_state`, …), applied idempotently and invisible to
   Calibre.
@@ -60,7 +72,7 @@ The 6.8 GB this repo appeared to occupy is **not** source: `.git` is 956 KB and 
 (`lorebook-core`, `lorebook-calibre`, `lorebook-parse`, `lorebook-scan`,
 `lorebook-interop-check`). `target/` is correctly gitignored.
 
-**The one open item is not fixable here.** M1's final hop — webview loads the UI, IPC round
+**M1's open item is not fixable here.** M1's final hop — webview loads the UI, IPC round
 trip — is unverifiable in this environment: the app launches and its window maps, but the
 window does not paint, so there is nothing to assert against. It needs a display. That is an
 environment fact, not an unfinished feature, and `docs/PLAN.md` M1.4 already records exactly
@@ -94,14 +106,15 @@ Verified: 85 cargo tests at M2 (M2 adds 25), clippy clean across the workspace, 
 the 11-check real-Calibre interop suite still passes — extending the library has
 not broken Calibre reading it.
 
-Not done in M2: the scan is not yet exposed over IPC to the UI, and the title of
-a scanned book is its filename stem until the M3 curation pipeline parses real
-metadata.
+Not done in M2: the scan is not yet exposed over IPC to the UI, and a scanned
+book is still titled from its filename stem. The M3.1 parser exists but is not
+wired into the scan; R0 does that.
 
 Not done: M1's window-level check — the app starts and the window maps, but
 WebKitGTK does not paint under this Hyprland session, so the UI itself is
-unverified. Then M3.1 (filename parsers) and everything from M4 on: search,
-templates, plugins. `book_sources` and the additive schema are in place for
+unverified. The scan/parser/dedupe/inbox backend is built but not wired into a
+UI (R0); everything from search, templates and columns onward is R2-R6 in
+`docs/ROADMAP.md`. `book_sources` and the additive schema are in place for
 them.
 
 ### M3.2 / M3.3 — Version-aware dedup, and the inbox
@@ -176,6 +189,8 @@ crates/lorebook-calibre    Calibre metadata.db interop
   tests/interop.rs         27 tests against a real Calibre database
   tests/matches_calibre.rs differential test vs Calibre's own Python
   tests/interop_with_calibre.sh   11 end-to-end checks against a real binary
+crates/lorebook-parse      filename parsing, 33-case table
+crates/lorebook-scan       scan, content hashing, dedupe, inbox, resolve
 crates/lorebook-interop-check  helper binary used by the shell test
 tools/                     extract_schema.py, gen_calibre_expected.py
 fixtures/                  a real Calibre 9.15 metadata.db, used by the tests
@@ -185,7 +200,7 @@ fixtures/                  a real Calibre 9.15 metadata.db, used by the tests
 
 ```sh
 cargo build
-cargo test          # 48 tests, no external dependencies needed
+cargo test          # 117 tests, no external dependencies needed
 ```
 
 The end-to-end interop test needs `calibre` on `PATH` and exits 77 (skip)
@@ -237,10 +252,11 @@ shared database. Services read each other's published contracts; they do not
 read each other's tables.
 
 This repo is the default, with one deviation that follows from what it is: it
-is a desktop application with no server, so the axum + Postgres half does not
-apply. Its store is Calibre's own `metadata.db`, read and written in place,
-and that is the product rather than a shortcut around it. The SvelteKit and
-design token parts do apply.
+is a desktop application first, so the axum + Postgres half does not apply to
+the desktop core. Its store is Calibre's own `metadata.db`, read and written in
+place, and that is the product rather than a shortcut around it. An optional
+read-only server (R4) is a second binary over the same core, not a second store.
+The SvelteKit and design token parts do apply.
 
 The rules that apply to every repo in the estate are in
 `10-Projects/estate-master-prompt.md` in the secondbrain vault.

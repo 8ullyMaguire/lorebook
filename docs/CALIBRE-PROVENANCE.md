@@ -49,6 +49,12 @@ Calibre's English list is exactly `A`, `The`, `An`.
 Version checked: **Calibre 9.15** (`numeric_version = (9, 15, 100)`), commit
 `cd29107` of <https://github.com/kovidgoyal/calibre>.
 
+**Schema target (roadmap D8, 2026-12-05).** The current implementation creates
+schema v27, the Calibre 9.15 shape. The general direction targets the current
+Calibre schema (v28+) while keeping v27 as a fixture. Re-run
+`tools/extract_schema.py` against a v28 library before changing
+`CALIBRE_USER_VERSION`; the three verification layers below are the gate.
+
 Note that the local install is a compiled bundle at `/opt/calibre`; its shipped
 `resources/default_tweaks.py` is the authoritative copy of the tweak values and
 is what the expected-output generator reads.

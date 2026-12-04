@@ -1,0 +1,428 @@
+# Lorebook — Roadmap
+
+**Status:** direction, 2026-12-05. This file owns product direction and stage
+order. `SPECIFICATION.md` owns the data model and the Calibre compatibility
+contract; `PLAN.md` owns the per-milestone implementation detail. Where this
+roadmap and the spec disagree, this file records the newer direction and the
+spec is corrected in the same commit.
+
+## 1. Thesis
+
+**Calibre-compatible core, vim-like surface.**
+
+Lorebook is not trying to be a slightly different Calibre. It is trying to be
+the library manager Calibre cannot be: the same `metadata.db`, the same
+Calibre-readable result, but a small, composable, configurable surface that a
+user can reshape without forking the application.
+
+The vim analogy is about **configurability and composition, not modal editing**.
+A vim keymap can be a shipped preset; the default can be a conventional desktop
+keymap. What matters is that every action, view and computed value is
+addressable and replaceable:
+
+- every user action is a **command**;
+- every list is a **query plus a layout**;
+- every computed value is a **template**;
+- every automation is a **chain of commands**;
+- every extension is a **plugin with capabilities**;
+- every default is a **preset**, not a branch in the code.
+
+The two non-negotiables:
+
+1. **Calibre is the storage contract.** A library Lorebook edits must remain
+   readable by Calibre. This is what makes it a replacement rather than a
+   migration.
+2. **The user owns the surface.** Columns, views, keymaps, actions and
+   extensions are data, not hardcoded UI.
+
+## 2. What "general" means
+
+A general replacement must work for a reader with 200 EPUBs, a researcher with
+10,000 PDFs, a comics reader with CBZ files, and a fanfiction reader with a
+custom column set. That means:
+
+- **Neutral defaults.** No fandom, ship, chapter or AO3 vocabulary in the core.
+  The fanfiction setup is a preset.
+- **Formats with a capability matrix.** EPUB, MOBI, AZW3, PDF, TXT, CBZ/CBR and
+  DJVU are common; each has a defined state for metadata extraction, cover
+  extraction, reading and writing. A format is not "supported" if the app can
+  only see its filename.
+- **Metadata from the file, then from providers.** Embedded metadata is the
+  first source; a provider registry fills gaps; the user accepts per field.
+- **Library management, not just listing.** Edit, bulk edit, merge, delete to
+  trash, restore, multi-library, read-only libraries on a NAS.
+- **Interop beyond the desktop.** OPDS and the Calibre sync protocol make the
+  library usable from phones and e-readers. A server is optional, not required.
+- **Accessibility and translation.** Keyboard-first, screen-reader labels,
+  scalable UI, translatable strings. A configurable app cannot be
+  English-only and mouse-only.
+- **Distribution.** Signed installers for macOS, Windows and Linux, an update
+  path, and a reproducible build.
+
+## 3. What "configurable" means
+
+The surface has five layers. Each is data, and each is testable without a UI.
+
+| Layer | What the user can change | Stored as |
+|---|---|---|
+| Command | The action itself, its arguments, its undo behaviour, its keybinding, its palette entry | command registry + keymap |
+| View | Query, columns, sort, grouping, pane layout, density, row template | view definition |
+| Column | Datatype, label, display template, colour rules, visibility | custom-column definition |
+| Automation | Ordered command steps, conditions, trigger (selection, event, schedule), run log | action chain |
+| Extension | New commands, metadata providers, format readers/writers, views, event subscribers | signed plugin + capability manifest |
+
+The core ships the registry and the built-in commands. It does not ship a fixed
+menu tree that users cannot change. A menu is one rendering of the command
+registry, not the source of truth.
+
+**Configuration is a file.** A profile is a TOML document, versioned and
+exportable. Settings live in the profile, not in hidden per-widget state. A user
+can keep a `desktop.toml`, a `vim.toml`, a `fanfic.toml`, and switch between
+them. Library-specific settings are separate from global settings.
+
+**The CLI is the same surface.** `lorebook query`, `lorebook scan`,
+`lorebook import`, `lorebook export` call the same commands as the UI and emit
+JSON. If a feature cannot be driven from the CLI, it is not a command yet.
+
+### Parity is the floor, not the differentiator
+
+Calibre already has columns, templates, search, a tag browser, virtual
+libraries, column colouring, plugins, a content server and a viewer. Lorebook
+must match those before it can claim to be a replacement. The difference is not
+a longer feature list; it is that each of those is **composable**:
+
+| Calibre | Lorebook target |
+|---|---|
+| A fixed column set with a column editor | Columns are data; display templates and colour rules are part of the column definition |
+| A template language used by composite columns | The same language is available to views, save-to-disk, metadata mapping and chains |
+| Saved searches / virtual libraries | Views are query + layout + columns, exportable and shareable |
+| In-process Python plugins | Out-of-process WASM plugins with declared capabilities, commands and events |
+| A fixed menu and toolbar | A command registry with a palette, keymaps and a TOML profile |
+| A desktop GUI | The same commands over a CLI/JSON surface and an optional read-only server |
+
+If a feature cannot be expressed as a command, a view, a column, a template, a
+chain or a plugin, it is probably a hardcoded screen — and hardcoded screens are
+what this direction is trying to avoid.
+
+## 4. What changes from the current spec
+
+The current specification was written for a fanfiction-first, reference-first
+desktop app. The general/configurable direction keeps the Calibre core and the
+custody model, but changes five product choices. These are the decisions this
+roadmap makes; the spec carries a direction note pointing here.
+
+| Area | Current spec | General direction | Why |
+|---|---|---|---|
+| Scan default | Scanned folders produce `reference` sources, the "no second copy" default | `managed` is the default for import; `symlink` is the opt-in no-copy mode; `reference` is an explicit Lorebook-only library with a Calibre-visibility warning | Calibre cannot see a file outside its library folder. A replacement whose default result Calibre cannot read is not a replacement. Reference-only remains a mode for users who want it. |
+| Default columns | The fanfiction column set in §5.1 | Neutral core: rating, tags, series, publisher, languages, identifiers, reading status. The fanfiction set is a preset | General users should not open the app to `#fandom`, `#relationships` and `#fff_*`. |
+| Analytics / exchange | Opt-out analytics and metadata exchange are core milestones (M9, M12) | Optional, deferred, and never required for a core feature. No telemetry by default | A local-first, configurable tool earns trust by having no phone-home. Exchange can be a plugin/instance feature later. |
+| Server | Explicitly "no server"; content server late and read-only | No server required for desktop; an optional read-only server and OPDS surface are first-class (R4) | Readers, phones and multi-device access are general needs, and Citadel proves the shared-core/server shape works. |
+| Write model | A single-writer journal applied through `calibredb`, refusing a library Calibre holds | Direct writes with lock detection, transactions and `metadata_dirtied` for desktop; a single-writer service if a multi-user server is added | Direct writes keep edits instant and the server possible. The journal is a safety mechanism, not a product requirement; the server case needs a real decision, not an inherited one. |
+
+Two things do **not** change:
+
+- **Calibre compatibility.** Direct writes still register Calibre's SQL
+  functions, preserve its triggers, and mark `metadata_dirtied`.
+- **The custody model.** Content hash is identity, absence is `missing` never a
+  deletion, and an uncertain pair goes to the inbox.
+
+**The fanfiction setup becomes the first preset.** The §5.1 columns, chapter
+progress, AO3/FFN metadata backfill and the mark-as-read chain still ship, but as
+a `fanfic` profile selected at setup or installed from a preset file
+(`presets/fanfic.toml` once R3 lands). It is also the regression test for the
+preset system: if the fanfic profile cannot be expressed without core branches,
+the preset model is not general enough.
+
+## 5. Stages
+
+Stages are outcomes, not a waterfall. The command registry (R3) is started in
+R1 because every R1 action should be a command from its first commit. R0 is the
+only active stage; the others are sequenced but not promised.
+
+### R0 — Finish the custody wire (active)
+
+**Outcome:** a real folder becomes curated books, with an inbox for uncertainty,
+and Calibre can open the result.
+
+The backend exists: `lorebook-scan` scans, hashes, deduplicates and marks
+missing files; `lorebook-parse` parses filenames; `lorebook-scan::inbox` and
+`resolve` store and resolve pairs. The missing piece is the wire:
+
+- call `lorebook_parse::parse` from `record_file` and construct a
+  `ScannedEntry` with title/author/series;
+- call `dedupe_decision` and `propose_pair` from the scan path;
+- expose `scan`, `list_inbox`, `resolve_inbox`, `import_source` over Tauri IPC;
+- add the Inbox view: candidate list, evidence, merge/keep/defer, import
+  destination, preview;
+- make "accept" produce a `managed` copy by default or a `symlink` when the
+  user chooses no-copy; on Windows a symlink needs Developer Mode or elevation,
+  so fall back to managed or reference there. Accept calls the existing
+  `adopt_source` path; the scan itself still never writes `managed`;
+- add a "Missing files" view and a "Locate file" action;
+- keep the existing rules: scan never writes `managed`, missing never deletes,
+  merge is a transaction.
+
+**Proof:** a 100-file fixture directory imports with zero duplicate rows; a
+pair with the same hash lands in the inbox and resolves; a vanished file shows
+as missing and heals on rescan; `calibredb list` sees the imported books; the
+UI path is exercised where the webview paints. On the current Hyprland session
+the webview hop is the same M1.4 blocker, so the CLI/backend proof is the gate
+until a display is available.
+
+### R1 — General library foundation
+
+**Outcome:** a general user can import, edit, organize and package a library
+without opening Calibre.
+
+- **Extraction crate.** New `lorebook-extract`: embedded metadata and covers
+  for EPUB, MOBI/AZW3, PDF, CBZ (ComicInfo.xml) and TXT; format sniffing by
+  content, not only extension. A capability matrix covers EPUB, MOBI/AZW3, PDF,
+  TXT, CBZ/CBR and DJVU with extract/cover/read/write state; CBR and DJVU are
+  scan-only until a reader lands.
+- **Book editor.** Title, authors, series and index, tags, publisher,
+  languages, identifiers, comments, cover; validation and conflict handling.
+- **Bulk operations.** Multi-select, bulk edit of series/tags/publisher/
+  languages, delete to trash, restore, merge duplicates with preview.
+- **Custom columns.** All non-composite Calibre datatypes, including series and
+  rating; a column editor that creates the Calibre tables and link tables.
+  Composite columns and user display templates are R2, because they depend on
+  the template language.
+- **Metadata providers.** A registry with capability flags (`requiresKey`,
+  covers, subjects, language, free-text), rate limits, caching and per-field
+  suggestions. Start with Open Library, Google Books (key), Hardcover, DNB,
+  K10plus and LOC; the registry is the API, not a hardcoded menu.
+- **Library modes.** Multiple libraries, recent libraries, read-only open,
+  schema compatibility for Calibre v25-v28+, a migration harness, and Windows
+  path tests.
+- **Performance baseline.** A 10k-book fixture, cold/warm query timings,
+  import throughput, startup, and a committed baseline. The gate is set from
+  the baseline, not invented.
+- **Distribution.** macOS/Windows/Linux x64 (and Linux aarch64) CI, signed
+  builds, an update path, and a reproducible-build check.
+- **Command registry seed.** Even before the full R3 surface, the editor,
+  import and bulk actions are commands with stable ids.
+
+**Proof:** 100 mixed EPUB/PDF/CBZ files import with metadata and covers; a
+10k-book library opens and pages within the recorded baseline; Calibre opens
+every library the editor wrote; a read-only library rejects writes with a
+useful error; installers exist for the three platforms.
+
+### R2 — Calibre parity and discovery
+
+**Outcome:** search, columns, tags and views are at least as good as Calibre's,
+and the data is compatible.
+
+- Port Calibre's search parser and compile it to SQL. Bare terms, `field:value`,
+  comparisons (`#word_count:>10000`), dates, `and`/`or`/`not`, parentheses,
+  custom columns and saved searches.
+- FTS5 over title, authors, series, tags, comments, descriptions and indexed
+  book text; extract text from EPUB chapters and PDF text layers, incrementally,
+  off the UI thread, with per-book status and snippets.
+- Port the template language with a fixed function registry, visible errors,
+  the `#length`/`#read_dates` programs, and a composite cache with dependency
+  tracking.
+- Tag browser with hierarchy (`>` nesting), counts and `count`/`tag` combine
+  modes; column colouring; virtual libraries as saved queries with counts.
+- The full column editor: create/edit/delete custom columns, reorder, hide,
+  display templates, per-column formatting.
+
+**Proof:** template results match Calibre's Python on the recorded cases;
+search grammar cases match the spec; a 10k-book FTS query returns snippets
+within the baseline; a composite column recalculates when a dependency changes;
+Calibre still opens the library.
+
+### R3 — The configurable surface
+
+**Outcome:** a user can reshape the app without writing code.
+
+- **Command registry.** Stable ids, typed arguments, undo metadata, permission
+  metadata. The UI, keymap, palette, CLI and plugins all call the same registry.
+- **Command palette and keymaps.** Default desktop keymap plus a `vim` preset;
+  user keymap overrides; conflict detection.
+- **Profile config.** TOML profiles for global and per-library settings;
+  versioned schema; import/export; reset to defaults; a documented precedence
+  order.
+- **Views and layouts.** Saved queries, visible columns, sort, grouping, pane
+  layout, density, row template; a layout editor, not a fixed three-pane UI.
+- **Themes.** Design tokens as data; light/dark/high-contrast; user token
+  overrides; no hardcoded colours in components.
+- **Headless CLI.** `lorebook query --json`, `scan`, `import`, `export`,
+  `resolve`; same commands, same validation, scriptable.
+
+**Proof:** a profile that adds a column, a view, a keybinding and a chain is
+applied without recompiling; the command palette executes every registered
+command; a CLI query returns the same rows as the UI; config round-trips
+byte-for-byte.
+
+### R4 — Interop: server, OPDS and readers
+
+**Outcome:** the library is usable from a phone, an e-reader and another
+computer, without making the desktop app depend on a server.
+
+- Optional `lorebook-server` binary sharing the core; read-only in v1; token
+  auth; localhost by default, LAN binding behind an explicit confirmation.
+- OPDS 1.x navigation, acquisition and search; per-device keys; cover and
+  format links.
+- Calibre sync protocol: `/last_read_positions` read/write and the aliases a
+  Moon+ Reader Pro client expects; position writes are the only write in v1.
+- A read-only web client for browse/search/download; no editing.
+- Users, roles and view-only grants only if multi-user is enabled; a single
+  user can run without accounts.
+
+**Proof:** an OPDS client lists and downloads a book; Moon+ writes a position
+and the desktop shows it; a view-only user gets 403 on writes; a read-only
+server cannot mutate `metadata.db`.
+
+### R5 — Automation and plugins
+
+**Outcome:** users automate their own workflow and extend the app without
+waiting for a release.
+
+- WASM plugin host in a separate process, JSON-RPC over stdio, deny-by-default
+  capabilities (`library.read`, `library.write`, `files.read`, `files.write`,
+  `net.fetch`, `storage.app`, `events.subscribe`).
+- Event bus: `book_added`, `metadata_changed`, `scan_completed`,
+  `metadata_fetched`, `format_converted`.
+- Action chains over selections, events and schedules; conditions; run log;
+  per-step results.
+- Undo/redo for metadata and library operations, plus a command history that
+  can be inspected and replayed.
+- Built-in plugins as packages: Filename Parser, Count Pages, Metadata
+  Backfill, Action Chains, EpubMerge/Split. They exercise the same API a third
+  party uses.
+
+**Proof:** a plugin adds a command and a provider and is denied `net.fetch`
+without consent; a chain runs on a selection and on an event; undo restores the
+pre-change metadata; the run log explains a half-failed chain.
+
+### R6 — Reading and ecosystem
+
+**Outcome:** reading and sharing are possible without leaving the ecosystem,
+and the optional network features are opt-in.
+
+- EPUB reader in the web client first, then desktop; PDF via the browser
+  viewer; CBZ as an image sequence. AZW3/MOBI readers later.
+- Position (CFI + fraction), chapter (user-owned column), status; continue
+  reading; derived "behind/stalled/finished" views.
+- Optional metadata exchange with configured instances, opt-in, per-field
+  suggestions, provenance.
+- Optional format conversion and send-to-device; OPDS is the default way to
+  move a book.
+- i18n and accessibility pass across the surface.
+
+**Proof:** a reader writes a CFI that survives a reflow; Moon+ and the desktop
+agree on position; an exchange suggestion is accepted per field with
+provenance; the app is usable with a keyboard and a screen reader.
+
+## 6. Citadel: what to adopt, adapt, reject
+
+Citadel is the mature reference for the Calibre-compatible core and the
+server/OPDS surface. It is not the reference for configurability: it has no
+user plugin host, no action chains, no template language, no composite columns
+and no full-text search.
+
+| Citadel capability | Verdict | Where | Why |
+|---|---|---|---|
+| Direct Calibre writes, Calibre SQL functions, `metadata_dirtied` | **Adopt** | already | The compatibility core; Lorebook already does this. |
+| `metadata_dirtied` instead of writing `metadata.opf` | **Adopt** | already | Let Calibre write its own backup; Citadel's #251/#256 is the precedent. |
+| `open_read_only`, WAL, `busy_timeout`, connection pool | **Adopt** | R1 | A NAS/read-only library is a general need; concurrent readers must not corrupt. |
+| Schema versions v25-v28 and migrations | **Adopt** | R1 | Calibre moves; a replacement must open current libraries and refuse old ones with advice. |
+| Upload staging, review sheet, duplicate prompt | **Adopt** | R0/R1 | The inbox is the back end; Citadel's review UX is the front end. |
+| Embedded metadata and cover extraction | **Adopt** | R1 | EPUB/MOBI/PDF cover and metadata are table stakes; PDF covers via `pdftoppm`. |
+| Book editor, multi-select, delete to trash, bulk edit | **Adopt** | R1 | General library management. Citadel's #172 is shipped; #302 adds bulk series/tags/languages/publisher. |
+| Custom columns (partial: no series/rating/composite) | **Extend** | R1/R2 | Citadel proves the read/write shape; Lorebook must add the missing types and a column editor. |
+| Smart shelves / saved filters | **Adopt** | R2 | The general form of virtual libraries. |
+| Metadata provider registry with capability flags | **Adopt** | R1 | A provider is data, not a menu branch; keys, covers, subjects, language, free text. |
+| OPDS 1.x, per-device keys | **Adopt** | R4 | The cheapest way to make phones and e-readers useful. |
+| Headless server, web client, users/roles/view-only grants | **Adapt** | R4 | Read-only v1; multi-user writes later; the desktop must not require a server. |
+| Benchmark example (`bench_library_queries`) | **Adopt** | R1 | Turn it into a committed baseline and a gate; performance is a feature. |
+| Four-platform CI, auto-update, reproducible-build issue | **Adopt** | R1 | A general app needs installers and trust; Linux aarch64 is a known gap. |
+| Send-to-device (#203) | **Defer** | R6 | OPDS covers most of the demand; a device DB is a separate product. |
+| Device drivers (Kobo/MTP/Kindle), store, news, lending | **Reject** | — | Hardware, commerce and content surfaces; not library management. |
+| Calibre plugin compatibility | **Reject** | — | Calibre plugins are in-process Python; the capability host is the replacement. |
+| Full browser client as a v1 requirement | **Reject** | — | R4 ships read-only browse/download; editing stays desktop until the surface is stable. |
+| Analytics and metadata exchange as core | **Reject as core** | R6/optional | A local-first configurable tool ships no telemetry by default; exchange is opt-in. |
+
+**What Citadel does not have, and the vim direction requires:** a command
+registry with keymaps and a palette, profile config, user-defined views and
+layouts, a CLI/JSON surface, undo/redo, a user plugin host, action chains, a
+template language, composite columns, full-text search and an in-app reader.
+Citadel is a source for the Calibre core and the server/OPDS surface, not for
+the configurable surface. Those are R2, R3, R5 and R6 above.
+
+## 7. Decisions to confirm
+
+These change the spec. They are listed here so the change is deliberate, not a
+side effect of a feature.
+
+| # | Decision | Recommendation | Revisit before |
+|---|---|---|---|
+| D1 | Reference vs managed default | Managed default; symlink opt-in; reference is an explicit Lorebook-only mode with a Calibre-visibility warning | R1 |
+| D2 | Direct writes vs single-writer journal | Direct writes with lock detection, transactions and `metadata_dirtied` on desktop; a single writer process if a multi-user server is added. Do not make every edit asynchronous for a problem the desktop does not have | R4 |
+| D3 | Fanfiction columns | Neutral core defaults; the §5.1 set becomes the `fanfic` preset | R1 |
+| D4 | Analytics | Drop from the core roadmap. If it ever returns, it is an opt-in aggregate with a real endpoint, not a tier users must reason about | R1 |
+| D5 | Metadata exchange | Optional plugin/instance feature in R6, off by default, with per-field provenance | R6 |
+| D6 | Server scope | Read-only server and OPDS in R4; multi-user writes only after a single-writer design and a permission model | R4 |
+| D7 | Plugin host timing | R5, but the command/config layer (R3) must exist first; a plugin API without a command API is a second API | R5 |
+| D8 | Schema target | Support the current Calibre schema (v28+) and keep a migration harness; v27 stays as a fixture, not the target | R1 |
+
+## 8. Success metrics
+
+Each stage has a proof, not a vibe. The numbers are recorded with the command
+that produced them.
+
+- **R0:** 100-file fixture; zero duplicate rows; one ambiguous pair resolved in
+  the inbox; one vanished file shown as missing and healed; `calibredb list`
+  sees every imported book; UI path exercised where the webview paints (the
+  current Hyprland session is the M1.4 blocker).
+- **R1:** 95% of a 100-file mixed EPUB/PDF/CBZ fixture get a title and author
+  from the file or the filename; every imported book has a cover or an explicit
+  "no cover" state; a 10k-book query baseline is committed; installers exist
+  for macOS, Windows and Linux.
+- **R2:** template parity cases pass against Calibre's Python; search grammar
+  cases pass; a 10k-book FTS query returns snippets within the recorded
+  baseline; changing a composite dependency recomputes exactly once.
+- **R3:** a TOML profile adds a column, a view, a keybinding and a chain with no
+  code change; the palette executes every command; the CLI and UI return the
+  same rows; config round-trips.
+- **R4:** an OPDS client lists and downloads; Moon+ writes a position the
+  desktop reads; a view-only user cannot write; the server cannot mutate a
+  read-only library.
+- **R5:** a plugin adds a command and a provider; a denied capability is
+  refused; a chain runs on a selection and an event; undo restores the state.
+- **R6:** a CFI survives a reflow; an exchange suggestion is accepted per field
+  with provenance; keyboard and screen-reader paths work.
+
+For performance, the rule is: record the baseline first, then gate on a
+regression larger than the measurement noise. Do not invent a millisecond
+target before the fixture exists.
+
+## 9. Non-goals
+
+- Calibre's device drivers, news/feeds, store, lending, book editor and content
+  downloading.
+- Binary compatibility with Calibre plugins.
+- A native mobile client in the first cycle; OPDS is the mobile story.
+- Multi-user write access in v1; read-only server first.
+- Cloud accounts or hosted sync.
+- Shipping analytics by default.
+- A fixed menu tree that cannot be reconfigured.
+
+## 10. Relationship to M1-M14
+
+The existing M1-M14 table in `SPECIFICATION.md` is a feature inventory, not the
+current sequence. The mapping:
+
+| Existing | Roadmap |
+|---|---|
+| M1 Core, M2 Storage, M3 Curation | R0 base; the backend is built, the wire is R0 |
+| M4 Search, M5 Templates, M6 Columns | R2 |
+| M7 Plugin host, M8 Built-ins, M10 Action chains | R5 |
+| M9 Instance sync, M12 Analytics | Optional / R6, not core |
+| M11 Reading progress, M14 Readers/writers | R6 |
+| M13 Content server | R4, optional read-only first |
+
+M1.4 remains the one environment-blocked check: the app launches and maps a
+window, but WebKitGTK does not paint under the current Hyprland session. That is
+a display-environment fact, not a code milestone, and it does not block R0's
+backend or CLI proof.

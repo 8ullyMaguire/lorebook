@@ -36,7 +36,10 @@ The three decisions that shape everything else:
 2. **Files can be referenced, not only copied.** Calibre always copies
    (hardlink is opt-in). We make in-place the default for scanned folders, which
    is the single largest practical difference from Calibre and the reason this
-   is not a clone.
+   is not a clone. **[Direction 2026-12-05: in general mode the default is
+   `managed`; `symlink` is the opt-in no-copy mode and `reference` is an explicit
+   Lorebook-only mode. See the product-direction note above and
+   `docs/ROADMAP.md` §4.]**
 3. **Analytics are opt-out and the dependency is real.** Opting out does not
    merely stop collection; it disables every feature whose value comes from the
    data. A recommendation list that cannot recommend is not shown, not faked
@@ -58,6 +61,29 @@ The three decisions that shape everything else:
    extracted signals (never file contents, never reading history) and receives
    community-curated canonical metadata back (§3.9). Opting out leaves a fully
    functional application; it only loses the community taxonomy.
+
+### Product direction, 2026-12-05
+
+Lorebook is now aimed at a **general Calibre replacement with a configurable
+surface**, not a fanfiction-first manager. The analogy is vim: a small core,
+commands, keymaps, views, templates and plugins, so a user can compose their own
+experience. A fanfiction setup is a preset, not the product.
+
+This note supersedes the following design choices in this document. The detailed
+text is retained because it is still the design of the corresponding preset or
+optional mode; where it conflicts with this note, this note wins.
+
+| Superseded | New direction |
+|---|---|
+| §0 item 2 "in-place is the default for scanned folders" | `managed` is the default for add/import; `symlink` is the opt-in no-copy mode; `reference` is an explicit Lorebook-only library with a Calibre-visibility warning. |
+| §2 "no server" | No server is required for the desktop app; an optional read-only server and OPDS surface are in scope and share the same core. |
+| §5.1 default columns are the fanfiction set | Core defaults are neutral: rating, tags, series, publisher, languages, identifiers, reading status. The fanfiction columns are the `fanfic` preset. |
+| §9 analytics / M9 and M12 | Optional, deferred, and never required for a core feature. A local-first configurable app ships no telemetry by default. |
+| §10 sequence / the 2026-11-23 M1-only scope | Execution order is `docs/ROADMAP.md` stages R0-R6. The M1-M14 table remains a feature inventory, not the current sequence. |
+| §3.3 single-writer journal | Decision required before a multi-user server. Desktop keeps direct writes with lock detection and transactions; the journal is reopened in `docs/ROADMAP.md` §7. |
+
+Read `docs/ROADMAP.md` for the backlog, stages, Citadel comparison and success
+metrics.
 
 ---
 
@@ -172,9 +198,11 @@ See §8.
 
 ## 2. Architecture
 
-**Tauri v2, Rust core, no server.** Tauri rather than Electron: the core is a
-database engine and an archive/format reader, and there is no case for a JS
-runtime in the hot path. Rust rather than a Python sidecar: the Calibre formats
+**Tauri v2, Rust core, no server.** **[Direction 2026-12-05: no server is
+required for the desktop app; an optional read-only server and OPDS surface in
+R4 shares the same core. See `docs/ROADMAP.md`.]** Tauri rather than Electron:
+the core is a database engine and an archive/format reader, and there is no case
+for a JS runtime in the hot path. Rust rather than a Python sidecar: the Calibre formats
 layer, the template language and FTS work are all better in Rust than in
 embedded CPython, and the plugin sandbox is better with a real process boundary
 than with `exec`.
@@ -220,13 +248,19 @@ Every book format is backed by a **source** row:
 
 | kind | meaning | file behaviour | default |
 |---|---|---|---|
-| `managed` | we own the file, inside the library dir | moved/copied in on import; deleted with the book | yes, for explicit "add book" |
-| `reference` | the file stays where it is | never moved, never copied, never deleted | yes, for scanned folders |
-| `symlink` | we manage a symlink at a path we choose | target untouched; link created/removed | opt-in |
+| `managed` | we own the file, inside the library dir | moved/copied in on import; deleted with the book | yes, for general import |
+| `reference` | the file stays where it is | never moved, never copied, never deleted | explicit Lorebook-only mode |
+| `symlink` | we manage a symlink at a path we choose | target untouched; link created/removed | opt-in no-copy |
 
-A book may hold several formats with different kinds. Scanned folders produce
-`reference` sources; explicit adds produce `managed`. Mixed libraries are
-normal, not a special case.
+A book may hold several formats with different kinds. The general direction
+makes `managed` the import default and keeps `reference` as an explicit mode;
+mixed libraries are normal, not a special case.
+
+**Direction 2026-12-05:** in general mode the defaults are reversed for import:
+a scan candidate accepted by the user becomes `managed`, and `symlink` is the
+explicit no-copy choice. `reference` remains for an explicitly Lorebook-only
+library where the user accepts that Calibre cannot see those files. The
+custody rules below still apply to every kind. See `docs/ROADMAP.md` §4 and §7.
 
 ### 3.3 Referenced files are never silently adopted
 
@@ -251,6 +285,12 @@ that Calibre currently holds refuses with a named error instead of racing it. Th
 library-losing failure mode. Acceptance for the follow-up code change: a test proves two queued writes cannot
 interleave, a test proves the refusal when the library is held, and a migration proves the journal survives a crash
 between queue and apply. This note is a decision, not a claim that the current build already behaves this way.
+
+**Direction 2026-12-05:** this decision is reopened for the general/server
+direction. The recommended desktop model is direct writes with Calibre-running
+and lock detection, transactions and `metadata_dirtied`; a multi-user server
+needs a single-writer service, not an asynchronous queue on every edit. The
+decision is D2 in `docs/ROADMAP.md` §7 and must be settled before R4.
 
 ### 3.4 Scanning
 
@@ -402,6 +442,10 @@ heuristic is trusted.
 
 ### 3.9 Metadata exchange protocol
 
+**Direction 2026-12-05:** optional and deferred to R6; not part of the general
+core. If it ships, it is off by default and per-field, with provenance. See
+`docs/ROADMAP.md` §7 (D5).
+
 Optional, opt-out, and separate from analytics (§9). The app can send extracted
 metadata signals to configured compatible instances and receive community-curated
 canonical metadata back.
@@ -516,6 +560,11 @@ the cache every sort on a composite column re-runs the program per row.
 Defaults are chosen from your existing Calibre configuration, which is the
 reference for what a real fanfiction library actually needs. Every one of these
 is configurable, and the default is only a default.
+
+**Direction 2026-12-05:** this table is the `fanfic` preset, not the core
+default. A general library opens with neutral columns (rating, tags, series,
+publisher, languages, identifiers, reading status); the fanfiction columns are
+installed by choosing the preset. See `docs/ROADMAP.md` §4 and §7 (D3).
 
 ### 5.1 Custom columns — the default set
 
@@ -632,6 +681,11 @@ slow on a large library.
 ---
 
 ## 6. The plugin system
+
+**Direction 2026-12-05:** this is the extension layer of the configurable
+surface, not a late nice-to-have. It is sequenced after the command registry and
+profile config (R3) because a plugin API without a command API is a second API.
+See `docs/ROADMAP.md` R5.
 
 Port Calibre's *taxonomy and lifecycle*, replace its *packaging and language*.
 Calibre's zip-loaded Python plugin model cannot be ported: it is Python, in
@@ -820,6 +874,11 @@ rather than hidden.
 
 ## 9. Analytics — opt-out, and the dependency is real
 
+**Direction 2026-12-05:** analytics is not part of the general core. It is
+optional, deferred, and off by default; a local-first configurable tool ships
+no telemetry. The model below is retained for a future opt-in aggregate with a
+real endpoint, not as a requirement for R0-R4. See `docs/ROADMAP.md` §7 (D4).
+
 Your requirement: share analytics, opt out, and after opting out anything
 depending on analytics must not work. The second half is the part that is
 usually fudged, so it is specified as an invariant rather than a feature.
@@ -888,6 +947,11 @@ enforced in the interface is not enforced.
 
 ## 10. Milestones
 
+**Direction 2026-12-05:** this table is the **feature inventory**, not the
+current execution order. The sequence is in `docs/ROADMAP.md` (R0-R6). M1-M3's
+backend is built; R0 is the active stage, R1 is the general library foundation,
+and M9/M12 are optional rather than core.
+
 Each is independently shippable, in dependency order, and the order is not
 preference. The three orderings that matter:
 
@@ -915,6 +979,12 @@ preference. The three orderings that matter:
 > Reopen M2 only with owner capacity and a measured M1 result. Rationale: a library tool with no deployment should
 > not carry a fourteen-milestone plan; the review called the mismatch out before any scope was cut.
 
+> **Superseded 2026-12-05:** the M1-only scope is replaced by
+> `docs/ROADMAP.md`. M1-M3's backend is built; R0 (wire scan → inbox → import)
+> is the active stage; the feature inventory below is retained for its ordering
+> constraints and per-milestone detail. The historical estimate is not a
+> commitment to R1-R6.
+
 | # | Milestone | Ships | Est. |
 |---|---|---|---|
 | M1 | **Core** | Tauri shell, SQLite open/create, Calibre schema read-write, book list + detail, no search | 3–4 d |
@@ -937,6 +1007,11 @@ viable replacement — open a library, point it at the drives, get curated outpu
 with an inbox. **M1–M6 (28–36 d)** is a library with search, the full column
 set and a working template language.
 
+**Direction 2026-12-05:** these totals and stopping points are historical. The
+current sequence is `docs/ROADMAP.md` R0-R6, and the estimates are not a
+commitment. "Book editor" below means Calibre's content-editing application,
+not the metadata editor; the metadata editor is R1.
+
 **Explicitly deferred past M14:** book editor, device drivers, store plugins,
 book lending, a custom FTS tokenizer, `tantivy`, Generated Cover, re-downloading
 updated chapters, and a native mobile client.
@@ -945,7 +1020,11 @@ updated chapters, and a native mobile client.
 
 ## 11. Content server
 
-Late, opt-in, and the reason for it is §8.2: OPDS plus Calibre's
+**Direction 2026-12-05:** the server is optional but first-class in R4. v1 is
+read-only (browse, OPDS, position writes); editing stays in the desktop app
+until the surface is stable. The localhost/token defaults below still apply.
+
+Optional, opt-in, and the reason for it is §8.2: OPDS plus Calibre's
 `/last_read_positions` sync protocol is what makes Moon+ work, and it is the
 only feature that puts a network listener on a local-first app.
 
