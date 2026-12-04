@@ -376,6 +376,10 @@ global and library TOML, merges keys and views, preserves plugin sections;
 kernel test; mutation breaks view merge. Keymap execution, pane layouts and a
 profile editor remain open.
 
+**R3.5 — Command history. PARTIAL 2026-12-05.** Registry ring + JSONL file
+via `LOREBOOK_COMMAND_HISTORY`, `core.history`, palette "recent" list. 1
+test; mutation removes the record call. Replay and a chain editor remain.
+
 **R3.4 — CLI, first slice. DONE 2026-12-05.** `crates/lorebook-cli` ships
 `lorebook query|scan|import|export`, all calling shared crate functions. A bad
 query exits non-zero. 2 CLI tests; mutation disables numeric validation. 215

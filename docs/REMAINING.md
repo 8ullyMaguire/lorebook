@@ -1,6 +1,6 @@
 # Lorebook — what is left
 
-**As of 2026-12-05.** Branch `m3-2-dedupe`, 247 workspace tests pass, clippy
+**As of 2026-12-05.** Branch `m3-2-dedupe`, 248 workspace tests pass, clippy
 clean, `svelte-check` clean, UI build succeeds. R0 is complete except the live
 webview gate; R1.1 (read-only libraries), R1.2 (extraction and covers) and R1.3
 (the book editor) are done.
@@ -107,7 +107,8 @@ direction and stage definitions; `docs/PLAN.md` owns the detail and evidence;
       sort/groupBy and act as chips; pane layout and an editor are open.
 - [x] CLI/JSON surface: `lorebook query`, `scan`, `import`, `export`
       (`crates/lorebook-cli`, 2 tests).
-- [ ] Command history and macros (may land with R5's chain engine).
+- [ ] Command history and macros. **Persistent history done** (`core.history`,
+      JSONL, palette recents); replay and a chain editor open.
 
 ## R4 — Interop
 

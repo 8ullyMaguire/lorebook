@@ -463,3 +463,40 @@ fn a_plugin_cannot_provide_a_service_it_did_not_declare() {
     assert!(!kernel.is_active("test.undeclared"));
     assert!(kernel.service::<String>("sneaky").is_none());
 }
+
+#[test]
+fn command_history_survives_a_registry_reload() {
+    let path = std::env::temp_dir().join(format!(
+        "lorebook-history-{}-{:?}.jsonl",
+        std::process::id(),
+        std::thread::current().id()
+    ));
+    let _ = std::fs::remove_file(&path);
+    let registry = CommandRegistry::with_history_file(path.clone());
+    registry
+        .register(CommandSpec::new("test.ok", "succeeds"), |_| {
+            Ok(serde_json::json!({"ok": true}))
+        })
+        .unwrap();
+    registry
+        .register(CommandSpec::new("test.fail", "fails"), |_| {
+            Err(CommandError::Handler("nope".into()))
+        })
+        .unwrap();
+    registry.invoke("test.ok", serde_json::json!({})).unwrap();
+    assert!(registry.invoke("test.fail", serde_json::json!({})).is_err());
+    let history = registry.history(10);
+    assert_eq!(history.len(), 2);
+    assert_eq!(history[0].name, "test.ok");
+    assert!(history[0].ok);
+    assert_eq!(history[1].name, "test.fail");
+    assert!(!history[1].ok);
+    assert!(history[1].error.as_deref().unwrap().contains("nope"));
+
+    drop(registry);
+    let reloaded = CommandRegistry::with_history_file(path.clone());
+    let history = reloaded.history(10);
+    assert_eq!(history.len(), 2);
+    assert_eq!(history[1].name, "test.fail");
+    let _ = std::fs::remove_file(path);
+}

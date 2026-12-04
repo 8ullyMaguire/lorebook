@@ -36,7 +36,7 @@ tree, not intentions.
 
 - Branch `m3-2-dedupe`. The R1.2 extraction slice is committed with this plan
   update (2026-12-05).
-- **247 tests pass** (`cargo test --workspace`): 213 passed, 0 failed, 0
+- **248 tests pass** (`cargo test --workspace`): 213 passed, 0 failed, 0
   ignored. Kernel 9; library plugin 23; CLI 2; profile 5; OPDS 3; builtins 2; reading 1; chapters 1; conversion 1; undo 1; chains 1; WASM 5; metadata exchange 1; EPUB split/merge 1; backfill 1; book text 2; save-to-disk 1; metadata 7; scan plugin 8; template 6; scan unit 22 + integration
   32; extract 9; app wiring 3; calibre interop 29; the rest are the M1-M3
   suites.
@@ -1567,3 +1567,19 @@ passed: `@Herbert` runs the saved query, `search:title:dune` finds 2, missing
 disables the `@` branch and the first count assertion fails.
 
 **Still open:** Calibre's explicit date-range syntax beyond `date()` compares.
+
+## R3.5 — Command history (PARTIAL 2026-12-05)
+
+`CommandRegistry` records every invocation (name, milliseconds, ok/error) in a
+200-entry ring. With `LOREBOOK_COMMAND_HISTORY` set it appends JSONL and
+reloads the file at construction, so history survives a restart; the desktop
+app points that at `$XDG_DATA_HOME/lorebook/command-history.jsonl`.
+`core.history {limit}` exposes it, the Tauri wrapper is `command_history`, and
+the palette shows the recent entries when the filter is empty.
+
+**Proof:** `cargo test -p lorebook-kernel command_history` → 1 passed: an
+ok and a failed invocation survive a second registry constructed on the same
+file. Workspace 248 passed, clippy clean, svelte-check 0/0, UI build ok.
+Mutation removes the record call and the history is empty.
+
+**Still open:** replay/macros from history and a chain editor.

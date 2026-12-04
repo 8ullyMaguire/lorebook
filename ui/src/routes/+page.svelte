@@ -41,6 +41,7 @@
   let paletteMessage = $state('');
   let paletteError = $state('');
   let paletteInput = $state<HTMLInputElement | null>(null);
+  let commandHistory = $state<api.CommandHistoryEntry[]>([]);
   let readerOpen = $state(false);
   let readerBook = $state<Book | null>(null);
   let chapters = $state<api.Chapter[]>([]);
@@ -121,6 +122,7 @@
     paletteError = '';
     try {
       paletteCommands = await api.kernelCommands();
+      commandHistory = await api.commandHistory(12).catch(() => []);
       await tick();
       paletteInput?.focus();
     } catch (e) {
@@ -1325,6 +1327,25 @@
       />
       <button class="secondary" onclick={() => (paletteOpen = false)}>close</button>
       {#if paletteSelected === null}
+        {#if paletteFilter.trim() === '' && commandHistory.length > 0}
+          <p class="meta">recent</p>
+          <ul class="recent">
+            {#each commandHistory as entry (entry.atMs + entry.name)}
+              <li>
+                <button
+                  class="link"
+                  onclick={() => {
+                    const command = paletteCommands.find((candidate) => candidate.name === entry.name);
+                    if (command) chooseCommand(command);
+                  }}
+                >
+                  {entry.name}
+                  <span class="meta">{entry.ok ? 'ok' : 'failed'}</span>
+                </button>
+              </li>
+            {/each}
+          </ul>
+        {/if}
         <ul>
           {#each paletteMatches as command (command.name)}
             <li>

@@ -13,8 +13,9 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, Mutex, RwLock};
 use thiserror::Error;
 
 // ---------------------------------------------------------------------------
@@ -118,16 +119,93 @@ struct RegisteredCommand {
     handler: CommandHandler,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CommandHistoryEntry {
+    pub name: String,
+    pub at_ms: u64,
+    pub ok: bool,
+    #[serde(default)]
+    pub error: Option<String>,
+}
+
 /// The command registry. It is a service, not a global; loading a second one is
 /// legal and is how a test or a replacement surface can run in isolation.
 #[derive(Default)]
 pub struct CommandRegistry {
     commands: RwLock<BTreeMap<String, RegisteredCommand>>,
+    history: Mutex<Vec<CommandHistoryEntry>>,
+    history_file: Option<PathBuf>,
 }
 
 impl CommandRegistry {
     pub fn new() -> Self {
-        Self::default()
+        match std::env::var_os("LOREBOOK_COMMAND_HISTORY") {
+            Some(path) => Self::with_history_file(PathBuf::from(path)),
+            None => Self::default(),
+        }
+    }
+
+    pub fn with_history_file(path: PathBuf) -> Self {
+        let history = std::fs::read_to_string(&path)
+            .ok()
+            .map(|text| {
+                text.lines()
+                    .filter_map(|line| serde_json::from_str(line).ok())
+                    .collect::<Vec<CommandHistoryEntry>>()
+            })
+            .unwrap_or_default();
+        Self {
+            history: Mutex::new(history),
+            history_file: Some(path),
+            ..Self::default()
+        }
+    }
+
+    pub fn history(&self, limit: usize) -> Vec<CommandHistoryEntry> {
+        let history = self
+            .history
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let start = history.len().saturating_sub(limit.min(200));
+        history[start..].to_vec()
+    }
+
+    fn record(&self, name: &str, result: &Result<Value, CommandError>) {
+        let entry = CommandHistoryEntry {
+            name: name.to_string(),
+            at_ms: std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|elapsed| elapsed.as_millis() as u64)
+                .unwrap_or_default(),
+            ok: result.is_ok(),
+            error: result.as_ref().err().map(ToString::to_string),
+        };
+        {
+            let mut history = self
+                .history
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            history.push(entry.clone());
+            let excess = history.len().saturating_sub(200);
+            if excess > 0 {
+                history.drain(0..excess);
+            }
+        }
+        if let Some(path) = &self.history_file {
+            if let Some(parent) = path.parent() {
+                let _ = std::fs::create_dir_all(parent);
+            }
+            if let Ok(mut file) = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(path)
+            {
+                use std::io::Write;
+                if let Ok(line) = serde_json::to_string(&entry) {
+                    let _ = writeln!(file, "{line}");
+                }
+            }
+        }
     }
 
     pub fn register<F>(&self, spec: CommandSpec, handler: F) -> Result<(), CommandError>
@@ -187,7 +265,9 @@ impl CommandRegistry {
                 .map(|registered| registered.handler.clone())
                 .ok_or_else(|| CommandError::NotFound(name.to_owned()))?
         };
-        handler(CommandInvocation { args })
+        let result = handler(CommandInvocation { args });
+        self.record(name, &result);
+        result
     }
 }
 

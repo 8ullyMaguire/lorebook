@@ -138,6 +138,17 @@ export interface Profile {
   views: ProfileView[];
 }
 
+export interface CommandHistoryEntry {
+  name: string;
+  atMs: number;
+  ok: boolean;
+  error?: string | null;
+}
+
+export function commandHistory(limit = 20): Promise<CommandHistoryEntry[]> {
+  return invoke<CommandHistoryEntry[]>('command_history', { limit });
+}
+
 export interface SavedSearch {
   id: number;
   name: string;

@@ -35,6 +35,20 @@ pub struct AppState {
 
 impl Default for AppState {
     fn default() -> Self {
+        if std::env::var_os("LOREBOOK_COMMAND_HISTORY").is_none() {
+            let base = std::env::var_os("XDG_DATA_HOME")
+                .map(std::path::PathBuf::from)
+                .or_else(|| {
+                    std::env::var_os("HOME")
+                        .map(|home| std::path::PathBuf::from(home).join(".local/share"))
+                });
+            if let Some(base) = base {
+                std::env::set_var(
+                    "LOREBOOK_COMMAND_HISTORY",
+                    base.join("lorebook").join("command-history.jsonl"),
+                );
+            }
+        }
         let kernel = Kernel::new();
         kernel
             .load(Arc::new(CorePlugin))
@@ -619,6 +633,15 @@ fn kernel_commands(state: State<AppState>) -> IpcResult<Vec<lorebook_kernel::Com
     Ok(commands.list())
 }
 
+#[tauri::command]
+fn command_history(limit: Option<usize>, state: State<AppState>) -> IpcResult<serde_json::Value> {
+    invoke(
+        &state,
+        "core.history",
+        serde_json::json!({ "limit": limit.unwrap_or(20) }),
+    )
+}
+
 /// Invoke a command by id. This is deliberately generic: the UI calls the same
 /// registry the CLI and future plugins call, instead of growing one Tauri
 /// command per button.
@@ -698,6 +721,7 @@ pub fn run() {
             import_book,
             kernel_commands,
             kernel_invoke,
+            command_history,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Lorebook");
