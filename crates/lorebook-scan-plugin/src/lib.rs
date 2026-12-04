@@ -144,6 +144,105 @@ impl Plugin for ScanPlugin {
 
         register(
             ctx,
+            CommandSpec::new("scan.locate", "Re-point a missing source at a moved file")
+                .arg("source", true)
+                .arg("path", true)
+                .arg("force", false),
+            {
+                let library = library.clone();
+                move |invocation| {
+                    let source = arg_i64(&invocation, "source")?;
+                    let path = invocation
+                        .args
+                        .get("path")
+                        .and_then(Value::as_str)
+                        .ok_or_else(|| CommandError::InvalidArgs("`path` is required".into()))?;
+                    let force = invocation
+                        .args
+                        .get("force")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false);
+                    let located = with_scan(&library, |conn| {
+                        scan_crate::locate_source(conn, source, std::path::Path::new(path), force)
+                    })?;
+                    serde_json::to_value(located)
+                        .map_err(|error| CommandError::Handler(error.to_string()))
+                }
+            },
+        )?;
+
+        register(
+            ctx,
+            CommandSpec::new("scan.import", "Import one source into the library")
+                .arg("source", true)
+                .arg("mode", false),
+            {
+                let library = library.clone();
+                let events = events.clone();
+                move |invocation| {
+                    let source = arg_i64(&invocation, "source")?;
+                    let mode = invocation
+                        .args
+                        .get("mode")
+                        .and_then(Value::as_str)
+                        .unwrap_or("managed");
+                    let mode = scan_crate::ImportMode::parse(mode).ok_or_else(|| {
+                        CommandError::InvalidArgs(
+                            "`mode` must be managed, symlink or reference".into(),
+                        )
+                    })?;
+                    let root = library
+                        .path()
+                        .map_err(|error| CommandError::Handler(error.to_string()))?
+                        .ok_or_else(|| CommandError::Handler("no library is open".into()))?;
+                    let outcome = with_scan(&library, |conn| {
+                        scan_crate::import_source(conn, source, Path::new(&root), mode)
+                    })?;
+                    let value = serde_json::to_value(&outcome)
+                        .map_err(|error| CommandError::Handler(error.to_string()))?;
+                    events.emit("scan.imported", value.clone());
+                    Ok(value)
+                }
+            },
+        )?;
+
+        register(
+            ctx,
+            CommandSpec::new("scan.import_book", "Import every file of one book")
+                .arg("book", true)
+                .arg("mode", false),
+            {
+                let library = library.clone();
+                let events = events.clone();
+                move |invocation| {
+                    let book = arg_i64(&invocation, "book")?;
+                    let mode = invocation
+                        .args
+                        .get("mode")
+                        .and_then(Value::as_str)
+                        .unwrap_or("managed");
+                    let mode = scan_crate::ImportMode::parse(mode).ok_or_else(|| {
+                        CommandError::InvalidArgs(
+                            "`mode` must be managed, symlink or reference".into(),
+                        )
+                    })?;
+                    let root = library
+                        .path()
+                        .map_err(|error| CommandError::Handler(error.to_string()))?
+                        .ok_or_else(|| CommandError::Handler("no library is open".into()))?;
+                    let outcomes = with_scan(&library, |conn| {
+                        scan_crate::import_book(conn, book, Path::new(&root), mode)
+                    })?;
+                    let value = serde_json::to_value(&outcomes)
+                        .map_err(|error| CommandError::Handler(error.to_string()))?;
+                    events.emit("scan.imported", value.clone());
+                    Ok(value)
+                }
+            },
+        )?;
+
+        register(
+            ctx,
             CommandSpec::new("scan.adopt", "Copy one source to a managed destination")
                 .arg("source", true)
                 .arg("destination", true),

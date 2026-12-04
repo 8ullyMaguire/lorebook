@@ -164,6 +164,25 @@ fn missing_sources(state: State<AppState>) -> IpcResult<serde_json::Value> {
     invoke(&state, "scan.missing", serde_json::json!({}))
 }
 
+/// Re-point a missing source at the file's new location.
+#[tauri::command]
+fn locate_source(
+    source: i64,
+    path: String,
+    force: Option<bool>,
+    state: State<AppState>,
+) -> IpcResult<serde_json::Value> {
+    invoke(
+        &state,
+        "scan.locate",
+        serde_json::json!({
+            "source": source,
+            "path": path,
+            "force": force.unwrap_or(false),
+        }),
+    )
+}
+
 /// Copy one scanned source to a destination and mark it managed.
 #[tauri::command]
 fn adopt_source(source: i64, destination: String, state: State<AppState>) -> IpcResult<String> {
@@ -171,6 +190,34 @@ fn adopt_source(source: i64, destination: String, state: State<AppState>) -> Ipc
         &state,
         "scan.adopt",
         serde_json::json!({ "source": source, "destination": destination }),
+    )
+}
+
+/// Import one source into the open library. `mode` defaults to `managed`.
+#[tauri::command]
+fn import_source(
+    source: i64,
+    mode: Option<String>,
+    state: State<AppState>,
+) -> IpcResult<serde_json::Value> {
+    invoke(
+        &state,
+        "scan.import",
+        serde_json::json!({ "source": source, "mode": mode.unwrap_or_else(|| "managed".into()) }),
+    )
+}
+
+/// Import every file of one book. `mode` defaults to `managed`.
+#[tauri::command]
+fn import_book(
+    book: i64,
+    mode: Option<String>,
+    state: State<AppState>,
+) -> IpcResult<serde_json::Value> {
+    invoke(
+        &state,
+        "scan.import_book",
+        serde_json::json!({ "book": book, "mode": mode.unwrap_or_else(|| "managed".into()) }),
     )
 }
 
@@ -222,7 +269,10 @@ pub fn run() {
             list_inbox,
             resolve_inbox,
             missing_sources,
+            locate_source,
             adopt_source,
+            import_source,
+            import_book,
             kernel_commands,
             kernel_invoke,
         ])

@@ -53,6 +53,32 @@
     detail = null;
   }
 
+  /**
+   * Pick a file for a missing source.
+   *
+   * The backend refuses different bytes unless `force` is set, so a wrong pick
+   * is recoverable: the first attempt reports the mismatch and changes nothing,
+   * and this asks once before retrying. A format mismatch is never forced.
+   */
+  async function locate(source: number, title: string) {
+    const picked = await open({
+      directory: false,
+      multiple: false,
+      title: `Locate ${title}`
+    });
+    if (typeof picked !== 'string') return;
+
+    const located = await inbox.locate(source, picked);
+    if (located) {
+      await library.reload();
+      return;
+    }
+    const why = (inbox.error ?? '').toLowerCase();
+    if (why.includes('differ') && confirm('That file has different contents. Use it anyway?')) {
+      if (await inbox.locate(source, picked, true)) await library.reload();
+    }
+  }
+
   async function select(id: number) {
     await library.select(id);
     detail = library.selected;
@@ -182,6 +208,14 @@
             <article class="pair">
               <h3>{source.bookTitle}</h3>
               <p class="meta">{source.format} \u00b7 {source.path}</p>
+              <div class="actions">
+                <button
+                  onclick={() => locate(source.source, source.bookTitle)}
+                  disabled={inbox.loading}
+                >
+                  locate file\u2026
+                </button>
+              </div>
             </article>
           {/each}
         {/if}
@@ -235,6 +269,14 @@
             <dt>Published</dt><dd>{fmt(detail.pubdateMs)}</dd>
             <dt>Calibre id</dt><dd>{detail.id}</dd>
           </dl>
+          <button
+            onclick={() => library.importBook(detail!.id)}
+            disabled={library.loading}
+            class="secondary"
+          >
+            import to Calibre
+          </button>
+          <p class="meta">Copies the scanned file into the library; Calibre can then open it.</p>
         {:else}
           <p class="empty">Select a book to see its details.</p>
         {/if}

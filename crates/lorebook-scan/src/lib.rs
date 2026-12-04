@@ -50,6 +50,29 @@ pub enum ScanError {
     /// A file could not be hashed. Carries the path so the report names it.
     #[error("cannot hash {path}: {message}")]
     Hash { path: PathBuf, message: String },
+
+    #[error("source {0} is not recorded")]
+    SourceNotFound(i64),
+
+    #[error("not a file: {0}")]
+    NotAFile(PathBuf),
+
+    #[error("source format is {expected}, but {path} is {actual}")]
+    FormatMismatch {
+        path: PathBuf,
+        expected: String,
+        actual: String,
+    },
+
+    #[error("contents of {path} differ from the missing file; pass force to accept")]
+    HashMismatch {
+        path: PathBuf,
+        expected: String,
+        actual: String,
+    },
+
+    #[error("{path:?} is already recorded as source {other}")]
+    PathInUse { path: PathBuf, other: i64 },
 }
 
 pub type Result<T> = std::result::Result<T, ScanError>;
@@ -531,6 +554,106 @@ fn mark_missing(conn: &Connection, root: &ScanRoot) -> Result<usize> {
     Ok(n)
 }
 
+/// Re-point a source at a file that moved.
+///
+/// This is the explicit action behind the "Locate file" button. It never
+/// guesses: the caller names the new path, the extension must match the
+/// recorded format, and — unless `force` is true — the bytes must match the
+/// hash recorded before the file went missing. A refused locate leaves the row
+/// `missing` and changes nothing.
+///
+/// A successful locate clears `missing`, updates size/mtime/hash to the new
+/// file, and leaves `kind` alone. It does not copy, move or delete anything;
+/// after a locate the source is exactly where the user put it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LocateOutcome {
+    pub source: i64,
+    pub book: i64,
+    pub path: PathBuf,
+    pub format: String,
+    pub content_hash: String,
+    pub state: String,
+}
+
+pub fn locate_source(
+    conn: &Connection,
+    source_id: i64,
+    new_path: &Path,
+    force: bool,
+) -> Result<LocateOutcome> {
+    let (book, format, expected_hash): (i64, String, String) = conn
+        .query_row(
+            "SELECT book, format, content_hash FROM book_sources WHERE id = ?1",
+            params![source_id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .optional()
+        .map_err(|e| ScanError::Sql(e.to_string()))?
+        .ok_or(ScanError::SourceNotFound(source_id))?;
+
+    let meta = fs::metadata(new_path).map_err(|_| ScanError::NotAFile(new_path.into()))?;
+    if !meta.is_file() {
+        return Err(ScanError::NotAFile(new_path.into()));
+    }
+
+    let actual_format = extension_of(new_path);
+    if actual_format != format.to_lowercase() {
+        return Err(ScanError::FormatMismatch {
+            path: new_path.into(),
+            expected: format,
+            actual: actual_format,
+        });
+    }
+
+    let path_str = new_path.to_string_lossy().to_string();
+    if let Some(other) = conn
+        .query_row(
+            "SELECT id FROM book_sources WHERE path = ?1 AND id <> ?2",
+            params![path_str, source_id],
+            |r| r.get::<_, i64>(0),
+        )
+        .optional()
+        .map_err(|e| ScanError::Sql(e.to_string()))?
+    {
+        return Err(ScanError::PathInUse {
+            path: new_path.into(),
+            other,
+        });
+    }
+
+    let content_hash = hash_or_err(new_path)?;
+    if !force && !expected_hash.is_empty() && content_hash != expected_hash {
+        return Err(ScanError::HashMismatch {
+            path: new_path.into(),
+            expected: expected_hash,
+            actual: content_hash,
+        });
+    }
+
+    conn.execute(
+        "UPDATE book_sources
+            SET path = ?2, size = ?3, mtime_ns = ?4, content_hash = ?5, state = 'ok'
+          WHERE id = ?1",
+        params![
+            source_id,
+            path_str,
+            meta.len() as i64,
+            mtime_ns(&meta),
+            content_hash
+        ],
+    )
+    .map_err(|e| ScanError::Sql(e.to_string()))?;
+
+    Ok(LocateOutcome {
+        source: source_id,
+        book,
+        path: new_path.into(),
+        format,
+        content_hash,
+        state: SourceState::Ok.as_str().to_string(),
+    })
+}
+
 /// Compare the books this library already knows about and send newly found
 /// duplicate candidates to the inbox.
 ///
@@ -641,6 +764,258 @@ fn pair_is_known(conn: &Connection, a: i64, b: i64) -> Result<bool> {
     .map_err(|e| ScanError::Sql(e.to_string()))
 }
 
+/// How an explicit import should treat the file.
+///
+/// `Managed` is the default: the file is copied into the Calibre book directory
+/// and Calibre can open it. `Symlink` keeps the original and puts a link where
+/// Calibre expects a file; it is the no-copy option. `Reference` leaves the
+/// original where it is and is therefore invisible to Calibre — the explicit
+/// Lorebook-only mode, with the warning attached to it by the caller.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ImportMode {
+    Managed,
+    Symlink,
+    Reference,
+}
+
+impl ImportMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ImportMode::Managed => "managed",
+            ImportMode::Symlink => "symlink",
+            ImportMode::Reference => "reference",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "managed" => Some(ImportMode::Managed),
+            "symlink" => Some(ImportMode::Symlink),
+            "reference" => Some(ImportMode::Reference),
+            _ => None,
+        }
+    }
+}
+
+/// What an import did.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportOutcome {
+    pub book: i64,
+    pub source: i64,
+    pub kind: String,
+    /// Absolute path of the file Calibre will open (the source path for a
+    /// reference import).
+    pub path: PathBuf,
+    /// `books.path`, relative to the library root.
+    pub book_path: Option<String>,
+}
+
+/// Import one scanned source into the library, choosing how the file is held.
+///
+/// This is the explicit action [`scan`] never takes. The three rules:
+///
+/// - `Managed` copies the file into `{author}/{title} ({id})/` and updates
+///   `books.path` and `data.name` so Calibre can open it.
+/// - `Symlink` puts a symlink at that same destination. On Windows a symlink
+///   needs Developer Mode or elevation, so a failed link falls back to a
+///   managed copy; the outcome's `kind` says which happened.
+/// - `Reference` touches no file and updates no Calibre path. The row stays a
+///   reference, and Calibre will not see the format.
+///
+/// The copy is written to a temporary name and renamed into place, so a failed
+/// import cannot leave a half-written file that Calibre would open as a book.
+pub fn import_source(
+    conn: &Connection,
+    source_id: i64,
+    library_dir: &Path,
+    mode: ImportMode,
+) -> Result<ImportOutcome> {
+    let (book, src, format, title): (i64, String, String, String) = conn
+        .query_row(
+            "SELECT s.book, s.path, s.format, b.title
+             FROM book_sources s JOIN books b ON b.id = s.book
+             WHERE s.id = ?1",
+            params![source_id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )
+        .map_err(|e| ScanError::Sql(format!("source {source_id}: {e}")))?;
+
+    let src = PathBuf::from(&src);
+    if mode == ImportMode::Reference || !src.exists() {
+        // A reference import is metadata-only; a missing source is reported
+        // rather than silently copied from a path that no longer exists.
+        if !src.exists() {
+            return Err(ScanError::Sql(format!(
+                "cannot import {}: the file is gone",
+                src.display()
+            )));
+        }
+        conn.execute(
+            "UPDATE book_sources SET kind = 'reference', state = 'ok' WHERE id = ?1",
+            params![source_id],
+        )
+        .map_err(|e| ScanError::Sql(e.to_string()))?;
+        return Ok(ImportOutcome {
+            book,
+            source: source_id,
+            kind: ImportMode::Reference.as_str().to_string(),
+            path: src,
+            book_path: conn
+                .query_row("SELECT path FROM books WHERE id = ?1", params![book], |r| {
+                    r.get(0)
+                })
+                .optional()
+                .map_err(|e| ScanError::Sql(e.to_string()))?,
+        });
+    }
+
+    let author: String = conn
+        .query_row(
+            "SELECT a.name FROM books_authors_link l
+             JOIN authors a ON a.id = l.author
+             WHERE l.book = ?1 ORDER BY l.id LIMIT 1",
+            params![book],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(|e| ScanError::Sql(e.to_string()))?
+        .unwrap_or_else(|| "Unknown".to_string());
+
+    let title = sanitize_component(&title);
+    let author = sanitize_component(&author);
+    let extension = src
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(str::to_lowercase)
+        .unwrap_or_else(|| format.to_lowercase());
+    let filename = format!("{title} - {author}.{extension}");
+    let book_path = format!("{author}/{title} ({book})");
+    let book_dir = library_dir.join(&book_path);
+    let dest = book_dir.join(&filename);
+
+    fs::create_dir_all(&book_dir)
+        .map_err(|e| ScanError::Sql(format!("create {}: {e}", book_dir.display())))?;
+
+    let kind = match mode {
+        ImportMode::Managed => {
+            copy_atomically(&src, &dest)?;
+            "managed"
+        }
+        ImportMode::Symlink => {
+            #[cfg(unix)]
+            {
+                match std::os::unix::fs::symlink(&src, &dest) {
+                    Ok(()) => "symlink",
+                    Err(_) => {
+                        // The roadmap's Windows fallback is the same rule on
+                        // any platform where creating a link is not permitted.
+                        copy_atomically(&src, &dest)?;
+                        "managed"
+                    }
+                }
+            }
+            #[cfg(not(unix))]
+            {
+                copy_atomically(&src, &dest)?;
+                "managed"
+            }
+        }
+        ImportMode::Reference => unreachable!("reference returned above"),
+    };
+
+    conn.execute(
+        "UPDATE books SET path = ?2, last_modified = CURRENT_TIMESTAMP WHERE id = ?1",
+        params![book, book_path],
+    )
+    .map_err(|e| ScanError::Sql(e.to_string()))?;
+    conn.execute(
+        "UPDATE data SET name = ?2, uncompressed_size = ?3 WHERE book = ?1 AND format = ?4",
+        params![
+            book,
+            filename,
+            fs::metadata(&dest).map(|m| m.len() as i64).unwrap_or(0),
+            format
+        ],
+    )
+    .map_err(|e| ScanError::Sql(e.to_string()))?;
+    conn.execute(
+        "UPDATE book_sources SET kind = ?2, path = ?3, state = 'ok' WHERE id = ?1",
+        params![source_id, kind, dest.to_string_lossy()],
+    )
+    .map_err(|e| ScanError::Sql(e.to_string()))?;
+    lorebook_calibre::mark_dirty(conn, book).map_err(|e| ScanError::Sql(e.to_string()))?;
+
+    Ok(ImportOutcome {
+        book,
+        source: source_id,
+        kind: kind.to_string(),
+        path: dest,
+        book_path: Some(book_path),
+    })
+}
+
+/// Import every usable source of one book. A book with two formats imports
+/// both, and the outcome list names each file. This is what an "add to Calibre"
+/// button calls; a reference-only source is left alone by `Managed` because
+/// `import_source` copies it into place.
+pub fn import_book(
+    conn: &Connection,
+    book: i64,
+    library_dir: &Path,
+    mode: ImportMode,
+) -> Result<Vec<ImportOutcome>> {
+    let ids: Vec<i64> = {
+        let mut stmt = conn
+            .prepare(
+                "SELECT id FROM book_sources
+                 WHERE book = ?1 AND state = 'ok' ORDER BY id",
+            )
+            .map_err(|e| ScanError::Sql(e.to_string()))?;
+        let rows = stmt
+            .query_map(params![book], |r| r.get(0))
+            .map_err(|e| ScanError::Sql(e.to_string()))?;
+        rows.collect::<std::result::Result<Vec<i64>, _>>()
+            .map_err(|e| ScanError::Sql(e.to_string()))?
+    };
+
+    ids.into_iter()
+        .map(|source| import_source(conn, source, library_dir, mode))
+        .collect()
+}
+
+fn copy_atomically(src: &Path, dest: &Path) -> Result<()> {
+    let tmp = dest.with_extension(format!(
+        "{}.tmp",
+        dest.extension().and_then(|e| e.to_str()).unwrap_or("part")
+    ));
+    fs::copy(src, &tmp).map_err(|e| ScanError::Sql(format!("copy {}: {e}", src.display())))?;
+    fs::rename(&tmp, dest).map_err(|e| {
+        let _ = fs::remove_file(&tmp);
+        ScanError::Sql(format!("rename {}: {e}", dest.display()))
+    })?;
+    Ok(())
+}
+
+/// A path component that cannot escape the library directory or collide with a
+/// separator. Calibre sanitises the same characters; this is deliberately a
+/// small, predictable rule rather than a Unicode-normalisation project.
+fn sanitize_component(value: &str) -> String {
+    let cleaned: String = value
+        .chars()
+        .map(|c| match c {
+            '/' | '\\' | '\0' => '_',
+            c if c.is_control() => '_',
+            c => c,
+        })
+        .collect();
+    let trimmed = cleaned.trim().trim_matches('.').trim();
+    if trimmed.is_empty() {
+        "Unknown".to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
 /// Adopts an already-scanned reference as a managed file: copies it into the
 /// library and flips the row's kind.
 ///

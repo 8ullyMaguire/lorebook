@@ -10,7 +10,10 @@ use std::path::PathBuf;
 
 use lorebook_calibre as cal;
 use lorebook_scan::resolve::{list_pairs, resolve_pair, PairAction};
-use lorebook_scan::{adopt_source, scan, ScanOptions, ScanReport, ScanRoot};
+use lorebook_scan::{
+    adopt_source, import_source, locate_source, scan, ImportMode, ScanError, ScanOptions,
+    ScanReport, ScanRoot,
+};
 use rusqlite::Connection;
 
 /// A uniquely named temp directory, created once and never removed.
@@ -660,4 +663,223 @@ fn an_answered_pair_is_not_reopened_by_a_rescan() {
         "keep-separate is a decision, not silence"
     );
     assert!(list_pairs(&conn).expect("pairs").is_empty());
+}
+
+// ---------------------------------------------------------------------------
+// R0: import is explicit, and managed is the default
+// ---------------------------------------------------------------------------
+
+fn seed_one(fx: &Fixture) -> (Connection, i64) {
+    fx.file("Author - Title.epub", b"import me");
+    let conn = fx.library();
+    scan(&conn, &fx.scan_root(true), &ScanOptions::default()).expect("scan");
+    let source: i64 = conn
+        .query_row("SELECT id FROM book_sources", [], |r| r.get(0))
+        .expect("source");
+    (conn, source)
+}
+
+#[test]
+fn a_managed_import_copies_into_the_calibre_layout() {
+    let fx = Fixture::new("import-managed");
+    let (conn, source) = seed_one(&fx);
+
+    let outcome = import_source(&conn, source, &fx.root, ImportMode::Managed).expect("import");
+    assert_eq!(outcome.kind, "managed");
+    assert_eq!(outcome.book_path.as_deref(), Some("Author/Title (1)"));
+    assert!(outcome.path.exists(), "the managed copy exists");
+    assert_eq!(fs::read(&outcome.path).expect("read copy"), b"import me");
+
+    let (book_path, data_name): (String, String) = conn
+        .query_row(
+            "SELECT b.path, d.name FROM books b JOIN data d ON d.book = b.id",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .expect("Calibre layout");
+    assert_eq!(book_path, "Author/Title (1)");
+    assert_eq!(data_name, "Title - Author.epub");
+}
+
+#[test]
+fn a_reference_import_leaves_the_file_in_place() {
+    let fx = Fixture::new("import-reference");
+    let (conn, source) = seed_one(&fx);
+
+    let outcome =
+        import_source(&conn, source, &fx.root, ImportMode::Reference).expect("reference import");
+    assert_eq!(outcome.kind, "reference");
+    assert!(outcome.path.starts_with(&fx.root));
+    assert!(!outcome.path.parent().unwrap().join("Author").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_symlink_import_puts_a_link_where_calibre_expects_a_file() {
+    let fx = Fixture::new("import-symlink");
+    let (conn, source) = seed_one(&fx);
+
+    let outcome = import_source(&conn, source, &fx.root, ImportMode::Symlink).expect("symlink");
+    assert_eq!(outcome.kind, "symlink");
+    let meta = fs::symlink_metadata(&outcome.path).expect("link exists");
+    assert!(meta.file_type().is_symlink());
+    assert_eq!(
+        fs::read(&outcome.path).expect("read through link"),
+        b"import me"
+    );
+}
+
+#[test]
+fn a_hundred_unique_files_scan_without_duplicate_rows() {
+    let fx = Fixture::new("hundred");
+    for i in 0..100 {
+        fx.file(
+            &format!("Author {i} - Title {i}.epub"),
+            format!("distinct content {i}").as_bytes(),
+        );
+    }
+    let conn = fx.library();
+
+    let report = scan(&conn, &fx.scan_root(true), &ScanOptions::default()).expect("scan");
+    assert_eq!(report.added, 100, "every file becomes one book");
+    assert_eq!(report.updated, 0);
+    assert_eq!(report.errors.len(), 0);
+    assert_eq!(report.inbox_proposed, 0, "unique works do not prompt");
+    assert_eq!(count(&conn, "SELECT COUNT(*) FROM books"), 100);
+    assert_eq!(count(&conn, "SELECT COUNT(*) FROM book_sources"), 100);
+    assert_eq!(
+        count(
+            &conn,
+            "SELECT COUNT(*) FROM (SELECT content_hash FROM book_sources GROUP BY content_hash HAVING COUNT(*) > 1)"
+        ),
+        0,
+        "no content hash has two rows"
+    );
+}
+
+/// The external gate R0 asks for: Calibre's own binary lists a managed import.
+///
+/// Skipped loudly when `calibredb` is not installed, so the suite stays portable.
+/// The library is closed before the child process runs; Calibre opens it on its
+/// own connection.
+#[test]
+fn calibredb_lists_a_managed_import() {
+    use std::process::Command;
+
+    if Command::new("calibredb").arg("--version").output().is_err() {
+        eprintln!("skipping: calibredb is not installed");
+        return;
+    }
+
+    let fx = Fixture::new("calibredb");
+    fx.file(
+        "Ursula K. Le Guin - The Dispossessed.epub",
+        b"calibre reads this",
+    );
+    let conn = fx.library();
+
+    let report = scan(&conn, &fx.scan_root(true), &ScanOptions::default()).expect("scan");
+    assert_eq!(report.added, 1);
+
+    let source: i64 = conn
+        .query_row("SELECT id FROM book_sources LIMIT 1", [], |r| r.get(0))
+        .expect("source id");
+    let outcome = import_source(&conn, source, &fx.root, ImportMode::Managed).expect("import");
+    assert_eq!(outcome.kind, "managed");
+    drop(conn);
+
+    let out = Command::new("calibredb")
+        .args([
+            "list",
+            "--library-path",
+            fx.root.to_str().expect("utf-8 path"),
+            "--fields",
+            "title,authors",
+        ])
+        .output()
+        .expect("run calibredb");
+    assert!(
+        out.status.success(),
+        "calibredb failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        stdout.contains("The Dispossessed") && stdout.contains("Ursula K. Le Guin"),
+        "calibredb did not list the imported book:\n{stdout}"
+    );
+}
+
+fn locate_one(fx: &Fixture, conn: &Connection) -> i64 {
+    fx.file("Author - Missing.epub", b"the original bytes");
+    scan(conn, &fx.scan_root(true), &ScanOptions::default()).expect("scan");
+    conn.query_row("SELECT id FROM book_sources LIMIT 1", [], |r| r.get(0))
+        .expect("source id")
+}
+
+#[test]
+fn a_missing_source_is_relocated_and_heals() {
+    let fx = Fixture::new("locate-heal");
+    let conn = fx.library();
+    let source = locate_one(&fx, &conn);
+    fs::remove_file(fx.root.join("Author - Missing.epub")).expect("remove");
+
+    let report = scan(&conn, &fx.scan_root(true), &ScanOptions::default()).expect("rescan");
+    assert_eq!(report.missing, 1);
+
+    let moved = fx.file("shelf/Author - Missing.epub", b"the original bytes");
+    let located = locate_source(&conn, source, &moved, false).expect("locate");
+
+    assert_eq!(located.path, moved);
+    assert_eq!(located.state, "ok");
+    let (path, state): (String, String) = conn
+        .query_row(
+            "SELECT path, state FROM book_sources WHERE id = ?1",
+            [source],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .expect("row");
+    assert_eq!(path, moved.to_string_lossy());
+    assert_eq!(state, "ok");
+}
+
+#[test]
+fn locating_a_file_with_different_contents_needs_force() {
+    let fx = Fixture::new("locate-mismatch");
+    let conn = fx.library();
+    let source = locate_one(&fx, &conn);
+    fs::remove_file(fx.root.join("Author - Missing.epub")).expect("remove");
+    scan(&conn, &fx.scan_root(true), &ScanOptions::default()).expect("rescan");
+
+    let other = fx.file("shelf/Author - Missing.epub", b"different bytes");
+    let err = locate_source(&conn, source, &other, false).expect_err("must refuse");
+    assert!(matches!(err, ScanError::HashMismatch { .. }), "{err:?}");
+    let state: String = conn
+        .query_row(
+            "SELECT state FROM book_sources WHERE id = ?1",
+            [source],
+            |r| r.get(0),
+        )
+        .expect("state");
+    assert_eq!(state, "missing", "a refused locate must not touch the row");
+
+    let located = locate_source(&conn, source, &other, true).expect("forced locate");
+    assert_eq!(located.state, "ok");
+    assert_eq!(
+        located.content_hash,
+        lorebook_core::hash::ContentHasher::hash_file(&other).expect("hash")
+    );
+}
+
+#[test]
+fn locating_a_different_format_is_refused() {
+    let fx = Fixture::new("locate-format");
+    let conn = fx.library();
+    let source = locate_one(&fx, &conn);
+    fs::remove_file(fx.root.join("Author - Missing.epub")).expect("remove");
+    scan(&conn, &fx.scan_root(true), &ScanOptions::default()).expect("rescan");
+
+    let pdf = fx.file("shelf/Author - Missing.pdf", b"%PDF-1.7 not an epub");
+    let err = locate_source(&conn, source, &pdf, true).expect_err("must refuse");
+    assert!(matches!(err, ScanError::FormatMismatch { .. }), "{err:?}");
 }

@@ -54,10 +54,63 @@ fn the_scan_plugin_registers_its_commands_and_stays_inactive_without_library() {
         "scan.inbox",
         "scan.resolve",
         "scan.missing",
+        "scan.locate",
+        "scan.import",
+        "scan.import_book",
         "scan.adopt",
     ] {
         assert!(commands.contains(name), "missing {name}");
     }
+}
+
+#[test]
+fn a_missing_source_can_be_located_through_a_command() {
+    let kernel = kernel();
+    let commands = kernel
+        .require_service::<CommandRegistry>("commands")
+        .unwrap();
+    let library = open_empty_library(&commands);
+    let books = scan_fixture();
+
+    commands
+        .invoke(
+            "scan.run",
+            json!({"path": books.path().to_string_lossy(), "recursive": true}),
+        )
+        .expect("scan");
+    fs::remove_file(
+        books
+            .path()
+            .join("Ursula K. Le Guin - The Dispossessed (Hainish Cycle #1).epub"),
+    )
+    .unwrap();
+    let report = commands
+        .invoke(
+            "scan.run",
+            json!({"path": books.path().to_string_lossy(), "recursive": true}),
+        )
+        .expect("rescan");
+    assert_eq!(report["missing"], json!(1));
+
+    let shelf = books.path().join("shelf");
+    fs::create_dir_all(&shelf).unwrap();
+    let moved = shelf.join("Ursula K. Le Guin - The Dispossessed (Hainish Cycle #1).epub");
+    fs::write(&moved, b"one book").unwrap();
+
+    let located = commands
+        .invoke(
+            "scan.locate",
+            json!({"source": 1, "path": moved.to_string_lossy()}),
+        )
+        .expect("locate");
+    assert_eq!(located["state"], json!("ok"));
+    assert_eq!(located["path"], json!(moved.to_string_lossy()));
+
+    let missing = commands.invoke("scan.missing", json!({})).expect("missing");
+    assert_eq!(missing.as_array().unwrap().len(), 0);
+
+    drop(library);
+    drop(books);
 }
 
 #[test]
@@ -183,4 +236,38 @@ fn unloading_scan_removes_its_commands_but_not_the_library_plugin() {
     ));
     assert!(kernel.is_active("lorebook.library"));
     assert!(commands.contains("library.list"));
+}
+
+#[test]
+fn scan_import_defaults_to_a_managed_copy_in_the_library() {
+    let kernel = kernel();
+    let commands = kernel
+        .require_service::<CommandRegistry>("commands")
+        .unwrap();
+    let library = open_empty_library(&commands);
+    let books = scan_fixture();
+
+    commands
+        .invoke("scan.run", json!({"path": books.path().to_string_lossy()}))
+        .expect("scan");
+
+    let outcome = commands
+        .invoke("scan.import", json!({"source": 1}))
+        .expect("import");
+    assert_eq!(outcome["kind"], json!("managed"));
+    let imported = std::path::PathBuf::from(outcome["path"].as_str().unwrap());
+    assert!(imported.exists(), "managed copy exists");
+    assert_eq!(std::fs::read(&imported).unwrap(), b"one book");
+
+    let page = commands
+        .invoke("library.list", json!({"limit": 10, "offset": 0}))
+        .expect("list");
+    let book = page["books"][0]["id"].as_i64().unwrap();
+    let detail = commands
+        .invoke("library.get", json!({"id": book}))
+        .expect("detail");
+    assert_eq!(detail["formats"], json!(["epub"]));
+
+    drop(library);
+    drop(books);
 }

@@ -97,6 +97,23 @@ class LibraryStore {
     }
   }
 
+  /** Copy a scanned book's files into the Calibre layout (managed by default). */
+  async importBook(id: number, mode: api.ImportMode = 'managed') {
+    this.loading = true;
+    this.error = null;
+    try {
+      const outcomes = await api.importBook(id, mode);
+      await this.reload();
+      await this.select(id);
+      return outcomes;
+    } catch (e) {
+      this.fail(e);
+      return [];
+    } finally {
+      this.loading = false;
+    }
+  }
+
   clearError() {
     this.error = null;
   }

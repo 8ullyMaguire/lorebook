@@ -74,6 +74,25 @@ class InboxStore {
     }
   }
 
+  /**
+   * Re-point a missing source. Returns null and sets `error` on refusal; the
+   * view inspects a hash-mismatch message and may retry with `force`.
+   */
+  async locate(source: number, path: string, force = false) {
+    this.loading = true;
+    this.error = null;
+    try {
+      const located = await api.locateSource(source, path, force);
+      await this.refresh();
+      return located;
+    } catch (e) {
+      this.fail(e);
+      return null;
+    } finally {
+      this.loading = false;
+    }
+  }
+
   clearError() {
     this.error = null;
   }

@@ -108,6 +108,15 @@ export interface MissingSource {
   path: string;
 }
 
+export interface LocatedSource {
+  source: number;
+  book: number;
+  path: string;
+  format: string;
+  contentHash: string;
+  state: string;
+}
+
 export function scanDirectory(
   path: string,
   recursive = true,
@@ -131,6 +140,35 @@ export function missingSources(): Promise<MissingSource[]> {
   return invoke<MissingSource[]>('missing_sources');
 }
 
+/**
+ * Re-point a missing source at its new path.
+ *
+ * `force` accepts different bytes; without it the backend refuses a hash
+ * mismatch, and the UI asks before retrying. Format mismatches are always
+ * refused.
+ */
+export function locateSource(
+  source: number,
+  path: string,
+  force = false
+): Promise<LocatedSource> {
+  return invoke<LocatedSource>('locate_source', { source, path, force });
+}
+
 export function adoptSource(source: number, destination: string): Promise<string> {
   return invoke<string>('adopt_source', { source, destination });
+}
+
+export type ImportMode = 'managed' | 'symlink' | 'reference';
+
+export interface ImportOutcome {
+  book: number;
+  source: number;
+  kind: string;
+  path: string;
+  bookPath: string | null;
+}
+
+export function importBook(book: number, mode: ImportMode = 'managed'): Promise<ImportOutcome[]> {
+  return invoke<ImportOutcome[]>('import_book', { book, mode });
 }
