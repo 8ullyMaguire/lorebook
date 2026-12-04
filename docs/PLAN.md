@@ -36,7 +36,7 @@ tree, not intentions.
 
 - Branch `m3-2-dedupe`. The R1.2 extraction slice is committed with this plan
   update (2026-12-05).
-- **248 tests pass** (`cargo test --workspace`): 213 passed, 0 failed, 0
+- **249 tests pass** (`cargo test --workspace`): 213 passed, 0 failed, 0
   ignored. Kernel 9; library plugin 23; CLI 2; profile 5; OPDS 3; builtins 2; reading 1; chapters 1; conversion 1; undo 1; chains 1; WASM 5; metadata exchange 1; EPUB split/merge 1; backfill 1; book text 2; save-to-disk 1; metadata 7; scan plugin 8; template 6; scan unit 22 + integration
   32; extract 9; app wiring 3; calibre interop 29; the rest are the M1-M3
   suites.
@@ -1597,3 +1597,15 @@ UI-only, so no Rust test covers it.
 
 **Still open:** pane layout, a view editor, and column selection actually
 reordering the table.
+
+## R2.1c — Date years and ranges (DONE 2026-12-05)
+
+`pubdate:2020` compares the year (`strftime('%Y', ...)`), and
+`pubdate:2010..2021` is an inclusive `BETWEEN` with four-digit bounds
+expanded to January 1 / December 31. Bare years within ranges therefore mean
+the whole year, not SQLite's `date('2020') = NULL`.
+
+**Proof:** `cargo test -p lorebook-calibre --test search date_fields` → 1
+passed: year, overlapping range and single-book range; an open range errors.
+Workspace 249 passed, clippy clean. Mutation passes the raw year to
+`date()` and the range assertion fails.

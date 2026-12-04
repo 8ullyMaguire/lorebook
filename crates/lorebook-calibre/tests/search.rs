@@ -227,3 +227,22 @@ fn query_prefixes_resolve_saved_searches_and_search_colon() {
     assert!(lorebook_calibre::search_books(&conn, "@", 50, 0).is_err());
     assert!(lorebook_calibre::search_books(&conn, "search:  ", 50, 0).is_err());
 }
+
+#[test]
+fn date_fields_accept_years_and_ranges() {
+    let (_dir, conn) = setup();
+    conn.execute(
+        "UPDATE books SET pubdate = '2020-06-01 00:00:00+00:00' WHERE id = 1",
+        [],
+    )
+    .unwrap();
+    conn.execute(
+        "UPDATE books SET pubdate = '2015-06-01 00:00:00+00:00' WHERE id = 2",
+        [],
+    )
+    .unwrap();
+    assert_eq!(titles(&conn, "pubdate:2020"), vec!["Dune"]);
+    assert_eq!(titles(&conn, "pubdate:2010..2021").len(), 2);
+    assert_eq!(titles(&conn, "pubdate:2010..2016"), vec!["Dune Messiah"]);
+    assert!(lorebook_calibre::search_books(&conn, "pubdate:2020..", 50, 0).is_err());
+}

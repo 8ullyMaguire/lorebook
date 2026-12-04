@@ -403,6 +403,38 @@ fn field_term(
             "timestamp" => "b.timestamp",
             _ => "b.pubdate",
         };
+        if let Some((start, end)) = value.split_once("..") {
+            if start.trim().is_empty() || end.trim().is_empty() {
+                return Err(CalibreError::Invalid(format!(
+                    "{field}: a range needs both ends, got {value:?}"
+                )));
+            }
+            let bound = |part: &str, end: bool| {
+                let part = part.trim();
+                if part.len() == 4 && part.chars().all(|c| c.is_ascii_digit()) {
+                    if end {
+                        format!("{part}-12-31")
+                    } else {
+                        format!("{part}-01-01")
+                    }
+                } else {
+                    part.to_string()
+                }
+            };
+            return Ok((
+                format!("date({column}) BETWEEN date(?) AND date(?)"),
+                vec![bound(start, false), bound(end, true)],
+            ));
+        }
+        if (op == Op::Eq || op == Op::Contains)
+            && value.len() == 4
+            && value.chars().all(|c| c.is_ascii_digit())
+        {
+            return Ok((
+                format!("strftime('%Y', {column}) = ?"),
+                vec![value.to_string()],
+            ));
+        }
         let op = if matches!(op, Op::Contains) {
             Op::Eq
         } else {
