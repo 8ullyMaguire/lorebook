@@ -13,6 +13,7 @@ lorebook-core = { path = "../lorebook-core" }
 lorebook-extract = { path = "../lorebook-extract" }
 lorebook-kernel = { path = "../lorebook-kernel" }
 lorebook-library-plugin = { path = "../lorebook-library-plugin" }
+lorebook-template = { path = "../lorebook-template" }
 serde_json.workspace = true
 zip = "2"
 

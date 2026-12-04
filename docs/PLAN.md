@@ -36,8 +36,8 @@ tree, not intentions.
 
 - Branch `m3-2-dedupe`. The R1.2 extraction slice is committed with this plan
   update (2026-12-05).
-- **244 tests pass** (`cargo test --workspace`): 213 passed, 0 failed, 0
-  ignored. Kernel 9; library plugin 23; CLI 2; profile 5; OPDS 3; builtins 2; reading 1; chapters 1; conversion 1; undo 1; chains 1; WASM 5; metadata exchange 1; EPUB split/merge 1; backfill 1; book text 2; metadata 7; scan plugin 8; template 6; scan unit 22 + integration
+- **245 tests pass** (`cargo test --workspace`): 213 passed, 0 failed, 0
+  ignored. Kernel 9; library plugin 23; CLI 2; profile 5; OPDS 3; builtins 2; reading 1; chapters 1; conversion 1; undo 1; chains 1; WASM 5; metadata exchange 1; EPUB split/merge 1; backfill 1; book text 2; save-to-disk 1; metadata 7; scan plugin 8; template 6; scan unit 22 + integration
   32; extract 9; app wiring 3; calibre interop 29; the rest are the M1-M3
   suites.
 - `cargo clippy --workspace --all-targets` is warning-free; `svelte-check` is
@@ -1512,3 +1512,18 @@ finds zero hits.
 
 **Still open:** off-thread bulk indexing with progress, indexing on import,
 EPUB asset extraction, and PDF text-layout quality.
+
+## R2.3b — Save to disk (PARTIAL 2026-12-05)
+
+`builtin.save_to_disk {books, template, dest}` renders the fixed-registry
+template against `{title, authors, author_sort, series, series_index, id,
+formats}`, sanitises each path component, refuses `.`/`..`/backslashes, and
+copies every usable source under the rendered directory with its original
+filename.
+
+**Proof:** `cargo test -p lorebook-builtins save_to_disk` → 1 passed: one EPUB
+lands under `<dest>/Three/`; a `../escape` template is refused. Workspace 245
+passed, clippy clean. Mutation allows `..` and the refusal assertion fails.
+
+**Still open:** display templates as column formats, metadata mapping files,
+and a save-to-disk UI action.

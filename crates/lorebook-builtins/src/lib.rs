@@ -11,7 +11,7 @@ use lorebook_kernel::{
 use lorebook_library_plugin::LibraryService;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 pub struct BuiltinsPlugin;
@@ -58,6 +58,18 @@ impl Plugin for BuiltinsPlugin {
                 .arg("out", true)
                 .arg("title", false),
             move |invocation| merge_epubs(&for_merge, invocation),
+        )?;
+
+        let for_save = library.clone();
+        commands.register(
+            CommandSpec::new(
+                "builtin.save_to_disk",
+                "Copy book files under a rendered template path",
+            )
+            .arg("books", true)
+            .arg("template", true)
+            .arg("dest", true),
+            move |invocation| save_to_disk(&for_save, invocation),
         )?;
 
         let for_convert = library.clone();
@@ -250,6 +262,110 @@ fn xml_escape(value: &str) -> String {
         .replace('<', "&lt;")
         .replace('>', "&gt;")
         .replace('"', "&quot;")
+}
+
+fn save_to_disk(
+    library: &LibraryService,
+    invocation: CommandInvocation,
+) -> Result<Value, CommandError> {
+    let books = invocation
+        .args
+        .get("books")
+        .and_then(Value::as_array)
+        .ok_or_else(|| CommandError::InvalidArgs("books must be an array".into()))?;
+    let template = invocation
+        .args
+        .get("template")
+        .and_then(Value::as_str)
+        .ok_or_else(|| CommandError::InvalidArgs("template is required".into()))?;
+    let dest = invocation
+        .args
+        .get("dest")
+        .and_then(Value::as_str)
+        .ok_or_else(|| CommandError::InvalidArgs("dest is required".into()))?;
+    let template = lorebook_template::Template::parse(template)
+        .map_err(|e| CommandError::InvalidArgs(e.to_string()))?;
+    let mut files = Vec::new();
+    for value in books {
+        let id = value
+            .as_i64()
+            .ok_or_else(|| CommandError::InvalidArgs("books must contain integers".into()))?;
+        let (book, sources) = library
+            .with_library(|opened| {
+                let book = lorebook_calibre::get_book(opened.conn(), id)?.ok_or_else(|| {
+                    lorebook_calibre::CalibreError::Invalid(format!("book {id} does not exist"))
+                })?;
+                let sources = lorebook_calibre::list_sources(opened.conn(), id)?;
+                Ok((book, sources))
+            })
+            .map_err(command_error)?;
+        let mut context = std::collections::HashMap::new();
+        context.insert("title".to_string(), book.title.clone());
+        context.insert("authors".to_string(), book.authors.join(" & "));
+        context.insert(
+            "author_sort".to_string(),
+            book.author_sort.clone().unwrap_or_default(),
+        );
+        context.insert(
+            "series".to_string(),
+            book.series.clone().unwrap_or_default(),
+        );
+        context.insert("series_index".to_string(), book.series_index.to_string());
+        context.insert("id".to_string(), id.to_string());
+        context.insert(
+            "formats".to_string(),
+            book.sources
+                .iter()
+                .map(|s| s.format.clone())
+                .collect::<Vec<_>>()
+                .join(","),
+        );
+        let relative = safe_relative(&template.render(&context))?;
+        let directory = PathBuf::from(dest).join(&relative);
+        std::fs::create_dir_all(&directory)
+            .map_err(|e| CommandError::Handler(format!("create {}: {e}", directory.display())))?;
+        for source in sources.iter().filter(|source| source.state.is_usable()) {
+            let name = Path::new(&source.path)
+                .file_name()
+                .ok_or_else(|| CommandError::Handler("source has no filename".into()))?;
+            let out = directory.join(name);
+            std::fs::copy(&source.path, &out).map_err(|e| {
+                CommandError::Handler(format!(
+                    "copy {} to {}: {e}",
+                    source.path.display(),
+                    out.display()
+                ))
+            })?;
+            files.push(out.to_string_lossy().into_owned());
+        }
+    }
+    Ok(json!({ "files": files }))
+}
+
+fn safe_relative(rendered: &str) -> Result<PathBuf, CommandError> {
+    let mut out = PathBuf::new();
+    for part in rendered.split('/').filter(|part| !part.trim().is_empty()) {
+        let part = part.trim();
+        if part == "." || part == ".." || part.contains('\\') {
+            return Err(CommandError::InvalidArgs(format!(
+                "unsafe path component {part:?}"
+            )));
+        }
+        let clean: String = part
+            .chars()
+            .map(|ch| match ch {
+                ':' | '*' | '?' | '"' | '<' | '>' | '|' => '_',
+                _ => ch,
+            })
+            .collect();
+        out.push(clean);
+    }
+    if out.as_os_str().is_empty() {
+        return Err(CommandError::InvalidArgs(
+            "template rendered an empty path".into(),
+        ));
+    }
+    Ok(out)
 }
 
 fn convert(library: &LibraryService, invocation: CommandInvocation) -> Result<Value, CommandError> {

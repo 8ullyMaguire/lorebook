@@ -2180,6 +2180,7 @@ dependencies = [
  "lorebook-kernel",
  "lorebook-library-plugin",
  "lorebook-scan",
+ "lorebook-template",
  "serde_json",
  "tempfile",
  "zip",

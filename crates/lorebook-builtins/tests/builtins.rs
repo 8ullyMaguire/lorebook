@@ -276,3 +276,56 @@ fn epub_split_and_merge_write_reading_epubs() {
         .iter()
         .all(|chapter| chapter.html.contains("chapter")));
 }
+
+#[test]
+fn save_to_disk_renders_a_template_and_refuses_traversal() {
+    let dir = tempfile::tempdir().unwrap();
+    let library_path = dir.path().join("Library");
+    drop(lorebook_calibre::create_library(&library_path).unwrap());
+    let inbox = dir.path().join("inbox");
+    std::fs::create_dir_all(&inbox).unwrap();
+    epub_with_three_spine_items(&inbox.join("Dune.epub"));
+    let opened = lorebook_calibre::Library::open(&library_path).unwrap();
+    lorebook_scan::scan(
+        opened.conn(),
+        &lorebook_scan::ScanRoot {
+            id: 0,
+            path: inbox,
+            recursive: false,
+        },
+        &lorebook_scan::ScanOptions::default(),
+    )
+    .unwrap();
+    drop(opened);
+
+    let kernel = kernel();
+    let commands = kernel
+        .require_service::<CommandRegistry>("commands")
+        .unwrap();
+    commands
+        .invoke(
+            "library.open",
+            json!({ "path": library_path.to_string_lossy() }),
+        )
+        .unwrap();
+    let dest = dir.path().join("saved");
+    let saved = commands
+        .invoke(
+            "builtin.save_to_disk",
+            json!({ "books": [1], "template": "{title}", "dest": dest }),
+        )
+        .unwrap();
+    let files = saved["files"].as_array().unwrap();
+    assert_eq!(files.len(), 1);
+    let file = std::path::Path::new(files[0].as_str().unwrap());
+    assert!(file.exists());
+    assert!(file.starts_with(dest.join("Three")));
+
+    let refused = commands
+        .invoke(
+            "builtin.save_to_disk",
+            json!({ "books": [1], "template": "../escape", "dest": dest }),
+        )
+        .unwrap_err();
+    assert!(refused.to_string().contains("unsafe"), "{refused}");
+}
