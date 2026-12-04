@@ -86,8 +86,8 @@ direction and stage definitions; `docs/PLAN.md` owns the detail and evidence;
       open; **save-to-disk is done** (`builtin.save_to_disk`).
 - [ ] Tag browser with hierarchy, counts, `count`/`tag` combine modes; column
       colouring; virtual libraries as saved queries with counts. **Partial:**
-      six facets with counts and dot-depth, UI browser and virtual-library
-      counts are done; parent aggregation, combine modes and colouring are
+      six facets with counts and dot-depth, UI browser, virtual-library counts
+      and **parent aggregation** are done; combine modes and colouring are
       open.
 - [ ] Full column editor: create/edit/delete/reorder/hide, display templates,
       per-column formatting. **Partial:** create/delete/reorder/hide/rename are

@@ -1527,3 +1527,18 @@ passed, clippy clean. Mutation allows `..` and the refusal assertion fails.
 
 **Still open:** display templates as column formats, metadata mapping files,
 and a save-to-disk UI action.
+
+## R2.4b — Hierarchical tag browser (PARTIAL 2026-12-05)
+
+`facet_counts("tags")` and `facet_counts("series")` now count the union of
+every descendant for each dot-separated parent (`Fantasy` includes
+`Fantasy.Epic`), and emit parents that exist only as prefixes. Union — not
+sum — means a book tagged both levels is counted once. Counts stay sorted by
+book count then name.
+
+**Proof:** `cargo test -p lorebook-calibre --test search facet_counts` → 1
+passed: `Fantasy` has 2 books after one direct and one `Fantasy.Epic` link.
+Workspace 245 passed, clippy clean. Mutation indexes only the full tag name
+and the parent assertion fails.
+
+**Still open:** `count`/`tag` combine modes and per-column colouring.

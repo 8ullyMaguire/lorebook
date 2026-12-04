@@ -24,6 +24,7 @@ use crate::{get_book, CalibreError, Result};
 use lorebook_core::Book;
 use rusqlite::{params_from_iter, Connection};
 use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Token {
@@ -775,6 +776,11 @@ pub struct FacetCount {
 
 /// Counts for one browser facet. The facet name is a closed set, not SQL.
 pub fn facet_counts(conn: &Connection, facet: &str) -> Result<Vec<FacetCount>> {
+    match facet {
+        "tags" => return hierarchical_facet(conn, "tags", "books_tags_link", "tag"),
+        "series" => return hierarchical_facet(conn, "series", "books_series_link", "series"),
+        _ => {}
+    }
     let sql = match facet {
         "authors" => {
             "SELECT a.name, count(DISTINCT l.book) AS n
@@ -841,5 +847,45 @@ pub fn virtual_libraries(conn: &Connection) -> Result<Vec<VirtualLibrary>> {
             count,
         });
     }
+    Ok(out)
+}
+
+/// Tags and series are hierarchical by dots. A parent's count is the union of
+/// the books of every descendant (not a sum), so a book tagged both
+/// `Fantasy` and `Fantasy.Epic` is counted once.
+fn hierarchical_facet(
+    conn: &Connection,
+    entity: &str,
+    link: &str,
+    key: &str,
+) -> Result<Vec<FacetCount>> {
+    let sql = format!("SELECT e.name, l.book FROM {entity} e JOIN {link} l ON l.{key} = e.id");
+    let mut stmt = conn.prepare(&sql)?;
+    let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))?;
+    let mut counts: BTreeMap<String, BTreeSet<i64>> = BTreeMap::new();
+    for row in rows {
+        let (name, book) = row?;
+        let mut prefix = String::new();
+        for part in name.split('.') {
+            if !prefix.is_empty() {
+                prefix.push('.');
+            }
+            prefix.push_str(part);
+            counts.entry(prefix.clone()).or_default().insert(book);
+        }
+    }
+    let mut out: Vec<FacetCount> = counts
+        .into_iter()
+        .map(|(name, books)| FacetCount {
+            depth: name.matches('.').count() as i64,
+            name,
+            count: books.len() as i64,
+        })
+        .collect();
+    out.sort_by(|a, b| {
+        b.count
+            .cmp(&a.count)
+            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+    });
     Ok(out)
 }

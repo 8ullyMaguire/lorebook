@@ -176,12 +176,17 @@ fn facet_counts_cover_the_browser_and_hierarchy_depth() {
     assert_eq!(tags[0].count, 2);
     assert_eq!(tags[0].depth, 0);
 
+    let fantasy = ensure_tag(&conn, "Fantasy").unwrap();
+    link_tag(&conn, 1, fantasy).unwrap();
     let epic = ensure_tag(&conn, "Fantasy.Epic").unwrap();
     let book = insert_book(&conn, "Hierarchy", None, None, None).unwrap();
     link_tag(&conn, book, epic).unwrap();
     let tags = lorebook_calibre::facet_counts(&conn, "tags").unwrap();
     let nested = tags.iter().find(|t| t.name == "Fantasy.Epic").unwrap();
     assert_eq!(nested.depth, 1);
+    let parent = tags.iter().find(|t| t.name == "Fantasy").unwrap();
+    assert_eq!(parent.depth, 0);
+    assert_eq!(parent.count, 2, "parent counts the union of descendants");
 
     let formats = lorebook_calibre::facet_counts(&conn, "formats").unwrap();
     let epub = formats.iter().find(|f| f.name == "EPUB").unwrap();

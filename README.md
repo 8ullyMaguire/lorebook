@@ -104,7 +104,7 @@ Verified:
 | tree clean | 0 modified |
 
 The 6.8 GB this repo appeared to occupy is **not** source: `.git` is 956 KB and `target/` is
-6.5 GB of build cache. Current source is **27,744 lines across 36 `.rs` files** in 10 crates plus the Tauri shell
+6.5 GB of build cache. Current source is **27,795 lines across 36 `.rs` files** in 10 crates plus the Tauri shell
 (`lorebook-core`, `lorebook-calibre`, `lorebook-parse`, `lorebook-extract`, `lorebook-scan`, `lorebook-kernel`,
 `lorebook-library-plugin`, `lorebook-scan-plugin`, `lorebook-interop-check`), plus the
 `src-tauri` shell. `target/` is correctly gitignored.
