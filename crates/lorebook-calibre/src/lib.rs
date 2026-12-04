@@ -22,7 +22,7 @@
 //!   fight the trigger.
 
 use lorebook_core::{Author, Book, BookSource, Identifier, SourceKind, SourceState, Tag};
-use rusqlite::{params, Connection, OptionalExtension, Row};
+use rusqlite::{params, Connection, OpenFlags, OptionalExtension, Row};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
@@ -36,10 +36,10 @@ pub use error::{CalibreError, Result};
 
 /// Open an existing Calibre library, read-write.
 ///
-/// Read-write is the default because the spec's M1 is "Calibre schema
-/// read-write"; opening read-only when that is all you need is
-/// [`Connection::open_with_flags`]'s job, and this deliberately does not
-/// offer a read-only mode that could silently fail to persist.
+/// Read-write is the default because the desktop app edits. [`open_library_read_only`]
+/// is the explicit mode for a NAS, a borrowed library or a "look, don't touch"
+/// session; it never applies the additive schema and SQLite itself refuses
+/// every write.
 pub fn open_library(path: &Path) -> Result<Connection> {
     let db = path.join("metadata.db");
     if !db.exists() {
@@ -52,6 +52,8 @@ pub fn open_library(path: &Path) -> Result<Connection> {
     // Calibre alongside this app) working instead of producing lock errors.
     let _ = conn.pragma_update(None, "journal_mode", "WAL");
     let _ = conn.pragma_update(None, "foreign_keys", "ON");
+    conn.busy_timeout(std::time::Duration::from_millis(BUSY_TIMEOUT_MILLIS))
+        .map_err(|e| CalibreError::Sql(format!("busy_timeout: {e}")))?;
     // Calibre's own triggers call title_sort()/uuid4(). Without these
     // registered, every insert fails with "no such function". See
     // `functions` for why this is unavoidable and what it costs.
@@ -60,6 +62,41 @@ pub fn open_library(path: &Path) -> Result<Connection> {
     verify_schema(&conn)?;
     Ok(conn)
 }
+
+/// Open a Calibre library without the ability to write.
+///
+/// The connection is opened with `SQLITE_OPEN_READ_ONLY`, so the guarantee is
+/// SQLite's, not a convention in this crate. The additive Lorebook tables are
+/// not applied: a read-only library must not be mutated just by being opened.
+/// Calibre's SQL functions are still registered because the `meta` view calls
+/// `sortconcat()` even on a read.
+pub fn open_library_read_only(path: &Path) -> Result<Connection> {
+    let db = path.join("metadata.db");
+    if !db.exists() {
+        return Err(CalibreError::NotALibrary(path.to_path_buf()));
+    }
+    let conn = Connection::open_with_flags(&db, OpenFlags::SQLITE_OPEN_READ_ONLY)
+        .map_err(|e| CalibreError::Sql(format!("open {} read-only: {e}", db.display())))?;
+
+    // A read-only connection cannot change journal_mode; WAL is a property of
+    // the library, and setting it here would fail. `query_only` is a second
+    // lock at the SQLite layer and documents intent for anyone reading the code.
+    let _ = conn.pragma_update(None, "query_only", "ON");
+    let _ = conn.pragma_update(None, "foreign_keys", "ON");
+    conn.busy_timeout(std::time::Duration::from_millis(BUSY_TIMEOUT_MILLIS))
+        .map_err(|e| CalibreError::Sql(format!("busy_timeout: {e}")))?;
+    functions::register(&conn)
+        .map_err(|e| CalibreError::Sql(format!("register calibre functions: {e}")))?;
+    verify_schema(&conn)?;
+    Ok(conn)
+}
+
+/// How long a lock wait is allowed before SQLite returns `SQLITE_BUSY`.
+///
+/// Calibre's own default is 15s in its GUI; five seconds is long enough for a
+/// competing writer to commit and short enough that a genuinely held lock
+/// surfaces as an error instead of a frozen window.
+pub const BUSY_TIMEOUT_MILLIS: u64 = 5_000;
 
 /// Create a new, empty library that Calibre can open.
 ///
@@ -79,6 +116,8 @@ pub fn create_library(path: &Path) -> Result<Connection> {
     // stricter of the two, or the same library is un-creatable under load.
     let _ = conn.pragma_update(None, "journal_mode", "WAL");
     let _ = conn.pragma_update(None, "foreign_keys", "ON");
+    conn.busy_timeout(std::time::Duration::from_millis(BUSY_TIMEOUT_MILLIS))
+        .map_err(|e| CalibreError::Sql(format!("busy_timeout: {e}")))?;
     functions::register(&conn)
         .map_err(|e| CalibreError::Sql(format!("register calibre functions: {e}")))?;
 
@@ -909,14 +948,25 @@ const CALIBRE_USER_VERSION: i64 = 27;
 pub struct Library {
     conn: Connection,
     path: PathBuf,
+    read_only: bool,
 }
 
 impl Library {
-    /// Open an existing library. See [`open_library`].
+    /// Open an existing library, read-write. See [`open_library`].
     pub fn open(path: &Path) -> Result<Self> {
         Ok(Self {
             conn: open_library(path)?,
             path: path.to_path_buf(),
+            read_only: false,
+        })
+    }
+
+    /// Open an existing library read-only. See [`open_library_read_only`].
+    pub fn open_read_only(path: &Path) -> Result<Self> {
+        Ok(Self {
+            conn: open_library_read_only(path)?,
+            path: path.to_path_buf(),
+            read_only: true,
         })
     }
 
@@ -925,6 +975,7 @@ impl Library {
         Ok(Self {
             conn: create_library(path)?,
             path: path.to_path_buf(),
+            read_only: false,
         })
     }
 
@@ -934,6 +985,14 @@ impl Library {
 
     pub fn path(&self) -> &Path {
         &self.path
+    }
+
+    /// Whether this library was opened without write access.
+    ///
+    /// Commands that would write check this to give "this library is read-only"
+    /// instead of SQLite's raw "attempt to write a readonly database".
+    pub fn is_read_only(&self) -> bool {
+        self.read_only
     }
 
     /// This library's book count, from Calibre's `meta` view.

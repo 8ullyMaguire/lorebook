@@ -77,8 +77,12 @@ fn invoke<T: DeserializeOwned>(
 
 /// Open an existing Calibre library. Returns the book count.
 #[tauri::command]
-fn open_library(path: String, state: State<AppState>) -> IpcResult<i64> {
-    invoke(&state, "library.open", serde_json::json!({ "path": path }))
+fn open_library(path: String, read_only: Option<bool>, state: State<AppState>) -> IpcResult<i64> {
+    invoke(
+        &state,
+        "library.open",
+        serde_json::json!({ "path": path, "read_only": read_only.unwrap_or(false) }),
+    )
 }
 
 /// Create a library that Calibre itself can open. Returns the book count.
@@ -101,6 +105,12 @@ fn close_library(state: State<AppState>) -> IpcResult<()> {
 #[tauri::command]
 fn library_path(state: State<AppState>) -> IpcResult<Option<String>> {
     invoke(&state, "library.path", serde_json::json!({}))
+}
+
+/// Whether the open library is read-only.
+#[tauri::command]
+fn library_read_only(state: State<AppState>) -> IpcResult<bool> {
+    invoke(&state, "library.read_only", serde_json::json!({}))
 }
 
 /// One page of books. Clamped by the core's `PAGE_MAX_LIMIT`.
@@ -263,6 +273,7 @@ pub fn run() {
             create_library,
             close_library,
             library_path,
+            library_read_only,
             list_books,
             get_book,
             scan_directory,

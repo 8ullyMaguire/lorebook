@@ -16,6 +16,7 @@ class LibraryStore {
   total = $state(0);
   books = $state<api.Book[]>([]);
   selected = $state<api.Book | null>(null);
+  readOnly = $state(false);
   loading = $state(false);
   error = $state<string | null>(null);
 
@@ -34,12 +35,15 @@ class LibraryStore {
     this.error = typeof e === 'string' ? e : String(e);
   }
 
-  async open(path: string) {
+  async open(path: string, readOnly = false) {
     this.loading = true;
     this.error = null;
     try {
-      this.total = await api.openLibrary(path);
+      this.total = await api.openLibrary(path, readOnly);
       this.path = path;
+      // Read the mode back instead of trusting the argument: the backend is
+      // the owner of the connection, and a future open path may infer it.
+      this.readOnly = await api.libraryReadOnly();
       await this.reload();
     } catch (e) {
       this.fail(e);
@@ -54,6 +58,7 @@ class LibraryStore {
     try {
       this.total = await api.createLibrary(path);
       this.path = path;
+      this.readOnly = false;
       await this.reload();
     } catch (e) {
       this.fail(e);
@@ -86,6 +91,7 @@ class LibraryStore {
     this.books = [];
     this.total = 0;
     this.selected = null;
+    this.readOnly = false;
   }
 
   /** Load a book's full detail, including its formats and file sources. */

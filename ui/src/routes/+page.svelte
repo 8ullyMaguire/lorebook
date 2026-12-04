@@ -15,6 +15,7 @@
   let page = $state(0);
   let detail = $state<Book | null>(null);
   let view = $state<'library' | 'inbox'>('library');
+  let openReadOnly = $state(false);
 
   /** Pick a directory and hand it to the right action. */
   async function pick(mode: 'open' | 'create') {
@@ -26,7 +27,7 @@
     // Tauri returns null on cancel. Cancelling is not an error and must not put
     // a message on screen.
     if (typeof picked !== 'string') return;
-    if (mode === 'open') await library.open(picked);
+    if (mode === 'open') await library.open(picked, openReadOnly);
     else await library.create(picked);
     page = 0;
     detail = null;
@@ -111,6 +112,10 @@
         Create library\u2026
       </button>
     </div>
+    <label class="check">
+      <input type="checkbox" bind:checked={openReadOnly} />
+      read-only (no edits, no scan, no import)
+    </label>
     {#if library.error}<p class="error" role="alert">{library.error}</p>{/if}
   </main>
 {:else}
@@ -118,7 +123,10 @@
     <header>
       <span class="path" title={library.path ?? ''}>{library.path}</span>
       <span class="count">{library.total} books</span>
-      <button onclick={scan} disabled={inbox.loading} class="secondary">scan\u2026</button>
+      {#if library.readOnly}<span class="badge">read-only</span>{/if}
+      {#if !library.readOnly}
+        <button onclick={scan} disabled={inbox.loading} class="secondary">scan\u2026</button>
+      {/if}
       <button
         onclick={() => (view = view === 'inbox' ? 'library' : 'inbox')}
         class="secondary"
@@ -209,12 +217,14 @@
               <h3>{source.bookTitle}</h3>
               <p class="meta">{source.format} \u00b7 {source.path}</p>
               <div class="actions">
-                <button
-                  onclick={() => locate(source.source, source.bookTitle)}
-                  disabled={inbox.loading}
-                >
-                  locate file\u2026
-                </button>
+                {#if !library.readOnly}
+                  <button
+                    onclick={() => locate(source.source, source.bookTitle)}
+                    disabled={inbox.loading}
+                  >
+                    locate file\u2026
+                  </button>
+                {/if}
               </div>
             </article>
           {/each}
@@ -269,14 +279,16 @@
             <dt>Published</dt><dd>{fmt(detail.pubdateMs)}</dd>
             <dt>Calibre id</dt><dd>{detail.id}</dd>
           </dl>
-          <button
-            onclick={() => library.importBook(detail!.id)}
-            disabled={library.loading}
-            class="secondary"
-          >
-            import to Calibre
-          </button>
-          <p class="meta">Copies the scanned file into the library; Calibre can then open it.</p>
+          {#if !library.readOnly}
+            <button
+              onclick={() => library.importBook(detail!.id)}
+              disabled={library.loading}
+              class="secondary"
+            >
+              import to Calibre
+            </button>
+            <p class="meta">Copies the scanned file into the library; Calibre can then open it.</p>
+          {/if}
         {:else}
           <p class="empty">Select a book to see its details.</p>
         {/if}
@@ -313,6 +325,10 @@
   }
   .chooser h1 { margin: 0; font-size: var(--size-2xl); line-height: var(--leading-tight); }
   .sub { margin: 0 0 var(--space-4); color: var(--text-muted); }
+  .check {
+    display: flex; gap: var(--space-2); align-items: center;
+    color: var(--text-muted); font-size: var(--size-sm); cursor: pointer;
+  }
   .actions { display: flex; gap: var(--space-3); }
   .secondary { background: transparent; }
 
@@ -323,6 +339,11 @@
   }
   .path { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); }
   .count { color: var(--text-muted); font-variant-numeric: tabular-nums; }
+  .badge {
+    padding: 0 var(--space-2); border: 1px solid var(--border);
+    border-radius: var(--radius-sm); color: var(--text-muted);
+    font-size: var(--size-xs); text-transform: uppercase; letter-spacing: 0.04em;
+  }
   .body { display: flex; flex: 1; min-height: 0; }
   .list { flex: 1; overflow: auto; }
   table { width: 100%; border-collapse: collapse; }

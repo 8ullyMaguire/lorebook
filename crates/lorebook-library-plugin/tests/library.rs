@@ -31,6 +31,7 @@ fn the_library_plugin_registers_its_commands_and_service() {
         "library.open",
         "library.close",
         "library.path",
+        "library.read_only",
         "library.list",
         "library.get",
     ] {
@@ -99,4 +100,46 @@ fn unloading_the_library_plugin_removes_its_commands() {
     assert!(kernel
         .service::<lorebook_library_plugin::LibraryService>("library")
         .is_none());
+}
+
+#[test]
+fn a_library_can_be_reopened_read_only_and_says_so() {
+    let kernel = kernel_with_library();
+    let commands = kernel
+        .require_service::<CommandRegistry>("commands")
+        .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("Calibre Library");
+
+    commands
+        .invoke("library.create", json!({"path": path.to_string_lossy()}))
+        .unwrap();
+    commands.invoke("library.close", json!({})).unwrap();
+
+    let count = commands
+        .invoke(
+            "library.open",
+            json!({"path": path.to_string_lossy(), "read_only": true}),
+        )
+        .expect("open read-only");
+    assert_eq!(count, json!(0));
+    assert_eq!(
+        commands.invoke("library.read_only", json!({})).unwrap(),
+        json!(true)
+    );
+
+    // Reads still work through the Calibre `meta` view.
+    let listed = commands
+        .invoke("library.list", json!({"limit": 10, "offset": 0}))
+        .expect("list read-only");
+    assert_eq!(listed["total"], json!(0));
+
+    commands.invoke("library.close", json!({})).unwrap();
+    commands
+        .invoke("library.open", json!({"path": path.to_string_lossy()}))
+        .unwrap();
+    assert_eq!(
+        commands.invoke("library.read_only", json!({})).unwrap(),
+        json!(false)
+    );
 }

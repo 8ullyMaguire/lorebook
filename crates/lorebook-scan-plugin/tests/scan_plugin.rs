@@ -271,3 +271,32 @@ fn scan_import_defaults_to_a_managed_copy_in_the_library() {
     drop(library);
     drop(books);
 }
+
+#[test]
+fn a_read_only_library_refuses_scan_writes_but_still_lists_the_inbox() {
+    let kernel = kernel();
+    let commands = kernel
+        .require_service::<CommandRegistry>("commands")
+        .unwrap();
+    let library = open_empty_library(&commands);
+    let books = scan_fixture();
+    let path = commands.invoke("library.path", json!({})).unwrap();
+
+    commands.invoke("library.close", json!({})).unwrap();
+    commands
+        .invoke("library.open", json!({"path": path, "read_only": true}))
+        .expect("open read-only");
+
+    let err = commands
+        .invoke("scan.run", json!({"path": books.path().to_string_lossy()}))
+        .expect_err("a read-only library must refuse a scan");
+    let message = format!("{err:?}");
+    assert!(message.contains("read-only"), "unexpected error: {message}");
+
+    // Reading is still allowed: the guard is on writes, not on the plugin.
+    let inbox = commands.invoke("scan.inbox", json!({})).expect("inbox");
+    assert_eq!(inbox["pairs"], json!([]));
+
+    drop(library);
+    drop(books);
+}

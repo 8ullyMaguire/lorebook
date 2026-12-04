@@ -36,8 +36,8 @@ export interface BookPage {
   limit: number;
 }
 
-export function openLibrary(path: string): Promise<number> {
-  return invoke<number>('open_library', { path });
+export function openLibrary(path: string, readOnly = false): Promise<number> {
+  return invoke<number>('open_library', { path, readOnly });
 }
 
 export function createLibrary(path: string): Promise<number> {
@@ -50,6 +50,11 @@ export function closeLibrary(): Promise<void> {
 
 export function libraryPath(): Promise<string | null> {
   return invoke<string | null>('library_path');
+}
+
+/** Whether the open library refuses writes. */
+export function libraryReadOnly(): Promise<boolean> {
+  return invoke<boolean>('library_read_only');
 }
 
 export function listBooks(limit: number, offset: number): Promise<BookPage> {

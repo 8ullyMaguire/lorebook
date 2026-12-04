@@ -55,6 +55,7 @@ impl Plugin for ScanPlugin {
                 let library = library.clone();
                 let events = events.clone();
                 move |invocation| {
+                    require_writable(&library)?;
                     let args: RunArgs = parse_args(&invocation)?;
                     let root = ScanRoot {
                         id: 0,
@@ -99,6 +100,7 @@ impl Plugin for ScanPlugin {
                 let library = library.clone();
                 let events = events.clone();
                 move |invocation| {
+                    require_writable(&library)?;
                     let item = arg_i64(&invocation, "item")?;
                     let action = arg_string(&invocation, "action")?;
                     let action: PairAction = action.parse().map_err(|_| {
@@ -151,6 +153,7 @@ impl Plugin for ScanPlugin {
             {
                 let library = library.clone();
                 move |invocation| {
+                    require_writable(&library)?;
                     let source = arg_i64(&invocation, "source")?;
                     let path = invocation
                         .args
@@ -180,6 +183,7 @@ impl Plugin for ScanPlugin {
                 let library = library.clone();
                 let events = events.clone();
                 move |invocation| {
+                    require_writable(&library)?;
                     let source = arg_i64(&invocation, "source")?;
                     let mode = invocation
                         .args
@@ -215,6 +219,7 @@ impl Plugin for ScanPlugin {
                 let library = library.clone();
                 let events = events.clone();
                 move |invocation| {
+                    require_writable(&library)?;
                     let book = arg_i64(&invocation, "book")?;
                     let mode = invocation
                         .args
@@ -249,6 +254,7 @@ impl Plugin for ScanPlugin {
             {
                 let library = library.clone();
                 move |invocation| {
+                    require_writable(&library)?;
                     let source = arg_i64(&invocation, "source")?;
                     let destination = arg_string(&invocation, "destination")?;
                     let path = with_scan(&library, |conn| {
@@ -283,6 +289,22 @@ fn with_scan<T>(
     library
         .with_library(|open| f(open.conn()).map_err(|error| CalibreError::Sql(error.to_string())))
         .map_err(|error| CommandError::Handler(error.to_string()))
+}
+
+/// Refuse a write command with a product message, not SQLite's raw
+/// "attempt to write a readonly database". Read commands (`scan.inbox`,
+/// `scan.missing`) deliberately skip this.
+fn require_writable(library: &LibraryService) -> Result<(), CommandError> {
+    if library
+        .is_read_only()
+        .map_err(|error| CommandError::Handler(error.to_string()))?
+    {
+        return Err(CommandError::Handler(
+            "this library is open read-only; close it and reopen it read-write to change anything"
+                .into(),
+        ));
+    }
+    Ok(())
 }
 
 #[derive(Debug, Deserialize)]

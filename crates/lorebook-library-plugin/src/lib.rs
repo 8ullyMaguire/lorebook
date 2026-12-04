@@ -42,10 +42,26 @@ impl LibraryService {
     }
 
     pub fn open(&self, path: &Path) -> Result<i64, LibraryError> {
-        let library = Library::open(path)?;
+        self.open_with_mode(path, false)
+    }
+
+    /// Open a library with an explicit mode. `read_only` is SQLite's own
+    /// read-only flag, so the service does not need to trust callers.
+    pub fn open_with_mode(&self, path: &Path, read_only: bool) -> Result<i64, LibraryError> {
+        let library = if read_only {
+            Library::open_read_only(path)?
+        } else {
+            Library::open(path)?
+        };
         let count = library.book_count()?;
         *self.lock()? = Some(library);
         Ok(count)
+    }
+
+    /// Open an existing library read-only. Kept as a named method so callers
+    /// that want read-only do not pass a boolean they could invert.
+    pub fn open_read_only(&self, path: &Path) -> Result<i64, LibraryError> {
+        self.open_with_mode(path, true)
     }
 
     pub fn create(&self, path: &Path) -> Result<i64, LibraryError> {
@@ -65,6 +81,14 @@ impl LibraryService {
         Ok(guard
             .as_ref()
             .map(|library| library.path().display().to_string()))
+    }
+
+    /// The open library's mode. No library is an error, as for every other
+    /// accessor: "no library is open" is not the same as "read-write".
+    pub fn is_read_only(&self) -> Result<bool, LibraryError> {
+        let guard = self.lock()?;
+        let library = guard.as_ref().ok_or(LibraryError::NoLibrary)?;
+        Ok(library.is_read_only())
     }
 
     pub fn with_library<T>(
@@ -181,14 +205,26 @@ impl Plugin for LibraryPlugin {
 
         register(
             ctx,
-            CommandSpec::new("library.open", "Open an existing Calibre library").arg("path", true),
+            CommandSpec::new("library.open", "Open an existing Calibre library")
+                .arg("path", true)
+                .arg("read_only", false),
             {
                 let library = library.clone();
                 let events = events.clone();
                 move |invocation| {
                     let path = arg_string(&invocation, "path")?;
-                    let count = library.open(Path::new(&path)).map_err(command_error)?;
-                    events.emit("library_opened", json!({"path": path, "count": count}));
+                    let read_only = invocation
+                        .args
+                        .get("read_only")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false);
+                    let count = library
+                        .open_with_mode(Path::new(&path), read_only)
+                        .map_err(command_error)?;
+                    events.emit(
+                        "library_opened",
+                        json!({"path": path, "count": count, "readOnly": read_only}),
+                    );
                     Ok(json!(count))
                 }
             },
@@ -235,6 +271,20 @@ impl Plugin for LibraryPlugin {
                     library
                         .path()
                         .map(|path| json!(path))
+                        .map_err(command_error)
+                }
+            },
+        )?;
+
+        register(
+            ctx,
+            CommandSpec::new("library.read_only", "Whether the open library is read-only"),
+            {
+                let library = library.clone();
+                move |_invocation| {
+                    library
+                        .is_read_only()
+                        .map(|mode| json!(mode))
                         .map_err(command_error)
                 }
             },

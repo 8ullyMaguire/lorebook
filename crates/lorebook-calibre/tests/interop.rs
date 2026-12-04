@@ -551,3 +551,46 @@ fn a_written_book_is_visible_to_calibres_own_meta_view() {
         .expect("meta view must be queryable");
     assert_eq!(title.as_deref(), Some("Visible Work"));
 }
+
+#[test]
+fn opens_read_only_and_refuses_every_write() {
+    let db = copy_fixture("read-only");
+    let dir = db.parent().expect("fixture is inside a dir").to_path_buf();
+    let conn = cal::open_library_read_only(&dir).expect("open read-only");
+
+    // The mode is SQLite's, not a flag this crate remembers.
+    assert_eq!(
+        conn.query_row("PRAGMA query_only", [], |r| r.get::<_, i64>(0))
+            .unwrap(),
+        1
+    );
+    assert_eq!(
+        conn.query_row("PRAGMA busy_timeout", [], |r| r.get::<_, i64>(0))
+            .unwrap() as u64,
+        cal::BUSY_TIMEOUT_MILLIS
+    );
+
+    // Reading through the Calibre `meta` view still works: it calls sortconcat,
+    // so this also proves the functions are registered on the read-only path.
+    assert!(!cal::list_books(&conn).unwrap().is_empty());
+
+    let err = conn
+        .execute("INSERT INTO tags (name) VALUES ('read-only-test')", [])
+        .expect_err("a read-only library must refuse a write");
+    assert!(
+        err.to_string().to_lowercase().contains("readonly")
+            || err.to_string().to_lowercase().contains("read-only"),
+        "unexpected write error: {err}"
+    );
+}
+
+#[test]
+fn the_library_newtype_remembers_read_only_mode() {
+    let db = copy_fixture("read-only-newtype");
+    let dir = db.parent().expect("fixture is inside a dir").to_path_buf();
+    let library = cal::Library::open_read_only(&dir).expect("open read-only");
+    assert!(library.is_read_only());
+
+    let writable = cal::Library::open(&dir).expect("open writable");
+    assert!(!writable.is_read_only());
+}
