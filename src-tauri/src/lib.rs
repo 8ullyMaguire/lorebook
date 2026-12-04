@@ -228,6 +228,20 @@ fn fts_index_text(book: i64, state: State<AppState>) -> IpcResult<serde_json::Va
 }
 
 #[tauri::command]
+async fn fts_index_all(state: State<'_, AppState>) -> IpcResult<serde_json::Value> {
+    let commands = state
+        .kernel
+        .require_service::<CommandRegistry>("commands")
+        .map_err(|error| error.to_string())?;
+    tauri::async_runtime::spawn_blocking(move || {
+        commands.invoke("fts.index_all", serde_json::json!({}))
+    })
+    .await
+    .map_err(|error| error.to_string())?
+    .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
 fn fts_text_search(
     query: String,
     limit: i64,
@@ -684,6 +698,7 @@ pub fn run() {
             fts_search,
             fts_text_status,
             fts_index_text,
+            fts_index_all,
             fts_text_search,
             facet_counts,
             virtual_libraries,

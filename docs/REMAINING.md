@@ -1,6 +1,6 @@
 # Lorebook — what is left
 
-**As of 2026-12-05.** Branch `m3-2-dedupe`, 249 workspace tests pass, clippy
+**As of 2026-12-05.** Branch `m3-2-dedupe`, 250 workspace tests pass, clippy
 clean, `svelte-check` clean, UI build succeeds. R0 is complete except the live
 webview gate; R1.1 (read-only libraries), R1.2 (extraction and covers) and R1.3
 (the book editor) are done.
@@ -76,8 +76,9 @@ direction and stage definitions; `docs/PLAN.md` owns the detail and evidence;
       EPUB chapters and PDF text layers, incremental, off the UI thread,
       per-book status and snippets. **Partial:** metadata FTS5, snippets,
       status and single-book refresh are done; **book-text FTS is done** for
-      EPUB/PDF/TXT (`fts.index_text`/`text_search`); off-thread bulk indexing
-      and import-time indexing are open.
+      EPUB/PDF/TXT (`fts.index_text`/`text_search`); **bulk indexing is done**
+      (`fts.index_all`, Tauri `spawn_blocking`); progress and import-time
+      indexing are open.
 - [ ] Template language with a fixed function registry: composite columns,
       display templates, save-to-disk, metadata mapping, chain steps.
       **Partial:** parser/renderer, composite columns and the column UI are

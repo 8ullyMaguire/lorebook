@@ -1120,6 +1120,22 @@
           <label class="check">
             <input type="checkbox" bind:checked={textMode} /> book text
           </label>
+          {#if textMode}
+            <button
+              type="button"
+              class="secondary"
+              onclick={async () => {
+                try {
+                  const report = await api.ftsIndexAll();
+                  textIndexMessage = `indexed ${report.indexed} books`;
+                } catch (e) {
+                  textIndexMessage = String(e);
+                }
+              }}
+            >
+              index all
+            </button>
+          {/if}
           {#if ftsMode && ftsStatus}
             <span class="meta">{ftsStatus.indexed}/{ftsStatus.books}</span>
             {#if ftsStatus.stale}

@@ -36,7 +36,7 @@ tree, not intentions.
 
 - Branch `m3-2-dedupe`. The R1.2 extraction slice is committed with this plan
   update (2026-12-05).
-- **249 tests pass** (`cargo test --workspace`): 213 passed, 0 failed, 0
+- **250 tests pass** (`cargo test --workspace`): 213 passed, 0 failed, 0
   ignored. Kernel 9; library plugin 23; CLI 2; profile 5; OPDS 3; builtins 2; reading 1; chapters 1; conversion 1; undo 1; chains 1; WASM 5; metadata exchange 1; EPUB split/merge 1; backfill 1; book text 2; save-to-disk 1; metadata 7; scan plugin 8; template 6; scan unit 22 + integration
   32; extract 9; app wiring 3; calibre interop 29; the rest are the M1-M3
   suites.
@@ -1609,3 +1609,17 @@ the whole year, not SQLite's `date('2020') = NULL`.
 passed: year, overlapping range and single-book range; an open range errors.
 Workspace 249 passed, clippy clean. Mutation passes the raw year to
 `date()` and the range assertion fails.
+
+## R2.2c — Bulk text indexing (PARTIAL 2026-12-05)
+
+`fts.index_all` sweeps every book with an ok EPUB/PDF/TXT source, collecting
+per-book failures instead of aborting, and returns `{indexed, failed}`. The
+Tauri wrapper runs it through `spawn_blocking`, so the IPC/UI thread is not
+held; the UI offers "index all" beside the book-text toggle.
+
+**Proof:** `cargo test -p lorebook-library-plugin text_index_all` → 1 passed:
+two TXT books index in one sweep and "beta" finds exactly the second.
+Workspace 250 passed, clippy clean, svelte-check 0/0, UI build ok. Mutation
+iterates zero ids and the indexed count fails.
+
+**Still open:** progress reporting and import-time auto-indexing.

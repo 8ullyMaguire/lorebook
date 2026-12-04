@@ -1557,3 +1557,45 @@ fn book_text_is_indexed_and_searched_through_commands() {
     assert_eq!(status["indexed"], 1);
     assert_eq!(status["books"], 1);
 }
+
+#[test]
+fn text_index_all_sweeps_every_readable_source() {
+    let dir = tempfile::tempdir().unwrap();
+    let library_path = dir.path().join("Library");
+    let conn = lorebook_calibre::create_library(&library_path).unwrap();
+    for (id, title, body) in [(1, "One", "alpha body"), (2, "Two", "beta body")] {
+        conn.execute(
+            "INSERT INTO books (id, title, sort) VALUES (?1, ?2, ?2)",
+            rusqlite::params![id, title],
+        )
+        .unwrap();
+        let path = dir.path().join(format!("{title}.txt"));
+        std::fs::write(&path, body).unwrap();
+        conn.execute(
+            "INSERT INTO book_sources (book, format, kind, path, content_hash)
+             VALUES (?1, 'TXT', 'managed', ?2, ?3)",
+            rusqlite::params![id, path.to_string_lossy(), format!("hash-{id}")],
+        )
+        .unwrap();
+    }
+    drop(conn);
+
+    let kernel = kernel_with_library();
+    let commands = kernel
+        .require_service::<CommandRegistry>("commands")
+        .unwrap();
+    commands
+        .invoke(
+            "library.open",
+            json!({"path": library_path.to_string_lossy()}),
+        )
+        .unwrap();
+    let report = commands.invoke("fts.index_all", json!({})).unwrap();
+    assert_eq!(report["indexed"], 2);
+    assert!(report["failed"].as_array().unwrap().is_empty());
+    let page = commands
+        .invoke("fts.text_search", json!({"query": "beta"}))
+        .unwrap();
+    assert_eq!(page["total"], 1);
+    assert_eq!(page["hits"][0]["book"]["title"], "Two");
+}

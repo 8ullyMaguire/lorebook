@@ -120,6 +120,10 @@ export function ftsIndexText(book: number): Promise<{ book: number; chars: numbe
   return invoke<{ book: number; chars: number }>('fts_index_text', { book });
 }
 
+export function ftsIndexAll(): Promise<{ indexed: number; failed: unknown[] }> {
+  return invoke<{ indexed: number; failed: unknown[] }>('fts_index_all');
+}
+
 export function ftsTextSearch(query: string, limit: number, offset: number): Promise<FtsPage> {
   return invoke<FtsPage>('fts_text_search', { query, limit, offset });
 }

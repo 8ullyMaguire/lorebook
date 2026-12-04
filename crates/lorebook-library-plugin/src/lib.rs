@@ -426,6 +426,29 @@ impl LibraryService {
         self.with_library(|library| lorebook_calibre::fts::index_text(library.conn(), book, &text))
     }
 
+    /// Index every book with a readable source. Errors are collected per book
+    /// so one bad file does not abort the sweep.
+    pub fn index_all_text(&self) -> Result<(i64, Vec<Value>), LibraryError> {
+        let ids: Vec<i64> = self.with_library(|library| {
+            let mut stmt = library.conn().prepare(
+                "SELECT DISTINCT book FROM book_sources
+                 WHERE state = 'ok' AND lower(format) IN ('epub', 'pdf', 'txt')
+                 ORDER BY book",
+            )?;
+            let rows = stmt.query_map([], |r| r.get(0))?;
+            Ok(rows.collect::<std::result::Result<Vec<i64>, _>>()?)
+        })?;
+        let mut indexed = 0;
+        let mut failed = Vec::new();
+        for id in ids {
+            match self.index_text(id) {
+                Ok(_) => indexed += 1,
+                Err(error) => failed.push(json!({"book": id, "error": error.to_string()})),
+            }
+        }
+        Ok((indexed, failed))
+    }
+
     pub fn text_status(&self) -> Result<lorebook_calibre::fts::TextStatus, LibraryError> {
         self.with_library(|library| lorebook_calibre::fts::text_status(library.conn()))
     }
@@ -1468,6 +1491,21 @@ impl Plugin for LibraryPlugin {
                         .index_text(book)
                         .map(|chars| json!({"book": book, "chars": chars}))
                         .map_err(command_error)
+                }
+            },
+        )?;
+
+        register(
+            ctx,
+            CommandSpec::new(
+                "fts.index_all",
+                "Extract every readable book into the text index",
+            ),
+            {
+                let library = library.clone();
+                move |_invocation| {
+                    let (indexed, failed) = library.index_all_text().map_err(command_error)?;
+                    Ok(json!({"indexed": indexed, "failed": failed}))
                 }
             },
         )?;
