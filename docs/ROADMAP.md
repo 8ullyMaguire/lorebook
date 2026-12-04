@@ -1,10 +1,11 @@
 # Lorebook — Roadmap
 
-**Status:** direction, 2026-12-05. This file owns product direction and stage
-order. `SPECIFICATION.md` owns the data model and the Calibre compatibility
-contract; `PLAN.md` owns the per-milestone implementation detail. Where this
-roadmap and the spec disagree, this file records the newer direction and the
-spec is corrected in the same commit.
+**Status:** direction, 2026-12-05. The P0 plugin kernel is implemented and
+loaded by the Tauri shell (R0.0); the custody wire is the active R0 work. This
+file owns product direction and stage order. `SPECIFICATION.md` owns the data
+model and the Calibre compatibility contract; `PLAN.md` owns the per-milestone
+implementation detail. Where this roadmap and the spec disagree, this file
+records the newer direction and the spec is corrected in the same commit.
 
 ## 1. Thesis
 
@@ -25,7 +26,14 @@ addressable and replaceable:
 - every computed value is a **template**;
 - every automation is a **chain of commands**;
 - every extension is a **plugin with capabilities**;
+- every subsystem is a **plugin**, including the core;
 - every default is a **preset**, not a branch in the code.
+
+The plugin model is the Cordis model: registrations are **revertible effects**,
+dependencies are declared **coeffects**, and unloading a provider deactivates
+its dependents first. The core is a plugin (`lorebook.core`), not a privileged
+layer. `docs/PLUGIN-KERNEL.md` owns the design; the kernel is the first R0
+deliverable, not an R5 afterthought.
 
 The two non-negotiables:
 
@@ -74,6 +82,14 @@ The surface has five layers. Each is data, and each is testable without a UI.
 The core ships the registry and the built-in commands. It does not ship a fixed
 menu tree that users cannot change. A menu is one rendering of the command
 registry, not the source of truth.
+
+**The core is a plugin.** The kernel has no library, no Calibre and no UI
+knowledge. `lorebook.core` provides `commands`, `events` and `config` through
+the same `Plugin` trait a future WASM plugin will implement. The application
+loads it at startup, and a replacement core that provides the same three
+services is a legal configuration. This is what makes the rest of the layers
+composable rather than aspirational: if the core cannot be unloaded, nothing
+above it can be trusted to unload either.
 
 **Configuration is a file.** A profile is a TOML document, versioned and
 exportable. Settings live in the profile, not in hidden per-widget state. A user
@@ -139,12 +155,23 @@ Stages are outcomes, not a waterfall. The command registry (R3) is started in
 R1 because every R1 action should be a command from its first commit. R0 is the
 only active stage; the others are sequenced but not promised.
 
-### R0 — Finish the custody wire (active)
+### R0 — Kernel and custody wire (active)
 
 **Outcome:** a real folder becomes curated books, with an inbox for uncertainty,
-and Calibre can open the result.
+and Calibre can open the result — all actions registered through the plugin
+kernel.
 
-The backend exists: `lorebook-scan` scans, hashes, deduplicates and marks
+**R0.0 — Plugin kernel. DONE 2026-12-05.** `crates/lorebook-kernel` provides
+`Plugin`, `Context`, `Kernel`, `CommandRegistry`, `EventBus` and `ConfigStore`;
+`CorePlugin` is loaded through the same API as any other plugin and provides
+`commands`, `events` and `config`. Effects revert LIFO, dependents deactivate
+before their provider, cycles and duplicate services are refused, and a failed
+`apply` leaves nothing behind. The Tauri shell loads the core plugin and exposes
+`kernel_commands` and `kernel_invoke`. **Proof:** `cargo test -p
+lorebook-kernel --test kernel` (9 passing); `kernel_commands` includes
+`core.ping` and `core.commands`. Full design: `docs/PLUGIN-KERNEL.md`.
+
+The custody backend exists: `lorebook-scan` scans, hashes, deduplicates and marks
 missing files; `lorebook-parse` parses filenames; `lorebook-scan::inbox` and
 `resolve` store and resolve pairs. The missing piece is the wire:
 
@@ -165,9 +192,10 @@ missing files; `lorebook-parse` parses filenames; `lorebook-scan::inbox` and
 **Proof:** a 100-file fixture directory imports with zero duplicate rows; a
 pair with the same hash lands in the inbox and resolves; a vanished file shows
 as missing and heals on rescan; `calibredb list` sees the imported books; the
-UI path is exercised where the webview paints. On the current Hyprland session
-the webview hop is the same M1.4 blocker, so the CLI/backend proof is the gate
-until a display is available.
+kernel suite passes and every new import/scan action is a registered command;
+the UI path is exercised where the webview paints. On the current Hyprland
+session the webview hop is the same M1.4 blocker, so the CLI/backend proof is
+the gate until a display is available.
 
 ### R1 — General library foundation
 
@@ -199,8 +227,13 @@ without opening Calibre.
   the baseline, not invented.
 - **Distribution.** macOS/Windows/Linux x64 (and Linux aarch64) CI, signed
   builds, an update path, and a reproducible-build check.
-- **Command registry seed.** Even before the full R3 surface, the editor,
-  import and bulk actions are commands with stable ids.
+- **Commands, not new IPC.** The library, scan and import actions register into
+  the kernel from R0 onward. A Tauri command may be a thin adapter for an
+  existing frontend call, but the action itself has a stable command id and is
+  invokable from the CLI and the palette.
+- **Library plugin.** Move the open `Library` behind `lorebook.library`; the
+  existing Tauri library commands become adapters over its commands, not a
+  second state store.
 
 **Proof:** 100 mixed EPUB/PDF/CBZ files import with metadata and covers; a
 10k-book library opens and pages within the recorded baseline; Calibre opens
@@ -278,7 +311,8 @@ server cannot mutate `metadata.db`.
 **Outcome:** users automate their own workflow and extend the app without
 waiting for a release.
 
-- WASM plugin host in a separate process, JSON-RPC over stdio, deny-by-default
+- WASM plugin host in a separate process, JSON-RPC over stdio, implementing the
+  same `Plugin` contract the built-in kernel already uses; deny-by-default
   capabilities (`library.read`, `library.write`, `files.read`, `files.write`,
   `net.fetch`, `storage.app`, `events.subscribe`).
 - Event bus: `book_added`, `metadata_changed`, `scan_completed`,
@@ -350,31 +384,35 @@ template language, composite columns, full-text search and an in-app reader.
 Citadel is a source for the Calibre core and the server/OPDS surface, not for
 the configurable surface. Those are R2, R3, R5 and R6 above.
 
-## 7. Decisions to confirm
+## 7. Decisions
 
-These change the spec. They are listed here so the change is deliberate, not a
-side effect of a feature.
+Decided 2026-12-05 unless the row says otherwise. A decision is recorded here
+with the alternative that lost, so a later reader does not re-litigate it by
+accident. Reversing one requires a dated amendment, not a quiet edit.
 
-| # | Decision | Recommendation | Revisit before |
-|---|---|---|---|
-| D1 | Reference vs managed default | Managed default; symlink opt-in; reference is an explicit Lorebook-only mode with a Calibre-visibility warning | R1 |
-| D2 | Direct writes vs single-writer journal | Direct writes with lock detection, transactions and `metadata_dirtied` on desktop; a single writer process if a multi-user server is added. Do not make every edit asynchronous for a problem the desktop does not have | R4 |
-| D3 | Fanfiction columns | Neutral core defaults; the §5.1 set becomes the `fanfic` preset | R1 |
-| D4 | Analytics | Drop from the core roadmap. If it ever returns, it is an opt-in aggregate with a real endpoint, not a tier users must reason about | R1 |
-| D5 | Metadata exchange | Optional plugin/instance feature in R6, off by default, with per-field provenance | R6 |
-| D6 | Server scope | Read-only server and OPDS in R4; multi-user writes only after a single-writer design and a permission model | R4 |
-| D7 | Plugin host timing | R5, but the command/config layer (R3) must exist first; a plugin API without a command API is a second API | R5 |
-| D8 | Schema target | Support the current Calibre schema (v28+) and keep a migration harness; v27 stays as a fixture, not the target | R1 |
+| # | Decision | Choice | Why | Revisit |
+|---|---|---|---|---|
+| D1 | Import default | **Managed by default** for a Calibre-compatible library. `reference` is a first-class per-library and per-profile mode and can be set as the user's default; `symlink` is the opt-in no-copy mode. | Calibre cannot see a file outside its library folder, and the product promise is that Calibre can open what Lorebook writes. Reference-first is a supported configuration, not the out-of-box default. A first-run choice recommends managed and lets a user pick reference with the warning attached. | R1 |
+| D2 | Direct writes vs single-writer journal | **Direct writes** with lock detection, transactions and `metadata_dirtied` on desktop; a single-writer process only if a multi-user server is added. | The desktop does not have the concurrency problem the journal solves. Making every edit asynchronous is a tax paid by every user for a server that may never exist. | R4 |
+| D3 | Fanfiction columns | **Neutral core defaults**; the §5.1 set becomes the `fanfic` preset. | General users should not open the app to `#fandom`, `#relationships` and `#fff_*`. The preset is the regression test for the preset system. | R1 |
+| D4 | Analytics | **Drop from the core roadmap.** If it returns, it is an opt-in aggregate with a real endpoint, never a tier users must reason about. | A local-first, configurable tool earns trust by having no phone-home. | never |
+| D5 | Metadata exchange | **Optional plugin/instance feature in R6**, off by default, per-field provenance. | Exchange is a network feature with a trust boundary; it is not required to manage a library. | R6 |
+| D6 | Server scope | **Read-only server and OPDS in R4**; multi-user writes only after a single-writer design and a permission model. | Readers and phones need browse/download; editing from a browser is a larger security surface and not v1. | R4 |
+| D7 | Plugin host timing | **Built-in plugin kernel in R0.0; external WASM host in R5.** The kernel is the core's shape from the first commit; the WASM host adapts to the same contract. | A plugin API written after the built-ins grow up is a second API shaped around them. The kernel is small enough to build before the custody wire. | R5 |
+| D8 | Schema target | **Support Calibre v28+** and keep a migration harness; v27 stays as a fixture, not the target. | Calibre moves; a replacement must open current libraries and refuse old ones with advice. | R1 |
+| D9 | Modularity model | **Everything is a plugin, including the core.** `lorebook.core` provides `commands`, `events` and `config`; registrations are revertible effects and dependencies are declared coeffects. No static registries; no privileged subsystem. | The vim analogy is about composability. A core that cannot be unloaded is a hardcoded screen in disguise, and a plugin API that the built-ins do not use is decoration. The Cordis model (DeepSeek Harness / Koishi) is the proven shape; `docs/PLUGIN-KERNEL.md` records the Rust adaptation. | R0 (done); re-check at R5 |
 
 ## 8. Success metrics
 
 Each stage has a proof, not a vibe. The numbers are recorded with the command
 that produced them.
 
-- **R0:** 100-file fixture; zero duplicate rows; one ambiguous pair resolved in
-  the inbox; one vanished file shown as missing and healed; `calibredb list`
-  sees every imported book; UI path exercised where the webview paints (the
-  current Hyprland session is the M1.4 blocker).
+- **R0:** the kernel suite passes (9 tests) and `kernel_commands` lists
+  `core.ping`; 100-file fixture; zero duplicate rows; one ambiguous pair
+  resolved in the inbox; one vanished file shown as missing and healed;
+  `calibredb list` sees every imported book; every import/scan action is a
+  registered command; UI path exercised where the webview paints (the current
+  Hyprland session is the M1.4 blocker).
 - **R1:** 95% of a 100-file mixed EPUB/PDF/CBZ fixture get a title and author
   from the file or the filename; every imported book has a cover or an explicit
   "no cover" state; a 10k-book query baseline is committed; installers exist
@@ -402,6 +440,8 @@ target before the fixture exists.
 - Calibre's device drivers, news/feeds, store, lending, book editor and content
   downloading.
 - Binary compatibility with Calibre plugins.
+- Native dylib hot-loading of third-party plugins in v1; built-ins are compiled
+  in, external plugins are the WASM host in R5.
 - A native mobile client in the first cycle; OPDS is the mobile story.
 - Multi-user write access in v1; read-only server first.
 - Cloud accounts or hosted sync.
@@ -417,7 +457,7 @@ current sequence. The mapping:
 |---|---|
 | M1 Core, M2 Storage, M3 Curation | R0 base; the backend is built, the wire is R0 |
 | M4 Search, M5 Templates, M6 Columns | R2 |
-| M7 Plugin host, M8 Built-ins, M10 Action chains | R5 |
+| M7 Plugin host, M8 Built-ins, M10 Action chains | Built-in kernel R0.0 (done); external WASM host and built-ins R5 |
 | M9 Instance sync, M12 Analytics | Optional / R6, not core |
 | M11 Reading progress, M14 Readers/writers | R6 |
 | M13 Content server | R4, optional read-only first |

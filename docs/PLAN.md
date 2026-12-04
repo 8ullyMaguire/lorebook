@@ -1,12 +1,13 @@
 # Lorebook — Implementation Plan
 
-**Status:** M1-M3 **backend** is built and verified; the active stage is **R0**
-in `docs/ROADMAP.md` — wire the existing scan, parser, dedupe and inbox into a
-usable import path. This plan remains the execution contract for M1-M3 and will
-gain a detail section per later stage before that stage starts. The 2026-12-05
-direction is a general, configurable Calibre replacement; see
-`docs/ROADMAP.md` for the sequence and `docs/SPECIFICATION.md` for the direction
-note.
+**Status:** M1-M3 **backend** and the **P0 plugin kernel** are built and
+verified; the active stage is **R0** in `docs/ROADMAP.md` — wire the existing
+scan, parser, dedupe and inbox into a usable import path. This plan is the
+execution contract for P0 and M1-M3; later stages get a detail section before
+they start. The 2026-12-05 direction is a general, configurable Calibre
+replacement; see `docs/ROADMAP.md` for the sequence,
+`docs/PLUGIN-KERNEL.md` for the plugin runtime, and `docs/SPECIFICATION.md` for
+the direction note.
 
 **How to use this document.** Work the milestones in order. Each task names exact
 files, gives complete code, and ends with a verification command and its expected
@@ -32,14 +33,16 @@ Calibre does not have lives in additive, namespaced tables
 Verified by inspection and a test run on 2026-12-05. These are facts about the
 tree, not intentions.
 
-- Branch `m3-2-dedupe`, HEAD `31efbb8`, working tree clean.
-- **117 tests pass** (`cargo test --workspace`): 117 passed, 0 failed, 0 ignored.
+- Branch `m3-2-dedupe` at the P0 commit (2026-12-05), working tree clean.
+- **127 tests pass** (`cargo test --workspace`): 127 passed, 0 failed, 0 ignored.
+  The 117 M1-M3 tests, 9 plugin-kernel tests, and 1 app wiring test.
 - `cargo clippy --workspace --all-targets` is warning-free; `svelte-check` is
   clean.
 - Crates existing: `lorebook-core` (types, BLAKE3 hashing),
   `lorebook-calibre` (Calibre interop, SQL functions, additive schema),
   `lorebook-parse` (filename parser, 33 cases), `lorebook-scan` (scan,
-  dedupe, inbox, resolve), `lorebook-interop-check` (test helper).
+  dedupe, inbox, resolve), `lorebook-kernel` (plugin runtime, services,
+  `CorePlugin`), `lorebook-interop-check` (test helper).
 - The Tauri shell and SvelteKit UI exist: open/create a library, page books,
   one book's detail. The UI is four source files.
 - **M1.4 is still environment-blocked:** the release binary launches and the
@@ -57,6 +60,10 @@ tree, not intentions.
   and `propose_pair` are called only from tests; `scan()` writes `books` and
   `book_sources` only. There is no scan/inbox IPC command and no Inbox view.
   This is the R0 gap, not a missing test.
+- **The kernel is loaded, but the library and scan are not plugins yet.** The
+  Tauri shell loads `lorebook.core` and exposes `kernel_commands` /
+  `kernel_invoke`; the existing library commands still talk to `AppState`
+  directly. Moving `Library` behind `lorebook.library` is R1, not an R0 blocker.
 
 ### What M1-M3 already give us, and what they do not
 
@@ -68,8 +75,8 @@ series/index. `lorebook-scan::inbox` can store and resolve an uncertain pair.
 
 **Not yet:** a path from a file on disk to an inbox pair; a UI for scanning,
 resolving or importing; embedded metadata and cover extraction; a book editor;
-search, templates, custom columns, plugins or readers. R0 closes the first;
-R1-R6 in `docs/ROADMAP.md` cover the rest.
+search, templates, custom columns, the library/scan plugins or readers. R0
+closes the first; R1-R6 in `docs/ROADMAP.md` cover the rest.
 
 ### Verified Calibre facts this plan depends on
 
@@ -85,6 +92,94 @@ re-verification instructions in `docs/CALIBRE-PROVENANCE.md`.
 | `meta` is a VIEW, not a table | Calibre's UI reads it. A library without it opens but displays nothing. |
 | Schema version is `PRAGMA user_version = 27` | `create_library` must set it or Calibre treats the library as ancient and re-migrates it. |
 | `books_pages_link` is maintained by a trigger | Do not insert into it manually. |
+
+---
+
+## P0 — Plugin kernel (DONE 2026-12-05)
+
+**Goal:** a runtime where the core is a plugin, registrations are revertible, and
+dependencies activate/deactivate the graph without a restart. This is the
+foundation for R0-R6, not a later feature; see `docs/PLUGIN-KERNEL.md`.
+
+**Files:**
+
+- `crates/lorebook-kernel/Cargo.toml` — depends on `serde`, `serde_json`,
+  `thiserror`, `tracing`.
+- `crates/lorebook-kernel/src/lib.rs` — `Plugin`, `Context`, `Kernel`,
+  `KernelError`, `ServiceName`, `Effect`.
+- `crates/lorebook-kernel/src/services.rs` — `CommandRegistry`,
+  `CommandSpec`, `CommandInvocation`, `EventBus`, `ConfigStore`.
+- `crates/lorebook-kernel/src/core_plugin.rs` — `CorePlugin`, providing
+  `commands`, `events`, `config`.
+- `crates/lorebook-kernel/tests/kernel.rs` — 9 contract tests.
+- `src-tauri/src/lib.rs` — `AppState` loads `CorePlugin`; `kernel_commands`
+  and `kernel_invoke` expose the registry.
+- Root `Cargo.toml` — `crates/lorebook-kernel` is a workspace member.
+
+**API (implemented):**
+
+```rust
+pub trait Plugin: Send + Sync + 'static {
+    fn name(&self) -> &'static str;
+    fn dependencies(&self) -> &'static [ServiceName] { &[] }
+    fn provides(&self) -> &'static [ServiceName] { &[] }
+    fn apply(&self, ctx: &Context) -> Result<(), KernelError>;
+}
+
+// inside apply
+ctx.provide("commands", CommandRegistry::new())?;
+let commands = ctx.require::<CommandRegistry>("commands")?;
+commands.register(CommandSpec::new("my.command", "…"), handler)?;
+let commands = commands.clone();
+ctx.effect(move || { commands.unregister("my.command"); });
+```
+
+**Semantics implemented:**
+
+- A plugin with unsatisfied dependencies stays `Loaded`; a provider load
+  activates it.
+- Unloading a provider deactivates dependents first, deepest first, then the
+  provider; each plugin's effects run LIFO.
+- Duplicate plugin names, duplicate services, undeclared services, service type
+  mismatches and dependency cycles are refused with typed errors.
+- A failed `apply` runs every effect it registered before failing and is not
+  left active.
+- `CommandRegistry`, `EventBus` and `ConfigStore` are services; none is a
+  `static`.
+
+**RED:** with only an empty `lib.rs`, the integration test fails to compile
+with `unresolved imports ... no 'CorePlugin' in the root ... no 'Kernel' in the
+root`.
+
+**GREEN:**
+
+```
+$ CARGO_TARGET_DIR=/home/alvaro/.cargo-target/lorebook \
+    cargo test -p lorebook-kernel --test kernel
+running 9 tests
+test a_failed_apply_runs_the_effects_it_registered ... ok
+test a_plugin_cannot_provide_a_service_it_did_not_declare ... ok
+test a_plugin_command_disappears_when_the_plugin_is_unloaded ... ok
+test a_dependency_cycle_is_reported_without_activating_either_plugin ... ok
+test a_dependent_waits_for_its_service_and_is_reverted_before_the_provider ... ok
+test a_service_type_mismatch_is_an_error_not_a_panic ... ok
+test core_is_a_plugin_and_provides_commands_events_and_config ... ok
+test duplicate_service_registration_is_refused_and_rolls_the_plugin_back ... ok
+test effects_revert_in_lifo_order ... ok
+test result: ok. 9 passed; 0 failed
+```
+
+**Mutation check:** removing `.rev()` from `revert_effects` makes
+`effects_revert_in_lifo_order` fail with `left: ["first", "second"]`; the test
+is not decorative. Restored immediately.
+
+**Wiring check:** `cargo check -p lorebook --lib` succeeds; `AppState::default`
+loads `CorePlugin`; `kernel_commands` and `kernel_invoke` are registered in
+`tauri::generate_handler!`.
+
+**Not done here:** `lorebook.library` and `lorebook.scan` are still
+`AppState`/direct-crate calls. That migration is R1; the kernel does not block
+the R0 custody wire. External WASM plugins and capabilities are R5.
 
 ---
 
@@ -251,7 +346,7 @@ M1 is done when all of these are true. Run them; do not assume.
 # 1. Still green after all the new code
 cd /home/alvaro/code-local/rust/lorebook
 CARGO_TARGET_DIR=/home/alvaro/.cargo-target/lorebook cargo test
-#   expect: 117 passed at HEAD; 0 failed  (more is fine)
+#   expect: 127 passed at HEAD; 0 failed  (117 before the kernel)
 
 # 2. Calibre interop unbroken
 CARGO_TARGET_DIR=/home/alvaro/.cargo-target/lorebook \
@@ -372,7 +467,7 @@ export CARGO_TARGET_DIR=/home/alvaro/.cargo-target/lorebook
 
 # 1. The whole workspace is green
 cargo test --workspace
-#   expect: 117 passed at HEAD; 0 failed  (85 passed at M2)
+#   expect: 127 passed at HEAD; 0 failed  (85 passed at M2)
 
 # 2. Extending the library has not broken Calibre reading it.
 #    This is the check that matters most: M2 writes to book_sources and to

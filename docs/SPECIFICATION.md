@@ -83,7 +83,9 @@ optional mode; where it conflicts with this note, this note wins.
 | §3.3 single-writer journal | Decision required before a multi-user server. Desktop keeps direct writes with lock detection and transactions; the journal is reopened in `docs/ROADMAP.md` §7. |
 
 Read `docs/ROADMAP.md` for the backlog, stages, Citadel comparison and success
-metrics.
+metrics. The plugin architecture is recorded in `docs/PLUGIN-KERNEL.md`: the
+built-in kernel and `lorebook.core` are implemented (R0.0); the WASM host in
+§6 is R5.
 
 ---
 
@@ -683,9 +685,10 @@ slow on a large library.
 ## 6. The plugin system
 
 **Direction 2026-12-05:** this is the extension layer of the configurable
-surface, not a late nice-to-have. It is sequenced after the command registry and
-profile config (R3) because a plugin API without a command API is a second API.
-See `docs/ROADMAP.md` R5.
+surface, not a late nice-to-have. The built-in kernel and `lorebook.core` are
+implemented (R0.0, `docs/PLUGIN-KERNEL.md`); the WASM host described here is
+R5, after the command registry and profile config (R3), because a plugin API
+without a command API is a second API. See `docs/ROADMAP.md` R5.
 
 Port Calibre's *taxonomy and lifecycle*, replace its *packaging and language*.
 Calibre's zip-loaded Python plugin model cannot be ported: it is Python, in

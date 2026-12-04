@@ -15,6 +15,7 @@ See `docs/ROADMAP.md`.
 | `docs/SPECIFICATION.md` | The product spec - what it is and why |
 | `docs/PLAN.md` | The implementation plan - sequence, exact files, per-step verification |
 | `docs/ROADMAP.md` | Direction and stages: general Calibre replacement, configurable surface, Citadel comparison |
+| `docs/PLUGIN-KERNEL.md` | The plugin kernel: effects, coeffects, core-as-plugin, lifecycle and tests |
 | `docs/CALIBRE-PROVENANCE.md` | How Calibre compatibility is verified, and how to re-verify after an upgrade |
 
 Start with `docs/ROADMAP.md` for direction and `docs/PLAN.md` to implement; the
@@ -26,14 +27,14 @@ plan references the spec for design reasoning rather than restating it.
 Calibre replacement — Calibre-compatible core, vim-like surface — not a
 fanfiction-first manager. The fanfiction column set is a preset. See
 `docs/ROADMAP.md` for the stages, the Citadel feature comparison, and the
-decisions that still need confirming.
+decisions recorded in §7.
 
-**M1-M3 backend is built.** 117 tests pass. The active stage is **R0**: wire the
-existing scan, filename parser, dedupe and inbox into a usable import path.
-There is no scan/inbox UI yet. M1 is still open on one environment-blocked
-check: the app launches and its window maps, but WebKitGTK does not paint under
-this Hyprland session, so the webview → IPC hop is unverified. See `docs/PLAN.md`
-M1.4 for exactly what was and was not checked.
+**M1-M3 backend and the plugin kernel are built.** 127 tests pass. The active
+stage is **R0**: wire the existing scan, filename parser, dedupe and inbox into
+a usable import path. There is no scan/inbox UI yet. M1 is still open on one
+environment-blocked check: the app launches and its window maps, but WebKitGTK
+does not paint under this Hyprland session, so the webview → IPC hop is
+unverified. See `docs/PLAN.md` M1.4 for exactly what was and was not checked.
 
 Done:
 - Open an existing Calibre library; create a new one Calibre can open.
@@ -51,11 +52,16 @@ Done:
   Calibre.
 - Tauri v2 shell and SvelteKit UI: open or create a library, page through its
   books, see one book's detail. Svelte 5, static adapter, IPC over `invoke`.
+- Plugin kernel (`crates/lorebook-kernel`, 9 tests): revertible effects,
+  declared service dependencies, dependency-driven activation, cycle and
+  duplicate detection. `lorebook.core` is a plugin providing `commands`,
+  `events` and `config`; the Tauri shell loads it and exposes
+  `kernel_commands` / `kernel_invoke`.
 
 Verified:
 - Our listing of a Calibre-created library is identical to `calibredb list` —
   same books, authors, tags, series, and the same article-stripped ordering.
-- 117 cargo tests, `svelte-check` clean, clippy clean.
+- 127 cargo tests, `svelte-check` clean, clippy clean.
 - 11 end-to-end checks against a real `calibre` binary, in both directions.
 
 
@@ -63,14 +69,14 @@ Verified:
 
 | claim | measured |
 |---|---|
-| 117 cargo tests | **117 passed, 0 failed, 0 ignored** — exact |
+| 117 cargo tests (audit) | **117 passed, 0 failed, 0 ignored** on 2026-10-04; **127 passed** on 2026-12-05 after adding the 9 kernel tests and 1 app wiring test |
 | clippy clean | `cargo clippy --workspace --all-targets`, no output |
 | tree clean | 0 modified |
 
 The 6.8 GB this repo appeared to occupy is **not** source: `.git` is 956 KB and `target/` is
-6.5 GB of build cache. Real source is **10,492 lines across 25 `.rs` files** in 5 crates
+6.5 GB of build cache. Current source is **8,621 lines across 24 `.rs` files** in 6 crates
 (`lorebook-core`, `lorebook-calibre`, `lorebook-parse`, `lorebook-scan`,
-`lorebook-interop-check`). `target/` is correctly gitignored.
+`lorebook-kernel`, `lorebook-interop-check`). `target/` is correctly gitignored.
 
 **M1's open item is not fixable here.** M1's final hop — webview loads the UI, IPC round
 trip — is unverifiable in this environment: the app launches and its window maps, but the
@@ -113,7 +119,8 @@ wired into the scan; R0 does that.
 Not done: M1's window-level check — the app starts and the window maps, but
 WebKitGTK does not paint under this Hyprland session, so the UI itself is
 unverified. The scan/parser/dedupe/inbox backend is built but not wired into a
-UI (R0); everything from search, templates and columns onward is R2-R6 in
+UI (R0); the library and scan crates are not yet loaded as plugins (R1);
+everything from search, templates and columns onward is R2-R6 in
 `docs/ROADMAP.md`. `book_sources` and the additive schema are in place for
 them.
 
@@ -136,7 +143,7 @@ Done:
   "through" would be to drop a file the user still has. The loser keeps its own
   path, hash, kind and state when it does move.
 
-Verified: 117 cargo tests, clippy clean across the workspace, and the 11-check
+Verified: 117 cargo tests at M3, 127 with the kernel, clippy clean across the workspace, and the 11-check
 real-Calibre interop suite still passes.
 
 **The bug that was hiding under two broken tests.** `calibre_schema.sql` never
@@ -200,7 +207,7 @@ fixtures/                  a real Calibre 9.15 metadata.db, used by the tests
 
 ```sh
 cargo build
-cargo test          # 117 tests, no external dependencies needed
+cargo test          # 127 tests, no external dependencies needed
 ```
 
 The end-to-end interop test needs `calibre` on `PATH` and exits 77 (skip)
