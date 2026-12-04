@@ -145,6 +145,19 @@ direction and stage definitions; `docs/PLAN.md` owns the detail and evidence;
       `apply-metadata` round trip). Network exchange remains out.
 - [ ] Send-to-device: deferred; OPDS is the default for moving books.
 
+## Recorded blockers (commands run 2026-12-05)
+
+- **Distribution signing / updater:** `ls ~/.tauri/lorebook.key` →
+  `No such file or directory`. No signing or updater key exists on this host.
+- **Local installers:** `command -v cargo-tauri` → nothing. Bundles are built
+  in CI, not on this host.
+- **Live webview gate (M1.4):** WebKitGTK paints no window under Hyprland, so
+  clicking is unverified; builds and svelte-check are the evidence available.
+- **Calibre desktop sync:** `calibredb --help | grep -ci sync` → `0`; Calibre
+  exposes a content server and OPDS, not a documented two-way desktop sync
+  protocol. Lorebook ships read-only OPDS instead of inventing a wire format.
+- **Send-to-device:** deferred by design; OPDS/HTTP is the transport.
+
 ## Standing rules for every turn
 
 1. Spec/plan first for a new subsystem; docs and code in the same commit.
