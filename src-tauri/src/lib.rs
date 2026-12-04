@@ -19,6 +19,7 @@
 
 use std::sync::Arc;
 
+use lorebook_builtins::BuiltinsPlugin;
 use lorebook_kernel::{CommandRegistry, CorePlugin, Kernel};
 use lorebook_library_plugin::{BookDto, BookPage, LibraryPlugin};
 use lorebook_scan_plugin::ScanPlugin;
@@ -43,6 +44,9 @@ impl Default for AppState {
         kernel
             .load(Arc::new(ScanPlugin))
             .expect("the scan plugin must load");
+        kernel
+            .load(Arc::new(BuiltinsPlugin))
+            .expect("the builtins plugin must load");
         Self { kernel }
     }
 }

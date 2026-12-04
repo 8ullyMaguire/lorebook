@@ -296,6 +296,88 @@ pub fn extract(path: &Path) -> Result<Extraction, ExtractError> {
 // EPUB
 // ---------------------------------------------------------------------------
 
+/// Count the pages a format exposes without converting it.
+///
+/// EPUB counts spine items; CBZ counts page images; PDF asks poppler. A format
+/// whose pagination cannot be counted is `Unsupported` rather than a guess.
+pub fn page_count(path: &Path) -> Result<u32, ExtractError> {
+    match sniff(path)? {
+        Format::Epub => {
+            let file = File::open(path).map_err(|e| io_error(path, e))?;
+            let mut zip = ZipArchive::new(file).map_err(|e| ExtractError::Zip(e.to_string()))?;
+            let container = read_zip_text(&mut zip, "META-INF/container.xml")?;
+            let container_doc =
+                Document::parse(&container).map_err(|e| ExtractError::Xml(e.to_string()))?;
+            let opf_path = container_doc
+                .descendants()
+                .find(|n| n.is_element() && n.tag_name().name() == "rootfile")
+                .and_then(|n| n.attribute("full-path"))
+                .ok_or(ExtractError::NoContainer)?;
+            let opf = read_zip_text(&mut zip, opf_path)?;
+            let opf_doc = Document::parse(&opf).map_err(|e| ExtractError::Xml(e.to_string()))?;
+            let pages = opf_doc
+                .descendants()
+                .filter(|n| n.is_element() && n.tag_name().name() == "itemref")
+                .count();
+            Ok(pages as u32)
+        }
+        Format::Cbz => {
+            let file = File::open(path).map_err(|e| io_error(path, e))?;
+            let mut zip = ZipArchive::new(file).map_err(|e| ExtractError::Zip(e.to_string()))?;
+            let mut pages = 0;
+            for index in 0..zip.len() {
+                let entry = zip
+                    .by_index(index)
+                    .map_err(|e| ExtractError::Zip(e.to_string()))?;
+                if entry.is_dir() {
+                    continue;
+                }
+                let name = entry.name().to_ascii_lowercase();
+                if [".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp"]
+                    .iter()
+                    .any(|extension| name.ends_with(extension))
+                {
+                    pages += 1;
+                }
+            }
+            Ok(pages)
+        }
+        Format::Pdf => {
+            let output =
+                Command::new("pdfinfo")
+                    .arg(path)
+                    .output()
+                    .map_err(|e| ExtractError::Io {
+                        path: path.to_path_buf(),
+                        message: format!("pdfinfo: {e}"),
+                    })?;
+            if !output.status.success() {
+                return Err(ExtractError::Io {
+                    path: path.to_path_buf(),
+                    message: format!(
+                        "pdfinfo failed: {}",
+                        String::from_utf8_lossy(&output.stderr).trim()
+                    ),
+                });
+            }
+            parse_pdf_pages(&String::from_utf8_lossy(&output.stdout)).ok_or_else(|| {
+                ExtractError::Io {
+                    path: path.to_path_buf(),
+                    message: "pdfinfo did not report Pages".into(),
+                }
+            })
+        }
+        other => Err(ExtractError::Unsupported(other)),
+    }
+}
+
+fn parse_pdf_pages(output: &str) -> Option<u32> {
+    output.lines().find_map(|line| {
+        let value = line.strip_prefix("Pages:")?.trim();
+        value.parse().ok()
+    })
+}
+
 fn extract_epub(path: &Path) -> Result<Extraction, ExtractError> {
     let file = File::open(path).map_err(|e| io_error(path, e))?;
     let mut zip = ZipArchive::new(file).map_err(|e| ExtractError::Zip(e.to_string()))?;

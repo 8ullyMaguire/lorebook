@@ -1,0 +1,132 @@
+use lorebook_builtins::{parse_filename, BuiltinsPlugin};
+use lorebook_kernel::{CommandRegistry, CorePlugin, Kernel};
+use lorebook_library_plugin::LibraryPlugin;
+use serde_json::json;
+use std::fs::File;
+use std::io::Write;
+use std::sync::Arc;
+use zip::write::SimpleFileOptions;
+use zip::ZipWriter;
+
+fn kernel() -> Kernel {
+    let kernel = Kernel::new();
+    kernel.load(Arc::new(CorePlugin)).unwrap();
+    kernel.load(Arc::new(LibraryPlugin)).unwrap();
+    kernel.load(Arc::new(BuiltinsPlugin)).unwrap();
+    kernel
+}
+
+fn epub_with_three_spine_items(path: &std::path::Path) {
+    let file = File::create(path).unwrap();
+    let mut zip = ZipWriter::new(file);
+    let stored = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    let deflated =
+        SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+    zip.start_file("mimetype", stored).unwrap();
+    zip.write_all(b"application/epub+zip").unwrap();
+    zip.start_file("META-INF/container.xml", deflated).unwrap();
+    zip.write_all(
+        br#"<?xml version="1.0"?><container><rootfiles><rootfile full-path="content.opf"/></rootfiles></container>"#,
+    )
+    .unwrap();
+    zip.start_file("content.opf", deflated).unwrap();
+    zip.write_all(
+        br#"<?xml version="1.0"?><package><metadata><dc:title xmlns:dc="http://purl.org/dc/elements/1.1/">Three</dc:title></metadata><manifest><item id="a" href="a.xhtml"/><item id="b" href="b.xhtml"/><item id="c" href="c.xhtml"/></manifest><spine><itemref idref="a"/><itemref idref="b"/><itemref idref="c"/></spine></package>"#,
+    )
+    .unwrap();
+    zip.finish().unwrap();
+}
+
+#[test]
+fn filenames_parse_against_a_pattern() {
+    let parsed = parse_filename("Frank Herbert - Dune", "{author} - {title}").unwrap();
+    assert_eq!(parsed["author"], "Frank Herbert");
+    assert_eq!(parsed["title"], "Dune");
+
+    let parsed = parse_filename(
+        "Frank Herbert - Dune 02 - Messiah",
+        "{author} - {series} {series_index} - {title}",
+    )
+    .unwrap();
+    assert_eq!(parsed["series"], "Dune");
+    assert_eq!(parsed["series_index"], "02");
+    assert_eq!(parsed["title"], "Messiah");
+
+    assert!(parse_filename("No Pattern Here", "{author} - {title}").is_none());
+}
+
+#[test]
+fn count_pages_reads_the_container_and_stores_the_column() {
+    let dir = tempfile::tempdir().unwrap();
+    let library_path = dir.path().join("Library");
+    drop(lorebook_calibre::create_library(&library_path).unwrap());
+
+    let inbox = dir.path().join("inbox");
+    std::fs::create_dir_all(&inbox).unwrap();
+    let book_path = inbox.join("Frank Herbert - Dune.epub");
+    epub_with_three_spine_items(&book_path);
+
+    let opened = lorebook_calibre::Library::open(&library_path).unwrap();
+    let report = lorebook_scan::scan(
+        opened.conn(),
+        &lorebook_scan::ScanRoot {
+            id: 0,
+            path: inbox,
+            recursive: false,
+        },
+        &lorebook_scan::ScanOptions::default(),
+    )
+    .unwrap();
+    assert_eq!(report.added, 1);
+    let book: i64 = opened
+        .conn()
+        .query_row("SELECT DISTINCT book FROM book_sources", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    lorebook_scan::import_book(
+        opened.conn(),
+        book,
+        &library_path,
+        lorebook_scan::ImportMode::Reference,
+    )
+    .unwrap();
+    drop(opened);
+
+    let kernel = kernel();
+    let commands = kernel
+        .require_service::<CommandRegistry>("commands")
+        .unwrap();
+    commands
+        .invoke(
+            "library.open",
+            json!({"path": library_path.to_string_lossy()}),
+        )
+        .unwrap();
+    commands
+        .invoke(
+            "column.create",
+            json!({"label": "pages", "name": "Pages", "datatype": "int"}),
+        )
+        .unwrap();
+
+    let counted = commands
+        .invoke(
+            "builtin.count_pages",
+            json!({"book": book, "column": "pages"}),
+        )
+        .unwrap();
+    assert_eq!(counted["pages"], 3);
+    assert_eq!(counted["format"].as_str().unwrap().to_lowercase(), "epub");
+
+    let values = commands
+        .invoke("column.values", json!({"book": book}))
+        .unwrap();
+    assert_eq!(values["values"]["pages"], 3);
+
+    let parsed = commands
+        .invoke("builtin.filename_metadata", json!({"book": book}))
+        .unwrap();
+    assert_eq!(parsed["parsed"]["author"], "Frank Herbert");
+    assert_eq!(parsed["parsed"]["title"], "Dune");
+}

@@ -36,8 +36,8 @@ tree, not intentions.
 
 - Branch `m3-2-dedupe`. The R1.2 extraction slice is committed with this plan
   update (2026-12-05).
-- **225 tests pass** (`cargo test --workspace`): 213 passed, 0 failed, 0
-  ignored. Kernel 9; library plugin 23; CLI 2; profile 5; OPDS 3; metadata 7; scan plugin 8; template 6; scan unit 22 + integration
+- **228 tests pass** (`cargo test --workspace`): 213 passed, 0 failed, 0
+  ignored. Kernel 9; library plugin 23; CLI 2; profile 5; OPDS 3; builtins 2; metadata 7; scan plugin 8; template 6; scan unit 22 + integration
   32; extract 9; app wiring 3; calibre interop 29; the rest are the M1-M3
   suites.
 - `cargo clippy --workspace --all-targets` is warning-free; `svelte-check` is
@@ -1333,3 +1333,22 @@ the Calibre sync protocol.
 A strict superset of the OPDS surface behind an explicit opt-in, with a
 documented subset. It must never write to a Calibre table from the server; the
 desktop remains the only writer.
+
+## R5.1 — Built-in tools as a plugin (PARTIAL 2026-12-05)
+
+`lorebook-builtins` is loaded like any other plugin and registers
+`builtin.count_pages` (EPUB spine items, CBZ page images, PDF via poppler,
+optional write to a custom column) and `builtin.filename_metadata` (literal
+pattern with `{author}`/`{title}`/`{series}`/`{series_index}` placeholders).
+Both go through `LibraryService`; neither opens SQLite itself. `page_count`
+lives in `lorebook-extract` and refuses formats it cannot paginate instead of
+guessing.
+
+**Proof:** `cargo test -p lorebook-extract page_counts` → 1 passed;
+`cargo test -p lorebook-builtins` → 2 passed (pattern parse, 3-page EPUB written
+into a `pages` int column); workspace 228 passed, clippy clean. Mutation
+multiplies the spine count by zero and the stored value assertion fails;
+restored.
+
+**Still open:** Metadata Backfill (network-backed, needs a provider key),
+EpubMerge/EpubSplit, and plugin-level undo for these writes.

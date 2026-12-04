@@ -1,6 +1,6 @@
 # Lorebook — what is left
 
-**As of 2026-12-05.** Branch `m3-2-dedupe`, 225 workspace tests pass, clippy
+**As of 2026-12-05.** Branch `m3-2-dedupe`, 228 workspace tests pass, clippy
 clean, `svelte-check` clean, UI build succeeds. R0 is complete except the live
 webview gate; R1.1 (read-only libraries), R1.2 (extraction and covers) and R1.3
 (the book editor) are done.
@@ -121,7 +121,9 @@ direction and stage definitions; `docs/PLAN.md` owns the detail and evidence;
 - [ ] WASM plugin host, deny-by-default capabilities, event bus.
 - [ ] Action chains, undo/redo, command history, macros.
 - [ ] Built-ins: Count Pages, Metadata Backfill, Filename Parser, EpubMerge/
-      EpubSplit — as plugins, exercising the public API.
+      EpubSplit — as plugins, exercising the public API. **Partial:** Count
+      Pages + Filename Parser in `lorebook-builtins`; backfill and merge/split
+      open.
 
 ## R6 — Reading and ecosystem
 

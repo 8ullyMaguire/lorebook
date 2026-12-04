@@ -429,7 +429,12 @@ computer, without making the desktop app depend on a server.
 and the desktop shows it; a view-only user gets 403 on writes; a read-only
 server cannot mutate `metadata.db`.
 
-### R5 — Automation and plugins
+#**R5.1 — Built-ins plugin. PARTIAL 2026-12-05.** New `lorebook-builtins`:
+page counts (EPUB/CBZ/PDF) into a custom column and filename parsing against a
+pattern. `page_count` in extract. 2 builtins tests + 1 extract test; mutation
+zeroes the spine count. Metadata Backfill and merge/split remain open.
+
+## R5 — Automation and plugins
 
 **Outcome:** users automate their own workflow and extend the app without
 waiting for a release.

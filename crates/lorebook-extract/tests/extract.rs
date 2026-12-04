@@ -357,3 +357,25 @@ fn a_broken_epub_is_an_error_not_a_panic() {
     let err = extract(&path).expect_err("must fail");
     assert!(matches!(err, ExtractError::Zip(_)), "{err:?}");
 }
+
+#[test]
+fn page_counts_come_from_the_spine_and_the_comic_container() {
+    let fx = Fixture::new("pages");
+    let epub = epub(&fx, "book.epub");
+    assert_eq!(lorebook_extract::page_count(&epub).unwrap(), 1);
+    let cbz = fx.zip(
+        "comic.cbz",
+        &[
+            ("001.png", PNG),
+            ("002.jpg", JPEG),
+            ("ComicInfo.xml", b"<ComicInfo/>"),
+        ],
+    );
+    assert_eq!(lorebook_extract::page_count(&cbz).unwrap(), 2);
+    let txt = fx.path("notes.txt");
+    fs::write(&txt, b"no pagination").unwrap();
+    assert!(matches!(
+        lorebook_extract::page_count(&txt),
+        Err(ExtractError::Unsupported(Format::Txt))
+    ));
+}

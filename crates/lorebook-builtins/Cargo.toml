@@ -1,0 +1,21 @@
+[package]
+name = "lorebook-builtins"
+description = "Built-in tools as a plugin: page counts and filename parsing"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+lorebook-calibre = { path = "../lorebook-calibre" }
+lorebook-core = { path = "../lorebook-core" }
+lorebook-extract = { path = "../lorebook-extract" }
+lorebook-kernel = { path = "../lorebook-kernel" }
+lorebook-library-plugin = { path = "../lorebook-library-plugin" }
+serde_json.workspace = true
+
+[dev-dependencies]
+lorebook-scan = { path = "../lorebook-scan" }
+tempfile = "3"
+zip = "2"
