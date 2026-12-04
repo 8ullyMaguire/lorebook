@@ -33,7 +33,8 @@ Calibre does not have lives in additive, namespaced tables
 Verified by inspection and a test run on 2026-12-05. These are facts about the
 tree, not intentions.
 
-- Branch `m3-2-dedupe`, working tree clean at the R0 wire commit (2026-12-05).
+- Branch `m3-2-dedupe`, working tree clean after the R1.1 read-only commits
+  (2026-12-05).
 - **155 tests pass** (`cargo test --workspace`): 155 passed, 0 failed, 0
   ignored. Kernel 9; library plugin 5; scan plugin 8; scan unit 22 + integration
   28; app wiring 3; calibre interop 29; the rest are the M1-M3 suites.
