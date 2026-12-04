@@ -36,8 +36,8 @@ tree, not intentions.
 
 - Branch `m3-2-dedupe`. The R1.2 extraction slice is committed with this plan
   update (2026-12-05).
-- **196 tests pass** (`cargo test --workspace`): 196 passed, 0 failed, 0
-  ignored. Kernel 9; library plugin 18; metadata 7; scan plugin 8; scan unit 22 + integration
+- **198 tests pass** (`cargo test --workspace`): 198 passed, 0 failed, 0
+  ignored. Kernel 9; library plugin 19; metadata 7; scan plugin 8; scan unit 22 + integration
   32; extract 9; app wiring 3; calibre interop 29; the rest are the M1-M3
   suites.
 - `cargo clippy --workspace --all-targets` is warning-free; `svelte-check` is
@@ -294,16 +294,24 @@ errors with messages, never empty result sets. `book.search` is the kernel
 command, `search_books` the Tauri adapter, and the library page has a search
 form showing the match count.
 
-**Proof:** `cargo test -p lorebook-calibre --test search` → 4 passed;
-`cargo test -p lorebook-library-plugin --test library book_search` → 1
-passed; full workspace 196 passed, clippy clean, svelte-check 0/0, UI build
-ok. Mutation: removing the contains→`LIKE` wrapping makes `author:gibson`
-return empty and the test fails at `tests/search.rs:86`; restored.
+Saved searches live in the additive `saved_searches` table. Saving validates
+by compiling the query, so an unknown field cannot be stored; the same name
+replaces the query. `search.saved/save/delete` are kernel commands and the
+search bar shows saved chips with a delete control. Opening a writable library
+now applies the additive schema, so a library created before this table gains
+it without a scan.
 
-**Still open in the search box:** saved searches, Calibre's `search:` and
-`@` prefixes, date ranges/years, the full field alias table, and FTS. The
-parser is intentionally not Calibre's Python parser ported line by line; it
-is a smaller grammar with the same surface for the common queries.
+**Proof:** `cargo test -p lorebook-calibre --test search` → 5 passed;
+`cargo test -p lorebook-library-plugin --test library book_search` → 1 passed
+and `saved_searches_are_kernel_commands` → 1 passed; full workspace 198
+passed, clippy clean, svelte-check 0/0, UI build ok. Mutations: removing the
+contains→`LIKE` wrapping makes `author:gibson` empty; removing the compile
+step in `save_search` lets `nosuchfield:x` be stored. Both go red; restored.
+
+**Still open in the search box:** Calibre's `search:` and `@` prefixes, date
+ranges/years, the full field alias table, and FTS. The parser is intentionally
+not Calibre's Python parser ported line by line; it is a smaller grammar with
+the same surface for the common queries.
 
 ---
 

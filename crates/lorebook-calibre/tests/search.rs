@@ -126,3 +126,42 @@ fn typos_are_errors_not_empty_results() {
     assert!(search_books(&conn, "title:", 10, 0).is_err());
     assert!(search_books(&conn, "#missing:value", 10, 0).is_err());
 }
+
+#[test]
+fn saved_searches_round_trip_and_opening_writable_migrates() {
+    let dir = tempfile::tempdir().unwrap();
+    let conn = create_library(dir.path()).unwrap();
+    conn.execute("DROP TABLE saved_searches", []).unwrap();
+    drop(conn);
+
+    // Opening writable brings additive tables up to date; a v1 library from
+    // before this table must not need a scan or a write to gain it.
+    let library = lorebook_calibre::Library::open(dir.path()).unwrap();
+    assert!(lorebook_calibre::list_saved_searches(library.conn())
+        .unwrap()
+        .is_empty());
+
+    let saved = lorebook_calibre::save_search(library.conn(), "Herbert", "author:herbert").unwrap();
+    assert_eq!(saved.name, "Herbert");
+    assert_eq!(saved.query, "author:herbert");
+    assert_eq!(
+        lorebook_calibre::list_saved_searches(library.conn())
+            .unwrap()
+            .len(),
+        1
+    );
+
+    // Same name replaces the query instead of duplicating the row.
+    let replaced = lorebook_calibre::save_search(library.conn(), "herbert", "author:dune").unwrap();
+    assert_eq!(replaced.id, saved.id);
+    assert_eq!(
+        lorebook_calibre::list_saved_searches(library.conn())
+            .unwrap()
+            .len(),
+        1
+    );
+    assert!(lorebook_calibre::save_search(library.conn(), "bad", "nosuchfield:x").is_err());
+    assert!(lorebook_calibre::save_search(library.conn(), "  ", "title:dune").is_err());
+    assert!(lorebook_calibre::delete_saved_search(library.conn(), "Herbert").unwrap());
+    assert!(!lorebook_calibre::delete_saved_search(library.conn(), "Herbert").unwrap());
+}

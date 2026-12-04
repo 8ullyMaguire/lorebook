@@ -84,6 +84,25 @@ export function searchBooks(query: string, limit: number, offset: number): Promi
   return invoke<BookPage>('search_books', { query, limit, offset });
 }
 
+export interface SavedSearch {
+  id: number;
+  name: string;
+  query: string;
+  created_at: string;
+}
+
+export function savedSearches(): Promise<{ searches: SavedSearch[] }> {
+  return invoke<{ searches: SavedSearch[] }>('saved_searches');
+}
+
+export function saveSearch(name: string, query: string): Promise<SavedSearch> {
+  return invoke<SavedSearch>('save_search', { name, query });
+}
+
+export function deleteSearch(name: string): Promise<{ deleted: boolean }> {
+  return invoke<{ deleted: boolean }>('delete_search', { name });
+}
+
 export function getBook(id: number): Promise<Book | null> {
   return invoke<Book | null>('get_book', { id });
 }

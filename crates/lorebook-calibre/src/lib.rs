@@ -37,7 +37,9 @@ pub mod search;
 
 pub use additive::{apply as migrate, is_applied};
 pub use error::{CalibreError, Result};
-pub use search::{search_books, SearchPage};
+pub use search::{
+    delete_saved_search, list_saved_searches, save_search, search_books, SavedSearch, SearchPage,
+};
 
 /// Open an existing Calibre library, read-write.
 ///
@@ -3140,8 +3142,13 @@ pub struct Library {
 impl Library {
     /// Open an existing library, read-write. See [`open_library`].
     pub fn open(path: &Path) -> Result<Self> {
+        let conn = open_library(path)?;
+        // Opening writable is the point at which additive tables may be
+        // brought up to date. Every statement is IF NOT EXISTS, Calibre
+        // ignores these tables, and a read-only open deliberately skips this.
+        additive::apply(&conn)?;
         Ok(Self {
-            conn: open_library(path)?,
+            conn,
             path: path.to_path_buf(),
             read_only: false,
         })

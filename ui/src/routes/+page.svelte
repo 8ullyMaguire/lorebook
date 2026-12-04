@@ -32,6 +32,9 @@
   let searchResults = $state<api.Book[] | null>(null);
   let searchTotal = $state(0);
   let searchError = $state('');
+  let savedSearches = $state<api.SavedSearch[]>([]);
+  let savedName = $state('');
+  let savedMessage = $state('');
   let suggestions = $state<import('$lib/api').Suggestion[]>([]);
   let bulkOpen = $state(false);
   let bulkMessage = $state<string | null>(null);
@@ -68,7 +71,18 @@
 
   async function openRecent(path: string) {
     await library.open(path, openReadOnly);
-    if (library.isOpen) recent = (await api.recentLibraries()).libraries;
+    if (library.isOpen) {
+      recent = (await api.recentLibraries()).libraries;
+      await loadSaved();
+    }
+  }
+
+  async function loadSaved() {
+    try {
+      savedSearches = (await api.savedSearches()).searches;
+    } catch {
+      savedSearches = [];
+    }
   }
 
   function commaList(value: string): string[] {
@@ -201,7 +215,10 @@
     page = 0;
     detail = null;
     view = 'library';
-    if (library.isOpen) await inbox.refresh();
+    if (library.isOpen) {
+      await inbox.refresh();
+      await loadSaved();
+    }
   }
 
   /** Pick a folder to scan, then show what the scan found. */
@@ -400,11 +417,11 @@
   );
   const visibleBooks = $derived(searchResults ?? pageBooks);
 
-  async function runSearch(event: Event) {
-    event.preventDefault();
+  async function executeSearch(query: string) {
     searchError = '';
-    const query = searchQuery.trim();
-    if (!query) {
+    savedMessage = '';
+    searchQuery = query;
+    if (!query.trim()) {
       searchResults = null;
       return;
     }
@@ -417,6 +434,28 @@
       searchResults = [];
       searchTotal = 0;
     }
+  }
+
+  async function runSearch(event: Event) {
+    event.preventDefault();
+    await executeSearch(searchQuery);
+  }
+
+  async function saveCurrentSearch() {
+    if (!searchQuery.trim() || !savedName.trim()) return;
+    try {
+      await api.saveSearch(savedName, searchQuery);
+      savedName = '';
+      await loadSaved();
+      savedMessage = 'saved';
+    } catch (e) {
+      searchError = String(e);
+    }
+  }
+
+  async function removeSaved(name: string) {
+    await api.deleteSearch(name);
+    await loadSaved();
   }
 
   function clearSearch() {
@@ -712,8 +751,25 @@
           {#if searchResults !== null}
             <button type="button" class="secondary" onclick={clearSearch}>clear</button>
             <span class="meta">{searchTotal} matches</span>
+            <input class="saved-name" bind:value={savedName} placeholder="name this search" />
+            <button type="button" onclick={saveCurrentSearch} disabled={!savedName.trim()}>
+              save
+            </button>
           {/if}
         </form>
+        {#if savedMessage}<p class="ok">{savedMessage}</p>{/if}
+        {#if savedSearches.length > 0}
+          <div class="saved">
+            {#each savedSearches as saved (saved.id)}
+              <span class="chip">
+                <button class="link" onclick={() => executeSearch(saved.query)}>{saved.name}</button>
+                <button class="chip-x" onclick={() => removeSaved(saved.name)} aria-label={`Delete ${saved.name}`}>
+                  ×
+                </button>
+              </span>
+            {/each}
+          </div>
+        {/if}
         {#if searchError}<p class="error" role="alert">{searchError}</p>{/if}
         <table>
           <thead>
@@ -985,6 +1041,11 @@
   .search { display: flex; gap: var(--space-2); align-items: center; padding: var(--space-2) var(--space-3); }
   .search input { flex: 1; max-width: 34rem; }
   .search .meta { color: var(--text-muted); font-size: var(--size-sm); }
+  .search .saved-name { max-width: 12rem; }
+  .saved { display: flex; flex-wrap: wrap; gap: var(--space-2); padding: 0 var(--space-3) var(--space-2); }
+  .chip { display: inline-flex; align-items: center; border: 1px solid var(--border); border-radius: var(--radius-pill); overflow: hidden; }
+  .chip .link { border: 0; }
+  .chip-x { border: 0; border-left: 1px solid var(--border); padding: 0 var(--space-2); }
   .recent { display: flex; flex-direction: column; gap: var(--space-1); margin-top: var(--space-4); max-width: 36rem; }
   .recent h2 { font-size: var(--size-sm); color: var(--text-muted); margin: 0 0 var(--space-1); }
   .recent button { text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

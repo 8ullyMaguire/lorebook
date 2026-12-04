@@ -284,3 +284,12 @@ CREATE TABLE IF NOT EXISTS book_trash (
     dir        TEXT    NOT NULL DEFAULT '',
     payload    TEXT    NOT NULL
 ) STRICT;
+
+-- Saved searches (R2.1): named, validated queries. Calibre's own saved
+-- searches live in its GUI config, not metadata.db, so this is additive.
+CREATE TABLE IF NOT EXISTS saved_searches (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    name       TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    query      TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+) STRICT;

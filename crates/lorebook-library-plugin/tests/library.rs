@@ -34,6 +34,9 @@ fn the_library_plugin_registers_its_commands_and_service() {
         "library.read_only",
         "library.list",
         "book.search",
+        "search.saved",
+        "search.save",
+        "search.delete",
         "library.get",
         "book.update",
         "book.set_cover",
@@ -1001,4 +1004,45 @@ fn book_search_is_a_kernel_command_with_typed_args() {
         .invoke("book.search", json!({"query": "nosuchfield:x"}))
         .is_err());
     assert!(commands.invoke("book.search", json!({})).is_err());
+}
+
+#[test]
+fn saved_searches_are_kernel_commands() {
+    let dir = tempfile::tempdir().unwrap();
+    let kernel = kernel_with_library();
+    let commands = kernel
+        .require_service::<CommandRegistry>("commands")
+        .unwrap();
+    let path = dir.path().join("Saved");
+    commands
+        .invoke("library.create", json!({"path": path.to_string_lossy()}))
+        .unwrap();
+
+    let saved = commands
+        .invoke(
+            "search.save",
+            json!({"name": "Herbert", "query": "author:herbert"}),
+        )
+        .unwrap();
+    assert_eq!(saved["query"], "author:herbert");
+    let listed = commands.invoke("search.saved", json!({})).unwrap();
+    assert_eq!(listed["searches"].as_array().unwrap().len(), 1);
+
+    assert!(commands
+        .invoke(
+            "search.save",
+            json!({"name": "bad", "query": "nosuchfield:x"})
+        )
+        .is_err());
+    let deleted = commands
+        .invoke("search.delete", json!({"name": "Herbert"}))
+        .unwrap();
+    assert_eq!(deleted["deleted"], true);
+    assert_eq!(
+        commands.invoke("search.saved", json!({})).unwrap()["searches"]
+            .as_array()
+            .unwrap()
+            .len(),
+        0
+    );
 }

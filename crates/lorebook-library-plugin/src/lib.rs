@@ -228,6 +228,22 @@ impl LibraryService {
         })
     }
 
+    pub fn saved_searches(&self) -> Result<Vec<lorebook_calibre::SavedSearch>, LibraryError> {
+        self.with_library(|library| lorebook_calibre::list_saved_searches(library.conn()))
+    }
+
+    pub fn save_search(
+        &self,
+        name: &str,
+        query: &str,
+    ) -> Result<lorebook_calibre::SavedSearch, LibraryError> {
+        self.with_library(|library| lorebook_calibre::save_search(library.conn(), name, query))
+    }
+
+    pub fn delete_search(&self, name: &str) -> Result<bool, LibraryError> {
+        self.with_library(|library| lorebook_calibre::delete_saved_search(library.conn(), name))
+    }
+
     pub fn get(&self, id: i64) -> Result<Option<BookDto>, LibraryError> {
         self.with_library(|library| {
             let book = lorebook_calibre::get_book(library.conn(), id)?;
@@ -683,6 +699,53 @@ impl Plugin for LibraryPlugin {
                     library
                         .search(&query, limit, offset)
                         .map(|page| json!(page))
+                        .map_err(command_error)
+                }
+            },
+        )?;
+
+        register(
+            ctx,
+            CommandSpec::new("search.saved", "List saved searches"),
+            {
+                let library = library.clone();
+                move |_invocation| {
+                    library
+                        .saved_searches()
+                        .map(|searches| json!({"searches": searches}))
+                        .map_err(command_error)
+                }
+            },
+        )?;
+
+        register(
+            ctx,
+            CommandSpec::new("search.save", "Save a validated search by name")
+                .arg("name", true)
+                .arg("query", true),
+            {
+                let library = library.clone();
+                move |invocation| {
+                    let name = arg_string(&invocation, "name")?;
+                    let query = arg_string(&invocation, "query")?;
+                    library
+                        .save_search(&name, &query)
+                        .map(|saved| json!(saved))
+                        .map_err(command_error)
+                }
+            },
+        )?;
+
+        register(
+            ctx,
+            CommandSpec::new("search.delete", "Delete a saved search by name").arg("name", true),
+            {
+                let library = library.clone();
+                move |invocation| {
+                    let name = arg_string(&invocation, "name")?;
+                    library
+                        .delete_search(&name)
+                        .map(|deleted| json!({"deleted": deleted}))
                         .map_err(command_error)
                 }
             },

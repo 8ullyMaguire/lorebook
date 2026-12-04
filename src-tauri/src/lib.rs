@@ -138,6 +138,30 @@ fn search_books(
     )
 }
 
+/// Saved searches for the open library.
+#[tauri::command]
+fn saved_searches(state: State<AppState>) -> IpcResult<serde_json::Value> {
+    invoke(&state, "search.saved", serde_json::json!({}))
+}
+
+#[tauri::command]
+fn save_search(
+    name: String,
+    query: String,
+    state: State<AppState>,
+) -> IpcResult<serde_json::Value> {
+    invoke(
+        &state,
+        "search.save",
+        serde_json::json!({ "name": name, "query": query }),
+    )
+}
+
+#[tauri::command]
+fn delete_search(name: String, state: State<AppState>) -> IpcResult<serde_json::Value> {
+    invoke(&state, "search.delete", serde_json::json!({ "name": name }))
+}
+
 /// One book in full, including its formats and file sources.
 #[tauri::command]
 fn get_book(id: i64, state: State<AppState>) -> IpcResult<Option<BookDto>> {
@@ -449,6 +473,9 @@ pub fn run() {
             library_read_only,
             list_books,
             search_books,
+            saved_searches,
+            save_search,
+            delete_search,
             get_book,
             update_book,
             bulk_update_books,

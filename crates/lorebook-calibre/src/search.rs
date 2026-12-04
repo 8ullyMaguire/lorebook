@@ -698,3 +698,68 @@ mod tests {
         assert!(parse("").is_err());
     }
 }
+
+/// A named query persisted in the additive `saved_searches` table.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SavedSearch {
+    pub id: i64,
+    pub name: String,
+    pub query: String,
+    pub created_at: String,
+}
+
+/// List saved searches, case-insensitively by name.
+pub fn list_saved_searches(conn: &Connection) -> Result<Vec<SavedSearch>> {
+    let mut stmt = conn.prepare(
+        "SELECT id, name, query, created_at FROM saved_searches ORDER BY name COLLATE NOCASE",
+    )?;
+    let rows = stmt.query_map([], |r| {
+        Ok(SavedSearch {
+            id: r.get(0)?,
+            name: r.get(1)?,
+            query: r.get(2)?,
+            created_at: r.get(3)?,
+        })
+    })?;
+    Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
+}
+
+/// Save a query under `name`, replacing the query if the name exists.
+/// The query must parse; an unparseable saved search is a future bug.
+pub fn save_search(conn: &Connection, name: &str, query: &str) -> Result<SavedSearch> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(CalibreError::Invalid("saved search name is empty".into()));
+    }
+    let expr = parse(query)?;
+    // Compile once so a saved search cannot hide an unknown field or a
+    // composite column that would fail only when someone clicks it later.
+    compile(&expr, conn)?;
+    conn.execute(
+        "INSERT INTO saved_searches (name, query) VALUES (?1, ?2)
+         ON CONFLICT(name) DO UPDATE SET query = excluded.query, created_at = CURRENT_TIMESTAMP",
+        rusqlite::params![name, query.trim()],
+    )?;
+    conn.query_row(
+        "SELECT id, name, query, created_at FROM saved_searches WHERE name = ?1 COLLATE NOCASE",
+        [name],
+        |r| {
+            Ok(SavedSearch {
+                id: r.get(0)?,
+                name: r.get(1)?,
+                query: r.get(2)?,
+                created_at: r.get(3)?,
+            })
+        },
+    )
+    .map_err(Into::into)
+}
+
+/// Delete a saved search by name. Returns whether one existed.
+pub fn delete_saved_search(conn: &Connection, name: &str) -> Result<bool> {
+    let changed = conn.execute(
+        "DELETE FROM saved_searches WHERE name = ?1 COLLATE NOCASE",
+        [name],
+    )?;
+    Ok(changed > 0)
+}
