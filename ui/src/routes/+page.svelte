@@ -695,6 +695,26 @@
     });
   });
 
+  const baseColumns = ['title', 'authors', 'formats'];
+
+  const viewColumns = $derived.by(() => {
+    const requested = (activeView?.columns ?? []).map((column) => column.toLowerCase());
+    const known = requested.filter((column) => baseColumns.includes(column));
+    return known.length > 0 ? known : baseColumns;
+  });
+
+  function columnLabel(column: string): string {
+    if (column === 'title') return 'Title';
+    if (column === 'authors') return 'Authors';
+    return 'Formats';
+  }
+
+  function bookCell(book: Book, column: string): string {
+    if (column === 'title') return book.title;
+    if (column === 'authors') return book.authors.join(', ') || '—';
+    return book.formats.join(' ') || '—';
+  }
+
   const viewGroups = $derived.by(() => {
     const field = activeView?.groupBy?.trim();
     if (!field) return [];
@@ -1180,7 +1200,9 @@
           <thead>
             <tr>
               <th class="pick"><input type="checkbox" onchange={togglePage} aria-label="Select page" /></th>
-              <th>Title</th><th>Authors</th><th>Formats</th>
+              {#each viewColumns as column (column)}
+                <th>{columnLabel(column)}</th>
+              {/each}
             </tr>
           </thead>
           {#snippet bookRow(book: Book)}
@@ -1194,19 +1216,25 @@
                   aria-label={`Select ${book.title}`}
                 />
               </td>
-              <td>
-                {book.title}
-                {#if snippets[book.id]}<div class="snippet">{snippets[book.id]}</div>{/if}
-              </td>
-              <td>{book.authors.join(', ') || '\u2014'}</td>
-              <td class="formats">{book.formats.join(' ') || '\u2014'}</td>
+              {#each viewColumns as column (column)}
+                <td class:formats={column === 'formats'}>
+                  {#if column === 'title'}
+                    {book.title}
+                    {#if snippets[book.id]}<div class="snippet">{snippets[book.id]}</div>{/if}
+                  {:else}
+                    {bookCell(book, column)}
+                  {/if}
+                </td>
+              {/each}
             </tr>
           {/snippet}
           <tbody>
             {#if viewGroups.length > 0}
               {#each viewGroups as group (group.key)}
                 <tr class="group-row">
-                  <td colspan="4">{group.key} <span class="meta">{group.books.length}</span></td>
+                  <td colspan={viewColumns.length + 1}>
+                    {group.key} <span class="meta">{group.books.length}</span>
+                  </td>
                 </tr>
                 {#each group.books as book (book.id)}{@render bookRow(book)}{/each}
               {/each}
@@ -1215,7 +1243,7 @@
               {#each viewBooks as book (book.id)}{@render bookRow(book)}{/each}
             {:else if viewGroups.length === 0}
               <tr>
-                <td colspan="4" class="empty">
+                <td colspan={viewColumns.length + 1} class="empty">
                   {searchResults !== null ? 'No books match this search.' : 'No books in this library yet.'}
                 </td>
               </tr>

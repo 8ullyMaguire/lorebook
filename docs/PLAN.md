@@ -1586,17 +1586,17 @@ Mutation removes the record call and the history is empty.
 
 ## R3.3b — Profile views apply sort and grouping (2026-12-05)
 
-Clicking a profile view now keeps it active, runs its query, sorts the hit
-list by `sort` (`-field` for descending, numeric fields compare as numbers)
-and inserts group header rows when `groupBy` is set. `clear` releases the
-view. A view with neither still behaves as a saved query.
+Clicking a profile view now keeps it active, runs its query, shows only its
+`columns` (base title/authors/formats; unknown labels are ignored, empty means
+all), sorts the hit list by `sort` (`-field` for descending, numeric fields
+compare as numbers) and inserts group header rows when `groupBy` is set.
+`clear` releases the view.
 
 **Proof:** svelte-check 0/0 and `node node_modules/vite/bin/vite.js build`
 both succeed; workspace 248 tests and clippy unchanged. The view row logic is
 UI-only, so no Rust test covers it.
 
-**Still open:** pane layout, a view editor, and column selection actually
-reordering the table.
+**Still open:** pane layout, a view editor, and custom columns in the table.
 
 ## R2.1c — Date years and ranges (DONE 2026-12-05)
 
