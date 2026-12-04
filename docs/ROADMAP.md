@@ -364,11 +364,17 @@ search grammar cases match the spec; a 10k-book FTS query returns snippets
 within the baseline; a composite column recalculates when a dependency changes;
 Calibre still opens the library.
 
-#**R3.2 — Palette and keymap dispatch. PARTIAL 2026-12-05.** Ctrl/Cmd+K palette
+**R3.1 — Command metadata and permissions. DONE 2026-12-05.** `CommandSpec`
+carries undo + permission builders; `invoke_as` enforces declared grants while
+the trusted desktop `invoke` passes `None`; `book.update`, `book.set_cover`
+and `book.bulk_update` are undoable + `library.write`. 1 test; mutation
+disables the grant check. A server that supplies grants is still open.
+
+**R3.2 — Palette and keymap dispatch. PARTIAL 2026-12-05.** Ctrl/Cmd+K palette
 fed by `core.commands`, dynamic argument fields, `kernel_invoke`; profile
-single-key bindings use the same registry. svelte-check 0/0 and build ok; the
-Tauri window remains unverifiable on this host. Chords and conflict detection
-open.
+single-key and one-second chord bindings use the same registry. svelte-check
+0/0 and build ok; the Tauri window remains unverifiable on this host. Conflict
+detection remains open.
 
 **R3.3 — Profiles. PARTIAL 2026-12-05.** New `lorebook-profile` crate layers
 global and library TOML, merges keys and views, preserves plugin sections;
@@ -377,8 +383,10 @@ kernel test; mutation breaks view merge. Keymap execution, pane layouts and a
 profile editor remain open.
 
 **R3.5 — Command history. PARTIAL 2026-12-05.** Registry ring + JSONL file
-via `LOREBOOK_COMMAND_HISTORY`, `core.history`, palette "recent" list. 1
-test; mutation removes the record call. Replay and a chain editor remain.
+via `LOREBOOK_COMMAND_HISTORY`, `core.history`, palette "recent" list; entries
+store their arguments and `core.replay {name?}` re-runs the last successful
+command. 2 tests; mutations remove the record call and null the stored args. A
+chain editor remains.
 
 **R3.4 — CLI, first slice. DONE 2026-12-05.** `crates/lorebook-cli` ships
 `lorebook query|scan|import|export`, all calling shared crate functions. A bad
