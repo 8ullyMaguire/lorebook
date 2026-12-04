@@ -117,7 +117,7 @@ It registers two commands as proof and as a health check:
 
 The Tauri shell loads `CorePlugin`, `LibraryPlugin` and `ScanPlugin` at startup
 and exposes `kernel_commands` and `kernel_invoke`. `lorebook.library` provides
-`LibraryService` and the six `library.*` commands; `lorebook.scan` declares the
+`LibraryService` and the seven `library.*` commands; `lorebook.scan` declares the
 `library` dependency and provides `scan.*`. Unloading core deactivates the whole
 chain, which is the test that the top of the graph is not special. Every Tauri
 library and scan command is now a one-line adapter over a command id.

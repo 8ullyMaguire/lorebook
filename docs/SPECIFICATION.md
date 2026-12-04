@@ -953,8 +953,8 @@ enforced in the interface is not enforced.
 
 **Direction 2026-12-05:** this table is the **feature inventory**, not the
 current execution order. The sequence is in `docs/ROADMAP.md` (R0-R6). M1-M3's
-backend is built; R0 is built except the live webview gate, R1 is the general
-library foundation, and M9/M12 are optional rather than core.
+backend is built; R0 is built except the live webview gate, R1 is active (the
+read-only slice is done), and M9/M12 are optional rather than core.
 
 Each is independently shippable, in dependency order, and the order is not
 preference. The three orderings that matter:

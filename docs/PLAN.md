@@ -1,7 +1,8 @@
 # Lorebook — Implementation Plan
 
 **Status:** M1-M3 **backend**, the **P0 plugin kernel**, and the **R0 custody
-wire** are built and verified, except the live webview gate. R1 is next. This
+wire** are built and verified, except the live webview gate. **R1 is active**;
+its read-only-library slice is done. This
 plan is the execution contract for P0, R0
 and M1-M3; later stages get a detail section before they start. The 2026-12-05
 direction is a general, configurable Calibre replacement; see
@@ -33,9 +34,9 @@ Verified by inspection and a test run on 2026-12-05. These are facts about the
 tree, not intentions.
 
 - Branch `m3-2-dedupe`, working tree clean at the R0 wire commit (2026-12-05).
-- **151 tests pass** (`cargo test --workspace`): 151 passed, 0 failed, 0
-  ignored. Kernel 9; library plugin 4; scan plugin 7; scan unit 22 + integration
-  28; app wiring 3; the rest are the M1-M3 suites.
+- **155 tests pass** (`cargo test --workspace`): 155 passed, 0 failed, 0
+  ignored. Kernel 9; library plugin 5; scan plugin 8; scan unit 22 + integration
+  28; app wiring 3; calibre interop 29; the rest are the M1-M3 suites.
 - `cargo clippy --workspace --all-targets` is warning-free; `svelte-check` is
   clean and the UI production build succeeds.
 - Crates existing: `lorebook-core` (types, BLAKE3 hashing),
@@ -66,6 +67,9 @@ tree, not intentions.
 - **R0 still missing:** a live webview check (M1.4). The locate-file action and
   the real `calibredb list` gate are built and recorded below. Everything else
   in R0's list is built.
+- **R1.1 is built:** read-only opens use SQLite's own flag, a 5s busy timeout,
+  and no additive-schema write. The library/scan plugins refuse writes, and the
+  UI shows the mode and hides write actions.
 
 ### What M1-M3 already give us, and what they do not
 
@@ -265,6 +269,44 @@ managed import with the title and author intact. Locate closed the same day:
 `locate_source` refuses a format change and, without `force`, a content-hash
 change; the UI's "locate file" action retries only after the user confirms the
 mismatch.
+
+---
+
+## R1.1 — Read-only libraries (DONE 2026-12-05)
+
+**Goal:** open a library on a NAS, a borrowed disk or a "look, don't touch"
+session without risking a write, and fail clearly if an action tries anyway.
+
+**Implementation:**
+
+- `crates/lorebook-calibre/src/lib.rs` — `open_library_read_only` uses
+  `OpenFlags::SQLITE_OPEN_READ_ONLY`, `query_only=ON`, a 5 s `busy_timeout`,
+  and still registers `title_sort`/`sortconcat` so `meta` reads. It does not
+  call `additive::apply`.
+- `Library` gained a `read_only` field, `open_read_only` and `is_read_only`.
+  `open_library` and `create_library` also set the busy timeout.
+- `lorebook.library` gained `open_with_mode`, `open_read_only` and
+  `library.read_only`; `library.open` accepts an optional `read_only`.
+- `lorebook.scan` calls `require_writable` in `scan.run`, `scan.resolve`,
+  `scan.locate`, `scan.import`, `scan.import_book` and `scan.adopt`; reads
+  stay allowed.
+- UI: a "read-only" checkbox in the chooser, a badge in the header, and hidden
+  scan/import/locate actions.
+
+**Verified:**
+
+```
+$ cargo test -p lorebook-calibre --test interop
+running 29 tests
+...
+test result: ok. 29 passed; 0 failed
+```
+
+The two new cases prove `PRAGMA query_only = 1`, `busy_timeout = 5000`, that a
+`list_books` read still works through `meta`, and that an `INSERT` is refused by
+SQLite. Plugin suites: `lorebook-library-plugin` 5/5 and `lorebook-scan-plugin`
+8/8; the scan test opens read-only and asserts `scan.run` fails with the
+read-only message while `scan.inbox` returns normally.
 
 ---
 

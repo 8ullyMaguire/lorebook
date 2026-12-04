@@ -2,7 +2,8 @@
 
 **Status:** direction, 2026-12-05. R0 is built except the live webview gate; the
 plugin kernel and the `lorebook.library` / `lorebook.scan` plugins are loaded by
-the Tauri shell. R1 is next. This
+the Tauri shell. R1 is active: read-only libraries and busy-timeout handling are
+done. This
 file owns product direction and stage order. `SPECIFICATION.md` owns the data
 model and the Calibre compatibility contract; `PLAN.md` owns the per-milestone
 implementation detail. Where this roadmap and the spec disagree, this file
@@ -211,10 +212,25 @@ passing; clippy clean; UI check and build clean.
 
 The locate-file action and the real-`calibredb` gate closed on 2026-12-05.
 
-### R1 — General library foundation
+### R1 — General library foundation (active)
 
 **Outcome:** a general user can import, edit, organize and package a library
 without opening Calibre.
+
+**R1.1 — Read-only libraries and lock behaviour. DONE 2026-12-05.**
+`open_library_read_only` opens with SQLite's own `SQLITE_OPEN_READ_ONLY` flag,
+sets `query_only=ON`, a 5s `busy_timeout`, and registers Calibre's SQL
+functions so the `meta` view still reads. It never applies the additive schema.
+`lorebook.library` exposes `library.open` with `read_only` and
+`library.read_only`; `lorebook.scan` refuses every write command with a
+product message while `scan.inbox` and `scan.missing` keep working. The UI has a
+read-only checkbox, a badge, and hides scan/import/locate. **Proof:**
+`cargo test -p lorebook-calibre --test interop` (29 passing, including a
+read-only write refusal and the busy timeout); `cargo test -p
+lorebook-library-plugin` (5) and `cargo test -p lorebook-scan-plugin` (8)
+cover the command surface.
+
+**Remaining R1:**
 
 - **Extraction crate.** New `lorebook-extract`: embedded metadata and covers
   for EPUB, MOBI/AZW3, PDF, CBZ (ComicInfo.xml) and TXT; format sniffing by
@@ -233,26 +249,22 @@ without opening Calibre.
   covers, subjects, language, free-text), rate limits, caching and per-field
   suggestions. Start with Open Library, Google Books (key), Hardcover, DNB,
   K10plus and LOC; the registry is the API, not a hardcoded menu.
-- **Library modes.** Multiple libraries, recent libraries, read-only open,
-  schema compatibility for Calibre v25-v28+, a migration harness, and Windows
-  path tests.
+- **Library modes.** Multiple libraries, recent libraries, schema compatibility
+  for Calibre v25-v28+, a migration harness, and Windows path tests. Read-only
+  open is done (R1.1); the rest is open.
 - **Performance baseline.** A 10k-book fixture, cold/warm query timings,
   import throughput, startup, and a committed baseline. The gate is set from
   the baseline, not invented.
 - **Distribution.** macOS/Windows/Linux x64 (and Linux aarch64) CI, signed
   builds, an update path, and a reproducible-build check.
-- **Commands, not new IPC.** The library, scan and import actions register into
-  the kernel from R0 onward. A Tauri command may be a thin adapter for an
-  existing frontend call, but the action itself has a stable command id and is
-  invokable from the CLI and the palette.
-- **Library plugin.** Move the open `Library` behind `lorebook.library`; the
-  existing Tauri library commands become adapters over its commands, not a
-  second state store.
+- **Commands, not new IPC.** New actions register into the kernel. A Tauri
+  command may be a thin adapter for an existing frontend call, but the action
+  itself has a stable command id and is invokable from the CLI and the palette.
 
 **Proof:** 100 mixed EPUB/PDF/CBZ files import with metadata and covers; a
 10k-book library opens and pages within the recorded baseline; Calibre opens
 every library the editor wrote; a read-only library rejects writes with a
-useful error; installers exist for the three platforms.
+useful error (achieved R1.1); installers exist for the three platforms.
 
 ### R2 — Calibre parity and discovery
 

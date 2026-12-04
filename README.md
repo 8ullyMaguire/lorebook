@@ -30,13 +30,14 @@ fanfiction-first manager. The fanfiction column set is a preset. See
 decisions recorded in §7.
 
 **M1-M3 backend, the plugin kernel, and the library and scan plugins are built.**
-151 tests pass. The active stage is **R0**: the custody wire now runs from a
-folder through the filename parser and dedupe into the inbox, and a managed
-import copies a file into the Calibre book layout, and a missing file can be
-located again. `calibredb` itself lists a managed import. The UI has scan, inbox,
-missing-file and locate views. What R0 still lacks is a live webview check;
-M1.4 remains environment-blocked because WebKitGTK does not paint under this
-Hyprland session.
+155 tests pass. **R0 is complete except the live webview gate**; **R1 is
+active** and its read-only-library slice is done. The custody wire runs from a
+folder through the filename parser and dedupe into the inbox, a managed
+import copies a file into the Calibre book layout, a missing file can be
+located again, and a read-only library refuses every write. `calibredb` itself
+lists a managed import. The UI has scan, inbox, missing-file, locate and
+read-only views. M1.4 remains environment-blocked because WebKitGTK does not
+paint under this Hyprland session.
 
 Done:
 - Open an existing Calibre library; create a new one Calibre can open.
@@ -72,13 +73,17 @@ Done:
   symlink as the no-copy option, and keeps `reference` as the explicit
   Lorebook-only mode. `scan.locate` heals a missing source only when the
   format matches and, unless forced, the bytes match the recorded hash.
+- Read-only libraries: `open_library_read_only` uses SQLite's own read-only
+  flag and a 5s busy timeout; the library and scan plugins refuse writes with
+  a product message and the UI marks the mode. Additive Lorebook tables are
+  not created just by opening a library for reading.
 
 Verified:
 - Our listing of a Calibre-created library is identical to `calibredb list` —
   same books, authors, tags, series, and the same article-stripped ordering.
 - A managed import is listed by Calibre 9.19's own `calibredb list`, title and
   author intact (`calibredb_lists_a_managed_import`).
-- 151 cargo tests, `svelte-check` clean, clippy clean across the workspace.
+- 155 cargo tests, `svelte-check` clean, clippy clean across the workspace.
 - 11 end-to-end checks against a real `calibre` binary, in both directions.
 - The duplicate-pair test is mutation-checked: removing the `pair_is_known`
   guard makes a rescan re-propose the same pair (`left: 1, right: 0`) and the
@@ -89,7 +94,7 @@ Verified:
 
 | claim | measured |
 |---|---|
-| 117 cargo tests (audit) | **117 passed, 0 failed, 0 ignored** on 2026-10-04; **151 passed** on 2026-12-05 after the plugin kernel, library/scan plugins, parser wiring, dedupe-to-inbox, import and UI work |
+| 117 cargo tests (audit) | **117 passed, 0 failed, 0 ignored** on 2026-10-04; **155 passed** on 2026-12-05 after the plugin kernel, library/scan plugins, parser wiring, dedupe-to-inbox, import and UI work |
 | clippy clean | `cargo clippy --workspace --all-targets`, no output |
 | tree clean | 0 modified |
 
@@ -164,7 +169,7 @@ Done:
   "through" would be to drop a file the user still has. The loser keeps its own
   path, hash, kind and state when it does move.
 
-Verified: 151 cargo tests, clippy clean across the workspace, and the 11-check
+Verified: 155 cargo tests, clippy clean across the workspace, and the 11-check
 real-Calibre interop suite still passes.
 
 **The bug that was hiding under two broken tests.** `calibre_schema.sql` never
@@ -231,7 +236,7 @@ fixtures/                  a real Calibre 9.15 metadata.db, used by the tests
 
 ```sh
 cargo build
-cargo test          # 151 tests, no external dependencies needed
+cargo test          # 155 tests, no external dependencies needed
 ```
 
 The end-to-end interop test needs `calibre` on `PATH` and exits 77 (skip)
