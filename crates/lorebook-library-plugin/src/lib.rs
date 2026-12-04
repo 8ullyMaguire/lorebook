@@ -356,8 +356,8 @@ impl LibraryService {
         self.with_library(|library| lorebook_calibre::list_custom_columns(library.conn()))
     }
 
-    /// Create a Calibre custom column and its tables. Composite columns are
-    /// refused until the template language lands in R2.
+    /// Create a Calibre custom column. Composite columns take a template and
+    /// have no value table; every other datatype creates its tables.
     pub fn create_column(
         &self,
         label: &str,
@@ -365,19 +365,29 @@ impl LibraryService {
         datatype: &str,
         multiple: bool,
         enum_values: &[String],
+        template: Option<&str>,
     ) -> Result<i64, LibraryError> {
         if self.is_read_only()? {
             return Err(LibraryError::ReadOnly);
         }
         self.with_library(|library| {
-            lorebook_calibre::create_custom_column(
-                library.conn(),
-                label,
-                name,
-                datatype,
-                multiple,
-                enum_values,
-            )
+            if datatype.eq_ignore_ascii_case("composite") {
+                let template = template.ok_or_else(|| {
+                    lorebook_calibre::CalibreError::Invalid(
+                        "composite columns need a template".into(),
+                    )
+                })?;
+                lorebook_calibre::create_composite_column(library.conn(), label, name, template)
+            } else {
+                lorebook_calibre::create_custom_column(
+                    library.conn(),
+                    label,
+                    name,
+                    datatype,
+                    multiple,
+                    enum_values,
+                )
+            }
         })
     }
 
@@ -990,8 +1000,20 @@ impl Plugin for LibraryPlugin {
                         .transpose()
                         .map_err(|e| CommandError::InvalidArgs(format!("enumValues: {e}")))?
                         .unwrap_or_default();
+                    let template = invocation
+                        .args
+                        .get("template")
+                        .and_then(serde_json::Value::as_str)
+                        .map(str::to_string);
                     library
-                        .create_column(&label, &name, &datatype, multiple, &enum_values)
+                        .create_column(
+                            &label,
+                            &name,
+                            &datatype,
+                            multiple,
+                            &enum_values,
+                            template.as_deref(),
+                        )
                         .map(|id| json!({"id": id}))
                         .map_err(command_error)
                 }

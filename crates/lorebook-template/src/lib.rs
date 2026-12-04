@@ -1,0 +1,381 @@
+//! A deliberately small template language.
+//!
+//! Calibre's template language is a programming language; this is the subset
+//! composite columns and display templates need: literal text, `{field}`,
+//! `{field:function(args)}`, `{field:number-format}` and `{{`/`}}` escapes.
+//! Functions live in a fixed registry validated at parse time, so a typo is an
+//! error when the column is created, not an empty cell later.
+//!
+//! Numeric format: `{series_index:0>2.0f}` means fill `0`, align right, width 2,
+//! zero decimals, float. `{rating:>3}` means spaces, right, width 3, integer.
+
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+
+#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+pub enum TemplateError {
+    #[error("unclosed placeholder at byte {0}")]
+    Unclosed(usize),
+    #[error("empty placeholder")]
+    Empty,
+    #[error("unknown function {0:?}")]
+    UnknownFunction(String),
+    #[error("bad function arguments for {0:?}")]
+    BadArguments(String),
+    #[error("bad number format {0:?}")]
+    BadFormat(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+enum Segment {
+    Text(String),
+    Field { name: String, spec: Option<String> },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Template {
+    segments: Vec<Segment>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Align {
+    Left,
+    Right,
+}
+
+impl Template {
+    pub fn parse(input: &str) -> Result<Self, TemplateError> {
+        let mut segments = Vec::new();
+        let mut text = String::new();
+        let mut chars = input.char_indices().peekable();
+        while let Some((at, c)) = chars.next() {
+            match c {
+                '{' => {
+                    if matches!(chars.peek(), Some((_, '{'))) {
+                        chars.next();
+                        text.push('{');
+                        continue;
+                    }
+                    if !text.is_empty() {
+                        segments.push(Segment::Text(std::mem::take(&mut text)));
+                    }
+                    let mut body = String::new();
+                    let mut closed = false;
+                    for (_, body_char) in chars.by_ref() {
+                        if body_char == '}' {
+                            closed = true;
+                            break;
+                        }
+                        if body_char == '{' {
+                            return Err(TemplateError::Unclosed(at));
+                        }
+                        body.push(body_char);
+                    }
+                    if !closed {
+                        return Err(TemplateError::Unclosed(at));
+                    }
+                    let body = body.trim();
+                    if body.is_empty() {
+                        return Err(TemplateError::Empty);
+                    }
+                    let (name, spec) = match body.split_once(':') {
+                        Some((name, spec)) => (name.trim(), Some(spec.trim().to_string())),
+                        None => (body, None),
+                    };
+                    if name.is_empty() {
+                        return Err(TemplateError::Empty);
+                    }
+                    if let Some(spec) = spec.as_deref() {
+                        validate_spec(spec)?;
+                    }
+                    segments.push(Segment::Field {
+                        name: name.to_string(),
+                        spec,
+                    });
+                }
+                '}' => {
+                    if matches!(chars.peek(), Some((_, '}'))) {
+                        chars.next();
+                    }
+                    text.push('}');
+                }
+                _ => text.push(c),
+            }
+        }
+        if !text.is_empty() {
+            segments.push(Segment::Text(text));
+        }
+        Ok(Template { segments })
+    }
+
+    pub fn render(&self, context: &HashMap<String, String>) -> String {
+        let mut out = String::new();
+        for segment in &self.segments {
+            match segment {
+                Segment::Text(text) => out.push_str(text),
+                Segment::Field { name, spec } => {
+                    let value = context.get(name).map(String::as_str).unwrap_or("");
+                    out.push_str(&apply_spec(value, spec.as_deref()));
+                }
+            }
+        }
+        out
+    }
+}
+
+fn validate_spec(spec: &str) -> Result<(), TemplateError> {
+    for part in spec.split('|') {
+        let part = part.trim();
+        if part.is_empty() {
+            return Err(TemplateError::BadFormat(spec.to_string()));
+        }
+        if let Some((name, args)) = parse_call(part) {
+            if !is_function(name) {
+                return Err(TemplateError::UnknownFunction(name.to_string()));
+            }
+            validate_args(name, args)?;
+        } else {
+            parse_number_format(part)?;
+        }
+    }
+    Ok(())
+}
+
+fn is_function(name: &str) -> bool {
+    matches!(
+        name,
+        "uppercase"
+            | "lowercase"
+            | "titlecase"
+            | "capitalize"
+            | "trim"
+            | "substr"
+            | "default"
+            | "ifempty"
+            | "round"
+    )
+}
+
+fn parse_call(part: &str) -> Option<(&str, &str)> {
+    let open = part.find('(')?;
+    if !part.ends_with(')') {
+        return None;
+    }
+    Some((part[..open].trim(), &part[open + 1..part.len() - 1]))
+}
+
+fn validate_args(name: &str, args: &str) -> Result<(), TemplateError> {
+    let args: Vec<&str> = split_args(args);
+    let ok = match name {
+        "substr" => args.len() == 2 && args.iter().all(|a| a.parse::<usize>().is_ok()),
+        "round" => args.len() == 1 && args[0].parse::<usize>().is_ok(),
+        "default" | "ifempty" => args.len() == 1,
+        _ => args.is_empty(),
+    };
+    if ok {
+        Ok(())
+    } else {
+        Err(TemplateError::BadArguments(name.to_string()))
+    }
+}
+
+fn split_args(args: &str) -> Vec<&str> {
+    if args.trim().is_empty() {
+        return Vec::new();
+    }
+    args.split(',').map(str::trim).collect()
+}
+
+fn apply_spec(value: &str, spec: Option<&str>) -> String {
+    let Some(spec) = spec else {
+        return value.to_string();
+    };
+    let mut out = value.to_string();
+    for part in spec.split('|') {
+        let part = part.trim();
+        if let Some((name, args)) = parse_call(part) {
+            let args = split_args(args);
+            out = apply_function(&out, name, &args);
+        } else if let Ok(format) = parse_number_format(part) {
+            out = format_number(&out, &format);
+        }
+    }
+    out
+}
+
+fn apply_function(value: &str, name: &str, args: &[&str]) -> String {
+    match name {
+        "uppercase" => value.to_uppercase(),
+        "lowercase" => value.to_lowercase(),
+        "titlecase" => value
+            .split_whitespace()
+            .map(capitalize)
+            .collect::<Vec<_>>()
+            .join(" "),
+        "capitalize" => capitalize(value),
+        "trim" => value.trim().to_string(),
+        "substr" => {
+            let start = args[0].parse::<usize>().unwrap_or(0);
+            let len = args[1].parse::<usize>().unwrap_or(0);
+            value.chars().skip(start).take(len).collect()
+        }
+        "default" | "ifempty" => {
+            if value.trim().is_empty() {
+                unquote(args[0]).to_string()
+            } else {
+                value.to_string()
+            }
+        }
+        "round" => {
+            let digits = args[0].parse::<usize>().unwrap_or(0);
+            match value.parse::<f64>() {
+                Ok(number) => format!("{number:.digits$}"),
+                Err(_) => value.to_string(),
+            }
+        }
+        _ => value.to_string(),
+    }
+}
+
+fn unquote(value: &str) -> &str {
+    value
+        .strip_prefix('"')
+        .and_then(|v| v.strip_suffix('"'))
+        .or_else(|| value.strip_prefix('\'').and_then(|v| v.strip_suffix('\'')))
+        .unwrap_or(value)
+}
+
+fn capitalize(value: &str) -> String {
+    let mut chars = value.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+        None => String::new(),
+    }
+}
+
+#[derive(Debug)]
+struct NumberFormat {
+    fill: char,
+    align: Align,
+    width: usize,
+    precision: Option<usize>,
+    float: bool,
+}
+
+fn parse_number_format(spec: &str) -> Result<NumberFormat, TemplateError> {
+    let (fill, align, rest) = if let Some(at) = spec.find(['<', '>']) {
+        let fill = spec[..at].chars().next().unwrap_or(' ');
+        let align = if spec[at..].starts_with('<') {
+            Align::Left
+        } else {
+            Align::Right
+        };
+        (fill, align, &spec[at + 1..])
+    } else {
+        (' ', Align::Right, spec)
+    };
+    let (number_part, float) = match rest.strip_suffix(['f', 'g']) {
+        Some(part) => (part, true),
+        None => (rest, false),
+    };
+    let (width, precision) = match number_part.split_once('.') {
+        Some((width, precision)) => (width, Some(precision)),
+        None => (number_part, None),
+    };
+    let width = width
+        .parse::<usize>()
+        .map_err(|_| TemplateError::BadFormat(spec.to_string()))?;
+    let precision = precision
+        .map(|p| p.parse::<usize>())
+        .transpose()
+        .map_err(|_| TemplateError::BadFormat(spec.to_string()))?;
+    Ok(NumberFormat {
+        fill,
+        align,
+        width,
+        precision,
+        float,
+    })
+}
+
+fn format_number(value: &str, format: &NumberFormat) -> String {
+    let number = match value.parse::<f64>() {
+        Ok(number) if number.is_finite() => number,
+        _ => return value.to_string(),
+    };
+    let mut out = match format.precision {
+        Some(precision) => format!("{number:.precision$}"),
+        None if format.float => number.to_string(),
+        None => format!("{number:.0}"),
+    };
+    if out.chars().count() < format.width {
+        let pad = format.width - out.chars().count();
+        let fill: String = std::iter::repeat_n(format.fill, pad).collect();
+        out = match format.align {
+            Align::Left => format!("{out}{fill}"),
+            Align::Right => format!("{fill}{out}"),
+        };
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ctx() -> HashMap<String, String> {
+        HashMap::from([
+            ("title".into(), "dune messiah".into()),
+            ("series_index".into(), "1".into()),
+            ("series".into(), "".into()),
+        ])
+    }
+
+    #[test]
+    fn literal_and_field_render() {
+        let t = Template::parse("Title: {title}").unwrap();
+        assert_eq!(t.render(&ctx()), "Title: dune messiah");
+    }
+
+    #[test]
+    fn functions_chain_and_titlecase() {
+        let t = Template::parse("{title:titlecase()}").unwrap();
+        assert_eq!(t.render(&ctx()), "Dune Messiah");
+        let t = Template::parse("{title:uppercase()|substr(0,4)}").unwrap();
+        assert_eq!(t.render(&ctx()), "DUNE");
+    }
+
+    #[test]
+    fn default_covers_an_empty_field() {
+        let t = Template::parse("{series:default(\"standalone\")}").unwrap();
+        assert_eq!(t.render(&ctx()), "standalone");
+    }
+
+    #[test]
+    fn number_formats_pad_and_round() {
+        let t = Template::parse("{series_index:0>2.0f}").unwrap();
+        assert_eq!(t.render(&ctx()), "01");
+        let t = Template::parse("{series_index:>3.2f}").unwrap();
+        assert_eq!(t.render(&ctx()), "1.00");
+    }
+
+    #[test]
+    fn literal_braces_are_escaped() {
+        let t = Template::parse("{{title}} = {title}").unwrap();
+        assert_eq!(t.render(&ctx()), "{title} = dune messiah");
+    }
+
+    #[test]
+    fn bad_templates_are_errors_at_parse_time() {
+        assert_eq!(
+            Template::parse("{title").unwrap_err(),
+            TemplateError::Unclosed(0)
+        );
+        assert_eq!(Template::parse("{}").unwrap_err(), TemplateError::Empty);
+        assert!(matches!(
+            Template::parse("{title:nosuch()}").unwrap_err(),
+            TemplateError::UnknownFunction(_)
+        ));
+        assert!(Template::parse("{title:0>x}").is_err());
+    }
+}

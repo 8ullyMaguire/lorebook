@@ -1,6 +1,6 @@
 # Lorebook — what is left
 
-**As of 2026-12-05.** Branch `m3-2-dedupe`, 203 workspace tests pass, clippy
+**As of 2026-12-05.** Branch `m3-2-dedupe`, 211 workspace tests pass, clippy
 clean, `svelte-check` clean, UI build succeeds. R0 is complete except the live
 webview gate; R1.1 (read-only libraries), R1.2 (extraction and covers) and R1.3
 (the book editor) are done.
@@ -80,6 +80,9 @@ direction and stage definitions; `docs/PLAN.md` owns the detail and evidence;
       off-thread indexing and per-book progress are open.
 - [ ] Template language with a fixed function registry: composite columns,
       display templates, save-to-disk, metadata mapping, chain steps.
+      **Partial:** parser/renderer, composite columns and the column UI are
+      done; conditionals, the full registry, display templates and
+      save-to-disk are open.
 - [ ] Tag browser with hierarchy, counts, `count`/`tag` combine modes; column
       colouring; virtual libraries as saved queries with counts. **Partial:**
       six facets with counts and dot-depth, UI browser and virtual-library

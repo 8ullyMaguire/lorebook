@@ -1910,6 +1910,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "lorebook-core",
+ "lorebook-template",
  "rusqlite",
  "serde",
  "serde_json",
@@ -2024,6 +2025,14 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "tracing",
+]
+
+[[package]]
+name = "lorebook-template"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

@@ -155,12 +155,13 @@ class LibraryStore {
     name: string,
     datatype: string,
     multiple = false,
-    enumValues: string[] = []
+    enumValues: string[] = [],
+    template?: string
   ): Promise<number | null> {
     this.loading = true;
     this.error = null;
     try {
-      const report = await api.createColumn(label, name, datatype, multiple, enumValues);
+      const report = await api.createColumn(label, name, datatype, multiple, enumValues, template);
       await this.loadColumns();
       return report.id;
     } catch (e) {

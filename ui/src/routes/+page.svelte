@@ -25,7 +25,7 @@
   let mergePreview = $state<MergePreview | null>(null);
   let customValues = $state<Record<string, unknown>>({});
   let columnsOpen = $state(false);
-  let columnForm = $state({ label: '', name: '', datatype: 'text', multiple: false, enumValues: '' });
+  let columnForm = $state({ label: '', name: '', datatype: 'text', multiple: false, enumValues: '', template: '' });
   let metadataProvider = $state('openlibrary');
   let recent = $state<string[]>([]);
   let searchQuery = $state('');
@@ -426,10 +426,11 @@
       columnForm.name,
       columnForm.datatype,
       columnForm.multiple,
-      enums
+      enums,
+      columnForm.template || undefined
     );
     if (id !== null) {
-      columnForm = { label: '', name: '', datatype: 'text', multiple: false, enumValues: '' };
+      columnForm = { label: '', name: '', datatype: 'text', multiple: false, enumValues: '', template: '' };
     }
   }
 
@@ -725,10 +726,17 @@
                 <option value="datetime">datetime</option>
                 <option value="comments">comments</option>
                 <option value="enumeration">enumeration</option>
+                <option value="composite">composite</option>
               </select>
             </label>
-            <label class="check"><input type="checkbox" bind:checked={columnForm.multiple} /> multiple (text)</label>
-            <label>allowed values <input bind:value={columnForm.enumValues} placeholder="draft, final" /></label>
+            {#if columnForm.datatype === 'composite'}
+              <label>
+                template <input bind:value={columnForm.template} placeholder={'{title:uppercase()}'} required />
+              </label>
+            {:else}
+              <label class="check"><input type="checkbox" bind:checked={columnForm.multiple} /> multiple (text)</label>
+              <label>allowed values <input bind:value={columnForm.enumValues} placeholder="draft, final" /></label>
+            {/if}
             <button type="submit" disabled={library.loading}>create column</button>
           </form>
         {/if}

@@ -1117,3 +1117,54 @@ fn full_text_search_is_a_kernel_command_with_status() {
     assert!(page["hits"].as_array().unwrap().is_empty());
     assert!(commands.invoke("fts.search", json!({"query": ""})).is_err());
 }
+
+#[test]
+fn composite_columns_are_a_kernel_command_with_a_template() {
+    let dir = tempfile::tempdir().unwrap();
+    let kernel = kernel_with_library();
+    let commands = kernel
+        .require_service::<CommandRegistry>("commands")
+        .unwrap();
+    let path = dir.path().join("Composite");
+    commands
+        .invoke("library.create", json!({"path": path.to_string_lossy()}))
+        .unwrap();
+
+    let created = commands
+        .invoke(
+            "column.create",
+            json!({
+                "label": "label",
+                "name": "Label",
+                "datatype": "composite",
+                "template": "{title:uppercase()} [{series_index:0>2.0f}]"
+            }),
+        )
+        .unwrap();
+    assert!(created["id"].as_i64().unwrap() > 0);
+    let columns = commands.invoke("column.list", json!({})).unwrap();
+    let column = columns["columns"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["label"] == "label")
+        .unwrap();
+    assert_eq!(column["datatype"], "composite");
+    assert_eq!(
+        column["template"],
+        "{title:uppercase()} [{series_index:0>2.0f}]"
+    );
+
+    assert!(commands
+        .invoke(
+            "column.create",
+            json!({"label": "bad", "name": "Bad", "datatype": "composite"})
+        )
+        .is_err());
+    assert!(commands
+        .invoke(
+            "column.create",
+            json!({"label": "bad2", "name": "Bad", "datatype": "composite", "template": "{title"})
+        )
+        .is_err());
+}

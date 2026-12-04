@@ -269,6 +269,7 @@ fn create_column(
     datatype: String,
     multiple: bool,
     enum_values: Vec<String>,
+    template: Option<String>,
     state: State<AppState>,
 ) -> IpcResult<serde_json::Value> {
     invoke(
@@ -279,7 +280,8 @@ fn create_column(
             "name": name,
             "datatype": datatype,
             "multiple": multiple,
-            "enumValues": enum_values
+            "enumValues": enum_values,
+            "template": template
         }),
     )
 }

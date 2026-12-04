@@ -36,8 +36,8 @@ tree, not intentions.
 
 - Branch `m3-2-dedupe`. The R1.2 extraction slice is committed with this plan
   update (2026-12-05).
-- **203 tests pass** (`cargo test --workspace`): 203 passed, 0 failed, 0
-  ignored. Kernel 9; library plugin 21; metadata 7; scan plugin 8; scan unit 22 + integration
+- **211 tests pass** (`cargo test --workspace`): 211 passed, 0 failed, 0
+  ignored. Kernel 9; library plugin 22; metadata 7; scan plugin 8; template 6; scan unit 22 + integration
   32; extract 9; app wiring 3; calibre interop 29; the rest are the M1-M3
   suites.
 - `cargo clippy --workspace --all-targets` is warning-free; `svelte-check` is
@@ -274,6 +274,34 @@ managed import with the title and author intact. Locate closed the same day:
 `locate_source` refuses a format change and, without `force`, a content-hash
 change; the UI's "locate file" action retries only after the user confirms the
 mismatch.
+
+---
+
+## R2.4 — Template language and composite columns (PARTIAL 2026-12-05)
+
+`lorebook-template` is a fixed-registry language: literal text, `{field}`,
+`{field:function(args)}` chains with `|`, numeric formats such as
+`0>2.0f`, and `{{`/`}}` escapes. The registry is uppercase, lowercase,
+titlecase, capitalize, trim, substr, default/ifempty and round. Templates are
+validated at parse time, so an unknown function or bad format is an error
+before anything is stored.
+
+`create_composite_column` writes a Calibre composite `custom_columns` row
+with `display.composite_template` and no value table, exactly Calibre's shape.
+`custom_values` renders the template per book from the `meta` view. The column
+manager gains a composite datatype and template field.
+
+**Proof:** `cargo test -p lorebook-template` → 6 passed;
+`cargo test -p lorebook-calibre --test composite` → 1 passed; the kernel
+command test `composite_columns_are_a_kernel_command_with_a_template` → 1
+passed; full workspace 211 passed, clippy clean, svelte-check 0/0, UI build
+ok. Mutation: removing the parse-before-insert makes the invalid-template
+assertion fail; restored.
+
+**Still open:** conditionals/loops in templates, the rest of Calibre's
+function registry, display templates on built-in columns, save-to-disk
+templates and metadata mapping. Composite columns exist and render; the
+template language is not complete.
 
 ---
 

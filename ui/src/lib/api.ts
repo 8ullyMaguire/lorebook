@@ -227,6 +227,7 @@ export interface CustomColumn {
   editable: boolean;
   normalized: boolean;
   enumValues: string[];
+  template: string | null;
 }
 
 export function listColumns(): Promise<{ columns: CustomColumn[] }> {
@@ -238,14 +239,16 @@ export function createColumn(
   name: string,
   datatype: string,
   multiple: boolean,
-  enumValues: string[]
+  enumValues: string[],
+  template?: string
 ): Promise<{ id: number }> {
   return invoke<{ id: number }>('create_column', {
     label,
     name,
     datatype,
     multiple,
-    enumValues
+    enumValues,
+    template: template ?? null
   });
 }
 

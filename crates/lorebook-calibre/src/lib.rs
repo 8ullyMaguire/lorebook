@@ -1462,6 +1462,8 @@ pub struct CustomColumn {
     pub normalized: bool,
     /// Enumeration columns only: the allowed values from `display`.
     pub enum_values: Vec<String>,
+    /// Composite columns only: the template from `display.composite_template`.
+    pub template: Option<String>,
 }
 
 fn custom_table_names(id: i64) -> (String, String) {
@@ -1533,6 +1535,11 @@ pub fn list_custom_columns(conn: &Connection) -> Result<Vec<CustomColumn>> {
     for row in rows {
         let (id, label, name, datatype, is_multiple, editable, normalized, display) =
             row.map_err(|e| CalibreError::Sql(format!("custom column row: {e}")))?;
+        let display_json = serde_json::from_str::<serde_json::Value>(&display).unwrap_or_default();
+        let template = display_json
+            .get("composite_template")
+            .and_then(|value| value.as_str())
+            .map(str::to_string);
         let enum_values = serde_json::from_str::<serde_json::Value>(&display)
             .ok()
             .and_then(|value| value.get("enum_values").cloned())
@@ -1553,6 +1560,7 @@ pub fn list_custom_columns(conn: &Connection) -> Result<Vec<CustomColumn>> {
             editable,
             normalized,
             enum_values,
+            template,
         });
     }
     Ok(out)
@@ -1707,6 +1715,95 @@ pub fn create_custom_column(
     Ok(id)
 }
 
+/// Create a Calibre composite column. Composite columns have no value table:
+/// the value is computed from `display.composite_template` on read, which is
+/// why the template is validated before the row is inserted.
+pub fn create_composite_column(
+    conn: &Connection,
+    label: &str,
+    name: &str,
+    template: &str,
+) -> Result<i64> {
+    validate_column_label(label)?;
+    if name.trim().is_empty() {
+        return Err(CalibreError::Invalid("column name is empty".into()));
+    }
+    lorebook_template::Template::parse(template)
+        .map_err(|e| CalibreError::Invalid(format!("composite template: {e}")))?;
+    let display = serde_json::json!({ "composite_template": template });
+    conn.execute(
+        "INSERT INTO custom_columns
+            (label, name, datatype, is_multiple, editable, display, normalized)
+         VALUES (?1, ?2, 'composite', 0, 1, ?3, 0)",
+        params![label, name.trim(), display.to_string()],
+    )
+    .map_err(|e| CalibreError::Sql(format!("insert composite column: {e}")))?;
+    Ok(conn.last_insert_rowid())
+}
+
+/// Build the context a composite template sees for one book. Values are
+/// strings because that is what a template renders; `series_index` keeps its
+/// numeric form for numeric format specs.
+fn template_context(
+    conn: &Connection,
+    book: i64,
+) -> Result<std::collections::HashMap<String, String>> {
+    let row = conn
+        .query_row(
+            "SELECT title, coalesce(authors,''), coalesce(series,''),
+                    series_index, coalesce(tags,''), coalesce(publisher,''),
+                    coalesce(comments,''), coalesce(formats,''), coalesce(pubdate,''),
+                    coalesce(timestamp,''), id
+             FROM meta WHERE id = ?1",
+            params![book],
+            |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, f64>(3)?,
+                    r.get::<_, String>(4)?,
+                    r.get::<_, String>(5)?,
+                    r.get::<_, String>(6)?,
+                    r.get::<_, String>(7)?,
+                    r.get::<_, String>(8)?,
+                    r.get::<_, String>(9)?,
+                    r.get::<_, i64>(10)?,
+                ))
+            },
+        )
+        .optional()
+        .map_err(|e| CalibreError::Sql(format!("template context for {book}: {e}")))?;
+    let mut context = std::collections::HashMap::new();
+    if let Some((
+        title,
+        authors,
+        series,
+        series_index,
+        tags,
+        publisher,
+        comments,
+        formats,
+        pubdate,
+        timestamp,
+        id,
+    )) = row
+    {
+        context.insert("title".into(), title);
+        context.insert("authors".into(), authors);
+        context.insert("series".into(), series);
+        context.insert("series_index".into(), series_index.to_string());
+        context.insert("tags".into(), tags);
+        context.insert("publisher".into(), publisher);
+        context.insert("comments".into(), comments);
+        context.insert("formats".into(), formats);
+        context.insert("pubdate".into(), pubdate);
+        context.insert("timestamp".into(), timestamp);
+        context.insert("id".into(), id.to_string());
+    }
+    Ok(context)
+}
+
 /// Calibre removes custom-column tables on the next metadata-db upgrade; doing
 /// it here would leave rows and views behind if the app stopped halfway.
 pub fn delete_custom_column(conn: &Connection, label: &str) -> Result<bool> {
@@ -1734,6 +1831,18 @@ pub fn custom_values(
     use serde_json::Value;
     let mut out = serde_json::Map::new();
     for column in list_custom_columns(conn)? {
+        if column.datatype == "composite" {
+            if let Some(template) = column.template.as_deref() {
+                if let Ok(template) = lorebook_template::Template::parse(template) {
+                    let context = template_context(conn, book)?;
+                    out.insert(
+                        column.label.clone(),
+                        Value::String(template.render(&context)),
+                    );
+                }
+            }
+            continue;
+        }
         let (table, link_table) = custom_table_names(column.id);
         if column.normalized {
             let extra = if column.datatype == "series" {
