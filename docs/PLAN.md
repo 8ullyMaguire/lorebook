@@ -36,7 +36,7 @@ tree, not intentions.
 
 - Branch `m3-2-dedupe`. The R1.2 extraction slice is committed with this plan
   update (2026-12-05).
-- **251 tests pass** (`cargo test --workspace`): 213 passed, 0 failed, 0
+- **252 tests pass** (`cargo test --workspace`): 213 passed, 0 failed, 0
   ignored. Kernel 9; library plugin 23; CLI 2; profile 5; OPDS 3; builtins 2; reading 1; chapters 1; conversion 1; undo 1; chains 1; WASM 5; metadata exchange 1; EPUB split/merge 1; backfill 1; book text 2; save-to-disk 1; metadata 7; scan plugin 8; template 6; scan unit 22 + integration
   32; extract 9; app wiring 3; calibre interop 29; the rest are the M1-M3
   suites.
@@ -1649,3 +1649,13 @@ completes it, Escape cancels, and a timeout clears the prefix. Single-key
 bindings keep their existing path.
 
 **Proof:** svelte-check 0/0 and the UI build pass; no Rust changed.
+
+## R3.5b — Replay (2026-12-05)
+
+History entries now carry their argument object, and `core.replay {name?}`
+re-runs the most recent successful non-replay command (optionally filtered by
+name) through the same registry, so replay is not a second execution path.
+
+**Proof:** `cargo test -p lorebook-kernel core_replay` → 1 passed: `test.echo
+{"n":1}` runs twice via replay and a third time by name. Workspace 252 passed,
+clippy clean. Mutation stores null arguments and the replay result mismatches.

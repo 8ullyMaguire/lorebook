@@ -535,3 +535,34 @@ fn command_specs_declare_undo_and_permissions_and_invoke_as_enforces_them() {
         .invoke("test.write", serde_json::json!({}))
         .unwrap();
 }
+
+#[test]
+fn core_replay_reruns_the_last_successful_command_with_its_arguments() {
+    let kernel = Kernel::new();
+    kernel.load(Arc::new(CorePlugin)).unwrap();
+    let commands = kernel
+        .require_service::<CommandRegistry>("commands")
+        .unwrap();
+    let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counter = calls.clone();
+    commands
+        .register(CommandSpec::new("test.echo", "echo"), move |invocation| {
+            counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(invocation.args)
+        })
+        .unwrap();
+    commands
+        .invoke("test.echo", serde_json::json!({"n": 1}))
+        .unwrap();
+    let replayed = commands
+        .invoke("core.replay", serde_json::json!({}))
+        .unwrap();
+    assert_eq!(replayed, serde_json::json!({"n": 1}));
+    assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 2);
+
+    let named = commands
+        .invoke("core.replay", serde_json::json!({"name": "test.echo"}))
+        .unwrap();
+    assert_eq!(named, serde_json::json!({"n": 1}));
+    assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 3);
+}

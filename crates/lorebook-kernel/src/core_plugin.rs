@@ -51,6 +51,30 @@ impl Plugin for CorePlugin {
             },
         )?;
 
+        let commands_for_replay = commands.clone();
+        commands.register(
+            CommandSpec::new("core.replay", "Replay the last successful command")
+                .arg("name", false),
+            move |invocation| {
+                let requested = invocation
+                    .args
+                    .get("name")
+                    .and_then(serde_json::Value::as_str);
+                let history = commands_for_replay.history(50);
+                let entry = history
+                    .iter()
+                    .rev()
+                    .find(|entry| {
+                        entry.ok
+                            && entry.name != "core.replay"
+                            && requested.is_none_or(|name| entry.name == name)
+                    })
+                    .ok_or_else(|| crate::CommandError::Handler("nothing to replay".into()))?;
+                let (name, args) = (entry.name.clone(), entry.args.clone());
+                commands_for_replay.invoke(&name, args)
+            },
+        )?;
+
         ctx.provide("events", EventBus::new())?;
         ctx.provide("config", ConfigStore::new())?;
         Ok(())

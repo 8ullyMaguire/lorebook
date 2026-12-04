@@ -133,6 +133,8 @@ pub struct CommandHistoryEntry {
     pub ok: bool,
     #[serde(default)]
     pub error: Option<String>,
+    #[serde(default)]
+    pub args: Value,
 }
 
 /// The command registry. It is a service, not a global; loading a second one is
@@ -177,7 +179,7 @@ impl CommandRegistry {
         history[start..].to_vec()
     }
 
-    fn record(&self, name: &str, result: &Result<Value, CommandError>) {
+    fn record(&self, name: &str, args: &Value, result: &Result<Value, CommandError>) {
         let entry = CommandHistoryEntry {
             name: name.to_string(),
             at_ms: std::time::SystemTime::now()
@@ -186,6 +188,7 @@ impl CommandRegistry {
                 .unwrap_or_default(),
             ok: result.is_ok(),
             error: result.as_ref().err().map(ToString::to_string),
+            args: args.clone(),
         };
         {
             let mut history = self
@@ -297,8 +300,8 @@ impl CommandRegistry {
             }
             registered.handler.clone()
         };
-        let result = handler(CommandInvocation { args });
-        self.record(name, &result);
+        let result = handler(CommandInvocation { args: args.clone() });
+        self.record(name, &args, &result);
         result
     }
 }
