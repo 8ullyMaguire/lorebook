@@ -364,7 +364,12 @@ search grammar cases match the spec; a 10k-book FTS query returns snippets
 within the baseline; a composite column recalculates when a dependency changes;
 Calibre still opens the library.
 
-### R3 — The configurable surface
+#**R3.4 — CLI, first slice. DONE 2026-12-05.** `crates/lorebook-cli` ships
+`lorebook query|scan|import|export`, all calling shared crate functions. A bad
+query exits non-zero. 2 CLI tests; mutation disables numeric validation. 215
+workspace tests.
+
+## R3 — The configurable surface
 
 **Outcome:** a user can reshape the app without writing code.
 

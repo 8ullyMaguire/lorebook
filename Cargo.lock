@@ -1920,6 +1920,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "lorebook-cli"
+version = "0.1.0"
+dependencies = [
+ "lorebook-calibre",
+ "lorebook-scan",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "lorebook-core"
 version = "0.1.0"
 dependencies = [

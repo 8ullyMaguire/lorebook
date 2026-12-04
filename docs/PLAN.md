@@ -36,8 +36,8 @@ tree, not intentions.
 
 - Branch `m3-2-dedupe`. The R1.2 extraction slice is committed with this plan
   update (2026-12-05).
-- **213 tests pass** (`cargo test --workspace`): 213 passed, 0 failed, 0
-  ignored. Kernel 9; library plugin 23; metadata 7; scan plugin 8; template 6; scan unit 22 + integration
+- **215 tests pass** (`cargo test --workspace`): 213 passed, 0 failed, 0
+  ignored. Kernel 9; library plugin 23; CLI 2; metadata 7; scan plugin 8; template 6; scan unit 22 + integration
   32; extract 9; app wiring 3; calibre interop 29; the rest are the M1-M3
   suites.
 - `cargo clippy --workspace --all-targets` is warning-free; `svelte-check` is
@@ -1249,3 +1249,32 @@ code, with the same shape as M1 and M2: goal, exact files, complete code, a
 verification command with expected output per step, a completion gate, and the
 commit/tag to use. The plan is a living document; a milestone whose plan is
 written after the code is a milestone whose design was settled by accident.
+
+## R3.4 — CLI, first slice (PARTIAL 2026-12-05)
+
+`crates/lorebook-cli` installs a `lorebook` binary with four commands:
+`query` (the same compiler the UI uses), `scan`, `import` and `export`.
+Every command opens a library and calls the shared crate functions — no second
+query engine, no second import path. Errors exit non-zero, so a typo in a query
+is a failure rather than an empty table.
+
+**Proof:** `cargo test -p lorebook-cli` → 2 passed (scan/query/import/export
+round trip, bad search fails); workspace 215 passed, clippy clean. Mutation:
+disabling the numeric validation makes `rating:not-a-number` exit zero and the
+test fails; restored.
+
+**Still open:** profiles/`--profile`, a `config` command, `--format json|csv`
+for more than export, and shell completions.
+
+## R3.3 — Profiles, keymaps and views (PLAN)
+
+Profiles are TOML documents merged global → user → library; keymaps and view
+layouts are data in a profile, never compiled conditionals. Implementation
+starts with the loader and its precedence test, then the palette consuming the
+same command metadata.
+
+## R3.2 — Command palette (PLAN)
+
+The palette reads `core.commands`, so a plugin's command appears without a
+frontend list to update. It builds argument fields from `CommandSpec.args` and
+invokes through the kernel.

@@ -1,0 +1,198 @@
+//! A small, dependency-free CLI over a Lorebook library.
+//!
+//! Every subcommand goes through the same crate functions the desktop app and
+//! its kernel commands use; the CLI is a second caller, not a second
+//! implementation.
+//!
+//! ```text
+//! lorebook --library DIR query "tag:sci-fi and rating:>=8"
+//! lorebook --library DIR scan /path/to/inbox
+//! lorebook --library DIR import /path/to/inbox
+//! lorebook --library DIR export --out books.json
+//! ```
+
+use lorebook_calibre::{get_book_metadata, search_books, Library};
+use lorebook_scan::{import_book, scan, ImportMode, ScanOptions, ScanRoot};
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+fn main() -> ExitCode {
+    match run(std::env::args().skip(1).collect()) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(message) => {
+            eprintln!("lorebook: {message}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn usage() -> &'static str {
+    "usage: lorebook --library DIR <command>\n\
+     \n\
+     commands:\n\
+       query <search> [--limit N] [--json]   search with Calibre syntax\n\
+       scan <dir> [--recursive] [--json]     report what a scan would add\n\
+       import <dir> [--recursive] [--mode managed|reference|symlink]\n\
+       export [--out FILE] [--json]          metadata as JSON (stdout or file)\n"
+}
+
+fn run(args: Vec<String>) -> Result<(), String> {
+    let mut library = None;
+    let mut positional = Vec::new();
+    let mut flags = Vec::new();
+    let mut at = 0;
+    while at < args.len() {
+        let arg = &args[at];
+        match arg.as_str() {
+            "--library" | "-l" => {
+                at += 1;
+                library = Some(PathBuf::from(args.get(at).ok_or("--library needs a path")?));
+            }
+            "--limit" | "--mode" | "--out" if at + 1 < args.len() => {
+                flags.push(format!("{arg}={}", args[at + 1]));
+                at += 1;
+            }
+            "--help" | "-h" => {
+                print!("{}", usage());
+                return Ok(());
+            }
+            _ if arg.starts_with("--") => {
+                flags.push(arg.clone());
+            }
+            _ => positional.push(arg.clone()),
+        }
+        at += 1;
+    }
+    let library = library.ok_or("--library is required")?;
+    let command = positional.first().ok_or("no command")?.clone();
+    let rest: Vec<String> = positional.into_iter().skip(1).collect();
+
+    let library = Library::open(&library).map_err(|e| e.to_string())?;
+    match command.as_str() {
+        "query" => {
+            let query = rest.first().ok_or("query needs a search expression")?;
+            let limit = flag_value(&flags, "--limit")
+                .and_then(|v| v.parse::<i64>().ok())
+                .unwrap_or(50);
+            let page = search_books(library.conn(), query, limit, 0).map_err(|e| e.to_string())?;
+            if flags.iter().any(|f| f == "--json") {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&page).map_err(|e| e.to_string())?
+                );
+            } else {
+                for book in &page.books {
+                    println!(
+                        "{}\t{}\t{}",
+                        book.id,
+                        book.title,
+                        if book.authors.is_empty() {
+                            "—".to_string()
+                        } else {
+                            book.authors.join(", ")
+                        }
+                    );
+                }
+                eprintln!("{} matches", page.total);
+            }
+        }
+        "scan" => {
+            let dir = rest.first().ok_or("scan needs a directory")?;
+            let report = run_scan(&library, Path::new(dir), &flags)?;
+            if flags.iter().any(|f| f == "--json") {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&report).map_err(|e| e.to_string())?
+                );
+            } else {
+                println!(
+                    "added {} · duplicates {} · missing {} · errors {}",
+                    report.added,
+                    report.updated,
+                    report.missing,
+                    report.errors.len()
+                );
+            }
+        }
+        "import" => {
+            let dir = rest.first().ok_or("import needs a directory")?;
+            let mode = match flag_value(&flags, "--mode").unwrap_or("managed") {
+                "managed" => ImportMode::Managed,
+                "reference" => ImportMode::Reference,
+                "symlink" => ImportMode::Symlink,
+                other => return Err(format!("unknown import mode {other:?}")),
+            };
+            let report = run_scan(&library, Path::new(dir), &flags)?;
+            let ids: Vec<i64> = {
+                let mut stmt = library
+                    .conn()
+                    .prepare(
+                        "SELECT DISTINCT book FROM book_sources WHERE state = 'ok' ORDER BY book",
+                    )
+                    .map_err(|e| e.to_string())?;
+                let rows = stmt
+                    .query_map([], |r| r.get(0))
+                    .map_err(|e| e.to_string())?;
+                rows.collect::<std::result::Result<Vec<i64>, _>>()
+                    .map_err(|e| e.to_string())?
+            };
+            let mut imported = 0;
+            let mut warnings = 0;
+            for id in ids {
+                match import_book(library.conn(), id, library.path(), mode) {
+                    Ok(outcomes) => {
+                        imported += outcomes.len();
+                        warnings += outcomes.iter().map(|o| o.warnings.len()).sum::<usize>();
+                    }
+                    Err(e) => return Err(format!("book {id}: {e}")),
+                }
+            }
+            println!(
+                "scanned {} added, imported {} files, {} warnings",
+                report.added, imported, warnings
+            );
+        }
+        "export" => {
+            let mut out = Vec::new();
+            for book in lorebook_calibre::list_books(library.conn()).map_err(|e| e.to_string())? {
+                let metadata = get_book_metadata(library.conn(), book.id)
+                    .map_err(|e| e.to_string())?
+                    .ok_or_else(|| format!("book {} vanished", book.id))?;
+                out.push(serde_json::json!({
+                    "book": book,
+                    "metadata": metadata,
+                }));
+            }
+            let json = serde_json::to_string_pretty(&out).map_err(|e| e.to_string())?;
+            match flag_value(&flags, "--out") {
+                Some(path) => {
+                    std::fs::write(path, json).map_err(|e| format!("write {path}: {e}"))?
+                }
+                None => println!("{json}"),
+            }
+        }
+        other => return Err(format!("unknown command {other:?}\n{}", usage())),
+    }
+    Ok(())
+}
+
+fn run_scan(
+    library: &Library,
+    dir: &Path,
+    flags: &[String],
+) -> Result<lorebook_scan::ScanReport, String> {
+    let root = ScanRoot {
+        id: 0,
+        path: dir.to_path_buf(),
+        recursive: flags.iter().any(|f| f == "--recursive"),
+    };
+    scan(library.conn(), &root, &ScanOptions::default()).map_err(|e| e.to_string())
+}
+
+/// `--flag value`, also accepting `--flag=value`.
+fn flag_value<'a>(flags: &'a [String], name: &str) -> Option<&'a str> {
+    flags.iter().find_map(|flag| {
+        flag.strip_prefix(&format!("{name}="))
+            .or_else(|| (flag == name).then_some(""))
+    })
+}

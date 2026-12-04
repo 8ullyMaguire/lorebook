@@ -1,0 +1,20 @@
+[package]
+name = "lorebook-cli"
+description = "Command-line access to a Lorebook/Calibre library"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "lorebook"
+path = "src/main.rs"
+
+[dependencies]
+lorebook-calibre = { path = "../lorebook-calibre" }
+lorebook-scan = { path = "../lorebook-scan" }
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile = "3"
