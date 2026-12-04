@@ -1,0 +1,465 @@
+//! Contract tests for the plugin kernel.
+//!
+//! The kernel is the load-bearing piece of the "everything is a plugin"
+//! direction. These tests pin the two properties the architecture depends on:
+//!
+//! - **Temporal composability:** every registration is an effect with a
+//!   disposer. Unloading a plugin runs its disposers in reverse order and
+//!   removes exactly what the plugin registered.
+//! - **Spatial composability:** a plugin declares the services it needs. The
+//!   kernel activates it only when they exist, deactivates dependents before a
+//!   provider is removed, and never leaves a half-loaded plugin behind.
+
+use lorebook_kernel::{
+    CommandError, CommandInvocation, CommandRegistry, CommandSpec, ConfigStore, Context,
+    CorePlugin, EventBus, Kernel, KernelError, Plugin, ServiceName,
+};
+use serde_json::{json, Value};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+
+fn command(name: &str) -> CommandSpec {
+    CommandSpec::new(name, "test command")
+}
+
+// ---------------------------------------------------------------------------
+// Fixtures
+// ---------------------------------------------------------------------------
+
+struct MathPlugin;
+
+impl Plugin for MathPlugin {
+    fn name(&self) -> &'static str {
+        "test.math"
+    }
+
+    fn dependencies(&self) -> &'static [ServiceName] {
+        &["commands"]
+    }
+
+    fn apply(&self, ctx: &Context) -> Result<(), KernelError> {
+        let commands = ctx.require::<CommandRegistry>("commands")?;
+        commands.register(command("test.add"), |inv: CommandInvocation| {
+            let a = inv
+                .args
+                .get("a")
+                .and_then(Value::as_i64)
+                .ok_or_else(|| CommandError::InvalidArgs("a".into()))?;
+            let b = inv
+                .args
+                .get("b")
+                .and_then(Value::as_i64)
+                .ok_or_else(|| CommandError::InvalidArgs("b".into()))?;
+            Ok(json!(a + b))
+        })?;
+
+        let commands = commands.clone();
+        ctx.effect(move || {
+            commands.unregister("test.add");
+        });
+        Ok(())
+    }
+}
+
+struct EffectPlugin {
+    log: Arc<Mutex<Vec<&'static str>>>,
+}
+
+impl Plugin for EffectPlugin {
+    fn name(&self) -> &'static str {
+        "test.effects"
+    }
+
+    fn apply(&self, ctx: &Context) -> Result<(), KernelError> {
+        let first = self.log.clone();
+        ctx.effect(move || first.lock().unwrap().push("first"));
+
+        let second = self.log.clone();
+        ctx.effect(move || second.lock().unwrap().push("second"));
+        Ok(())
+    }
+}
+
+struct ProviderPlugin {
+    log: Arc<Mutex<Vec<&'static str>>>,
+}
+
+impl Plugin for ProviderPlugin {
+    fn name(&self) -> &'static str {
+        "test.provider"
+    }
+
+    fn provides(&self) -> &'static [ServiceName] {
+        &["greeting"]
+    }
+
+    fn apply(&self, ctx: &Context) -> Result<(), KernelError> {
+        ctx.provide("greeting", "hello".to_string())?;
+        let log = self.log.clone();
+        ctx.effect(move || log.lock().unwrap().push("provider.off"));
+        Ok(())
+    }
+}
+
+struct ConsumerPlugin {
+    log: Arc<Mutex<Vec<&'static str>>>,
+    active: Arc<AtomicUsize>,
+}
+
+impl Plugin for ConsumerPlugin {
+    fn name(&self) -> &'static str {
+        "test.consumer"
+    }
+
+    fn dependencies(&self) -> &'static [ServiceName] {
+        &["greeting"]
+    }
+
+    fn provides(&self) -> &'static [ServiceName] {
+        &["consumer_value"]
+    }
+
+    fn apply(&self, ctx: &Context) -> Result<(), KernelError> {
+        let greeting = ctx.require::<String>("greeting")?;
+        ctx.provide("consumer_value", greeting.as_str().to_owned())?;
+        self.active.fetch_add(1, Ordering::SeqCst);
+
+        let log = self.log.clone();
+        let active = self.active.clone();
+        ctx.effect(move || {
+            log.lock().unwrap().push("consumer.off");
+            active.fetch_sub(1, Ordering::SeqCst);
+        });
+        Ok(())
+    }
+}
+
+struct ServicePlugin {
+    plugin: &'static str,
+    service: &'static str,
+    provides: &'static [ServiceName],
+}
+
+impl Plugin for ServicePlugin {
+    fn name(&self) -> &'static str {
+        self.plugin
+    }
+
+    fn provides(&self) -> &'static [ServiceName] {
+        self.provides
+    }
+
+    fn apply(&self, ctx: &Context) -> Result<(), KernelError> {
+        ctx.provide(self.service, self.plugin.to_owned())?;
+        Ok(())
+    }
+}
+
+struct CycleA;
+
+impl Plugin for CycleA {
+    fn name(&self) -> &'static str {
+        "test.cycle-a"
+    }
+
+    fn dependencies(&self) -> &'static [ServiceName] {
+        &["test.b"]
+    }
+
+    fn provides(&self) -> &'static [ServiceName] {
+        &["test.a"]
+    }
+
+    fn apply(&self, ctx: &Context) -> Result<(), KernelError> {
+        ctx.provide("test.a", "a".to_owned())?;
+        Ok(())
+    }
+}
+
+struct CycleB;
+
+impl Plugin for CycleB {
+    fn name(&self) -> &'static str {
+        "test.cycle-b"
+    }
+
+    fn dependencies(&self) -> &'static [ServiceName] {
+        &["test.a"]
+    }
+
+    fn provides(&self) -> &'static [ServiceName] {
+        &["test.b"]
+    }
+
+    fn apply(&self, ctx: &Context) -> Result<(), KernelError> {
+        ctx.provide("test.b", "b".to_owned())?;
+        Ok(())
+    }
+}
+
+struct WrongTypePlugin;
+
+impl Plugin for WrongTypePlugin {
+    fn name(&self) -> &'static str {
+        "test.wrong-type"
+    }
+
+    fn dependencies(&self) -> &'static [ServiceName] {
+        &["greeting"]
+    }
+
+    fn apply(&self, ctx: &Context) -> Result<(), KernelError> {
+        ctx.require::<u32>("greeting")?;
+        Ok(())
+    }
+}
+
+struct FailingPlugin {
+    reverted: Arc<AtomicUsize>,
+}
+
+impl Plugin for FailingPlugin {
+    fn name(&self) -> &'static str {
+        "test.failing"
+    }
+
+    fn apply(&self, ctx: &Context) -> Result<(), KernelError> {
+        let reverted = self.reverted.clone();
+        ctx.effect(move || {
+            reverted.fetch_add(1, Ordering::SeqCst);
+        });
+        Err(KernelError::PluginFailed {
+            plugin: "test.failing",
+            message: "deliberate failure".into(),
+        })
+    }
+}
+
+struct UndeclaredPlugin;
+
+impl Plugin for UndeclaredPlugin {
+    fn name(&self) -> &'static str {
+        "test.undeclared"
+    }
+
+    fn apply(&self, ctx: &Context) -> Result<(), KernelError> {
+        ctx.provide("sneaky", "not declared".to_owned())?;
+        Ok(())
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Tests
+// ---------------------------------------------------------------------------
+
+#[test]
+fn core_is_a_plugin_and_provides_commands_events_and_config() {
+    let kernel = Kernel::new();
+    kernel.load(Arc::new(CorePlugin)).unwrap();
+
+    assert!(kernel.is_active("lorebook.core"));
+
+    let commands = kernel
+        .require_service::<CommandRegistry>("commands")
+        .expect("core provides commands");
+    assert_eq!(
+        commands.invoke("core.ping", json!({})).unwrap(),
+        json!({"pong": true})
+    );
+
+    let events = kernel
+        .require_service::<EventBus>("events")
+        .expect("core provides events");
+    let config = kernel
+        .require_service::<ConfigStore>("config")
+        .expect("core provides config");
+
+    config.set_default("ui.density", json!("comfortable"));
+    assert_eq!(config.get("ui.density"), Some(json!("comfortable")));
+
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let seen_for_handler = seen.clone();
+    let listener = events.on("book_added", move |event| {
+        seen_for_handler.lock().unwrap().push(event.name.clone());
+    });
+    events.emit("book_added", json!({"book": 1}));
+    assert_eq!(&*seen.lock().unwrap(), &["book_added".to_string()]);
+    assert!(events.off(listener));
+    events.emit("book_added", json!({"book": 2}));
+    assert_eq!(seen.lock().unwrap().len(), 1);
+}
+
+#[test]
+fn a_plugin_command_disappears_when_the_plugin_is_unloaded() {
+    let kernel = Kernel::new();
+    kernel.load(Arc::new(CorePlugin)).unwrap();
+    kernel.load(Arc::new(MathPlugin)).unwrap();
+
+    let commands = kernel
+        .require_service::<CommandRegistry>("commands")
+        .unwrap();
+    assert_eq!(
+        commands
+            .invoke("test.add", json!({"a": 2, "b": 3}))
+            .unwrap(),
+        json!(5)
+    );
+
+    kernel.unload("test.math").unwrap();
+
+    assert!(!kernel.is_active("test.math"));
+    assert!(matches!(
+        commands.invoke("test.add", json!({})),
+        Err(CommandError::NotFound(_))
+    ));
+}
+
+#[test]
+fn effects_revert_in_lifo_order() {
+    let kernel = Kernel::new();
+    let log = Arc::new(Mutex::new(Vec::new()));
+    kernel
+        .load(Arc::new(EffectPlugin { log: log.clone() }))
+        .unwrap();
+
+    kernel.unload("test.effects").unwrap();
+
+    assert_eq!(&*log.lock().unwrap(), &["second", "first"]);
+}
+
+#[test]
+fn a_dependent_waits_for_its_service_and_is_reverted_before_the_provider() {
+    let kernel = Kernel::new();
+    let log = Arc::new(Mutex::new(Vec::new()));
+    let active = Arc::new(AtomicUsize::new(0));
+
+    kernel
+        .load(Arc::new(ConsumerPlugin {
+            log: log.clone(),
+            active: active.clone(),
+        }))
+        .unwrap();
+    assert!(!kernel.is_active("test.consumer"));
+    assert_eq!(active.load(Ordering::SeqCst), 0);
+
+    kernel
+        .load(Arc::new(ProviderPlugin { log: log.clone() }))
+        .unwrap();
+    assert!(kernel.is_active("test.consumer"));
+    assert!(kernel.is_active("test.provider"));
+    assert_eq!(active.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        kernel
+            .require_service::<String>("consumer_value")
+            .unwrap()
+            .as_str(),
+        "hello"
+    );
+
+    kernel.unload("test.provider").unwrap();
+
+    assert!(!kernel.is_active("test.consumer"));
+    assert!(!kernel.is_active("test.provider"));
+    assert_eq!(active.load(Ordering::SeqCst), 0);
+    assert_eq!(&*log.lock().unwrap(), &["consumer.off", "provider.off"]);
+    assert!(kernel.service::<String>("greeting").is_none());
+    assert!(kernel.service::<String>("consumer_value").is_none());
+}
+
+#[test]
+fn duplicate_service_registration_is_refused_and_rolls_the_plugin_back() {
+    let kernel = Kernel::new();
+    kernel
+        .load(Arc::new(ServicePlugin {
+            plugin: "test.one",
+            service: "shared",
+            provides: &["shared"],
+        }))
+        .unwrap();
+
+    let error = kernel
+        .load(Arc::new(ServicePlugin {
+            plugin: "test.two",
+            service: "shared",
+            provides: &["shared"],
+        }))
+        .unwrap_err();
+
+    assert!(matches!(
+        error,
+        KernelError::DuplicateService { name: "shared" }
+    ));
+    assert!(kernel.is_active("test.one"));
+    assert!(!kernel.is_active("test.two"));
+    assert_eq!(
+        kernel.service::<String>("shared").unwrap().as_str(),
+        "test.one"
+    );
+}
+
+#[test]
+fn a_dependency_cycle_is_reported_without_activating_either_plugin() {
+    let kernel = Kernel::new();
+    kernel.load(Arc::new(CycleA)).unwrap();
+
+    let error = kernel.load(Arc::new(CycleB)).unwrap_err();
+
+    assert!(matches!(error, KernelError::DependencyCycle(_)));
+    assert!(!kernel.is_active("test.cycle-a"));
+    assert!(!kernel.is_active("test.cycle-b"));
+}
+
+#[test]
+fn a_service_type_mismatch_is_an_error_not_a_panic() {
+    let kernel = Kernel::new();
+    kernel
+        .load(Arc::new(ProviderPlugin {
+            log: Arc::new(Mutex::new(Vec::new())),
+        }))
+        .unwrap();
+
+    let error = kernel.load(Arc::new(WrongTypePlugin)).unwrap_err();
+
+    assert!(matches!(
+        error,
+        KernelError::ServiceTypeMismatch {
+            name: "greeting",
+            ..
+        }
+    ));
+    assert!(!kernel.is_active("test.wrong-type"));
+}
+
+#[test]
+fn a_failed_apply_runs_the_effects_it_registered() {
+    let kernel = Kernel::new();
+    let reverted = Arc::new(AtomicUsize::new(0));
+
+    let error = kernel
+        .load(Arc::new(FailingPlugin {
+            reverted: reverted.clone(),
+        }))
+        .unwrap_err();
+
+    assert!(matches!(error, KernelError::PluginFailed { .. }));
+    assert_eq!(reverted.load(Ordering::SeqCst), 1);
+    assert!(!kernel.is_active("test.failing"));
+    assert!(!kernel.plugin_names().contains(&"test.failing"));
+}
+
+#[test]
+fn a_plugin_cannot_provide_a_service_it_did_not_declare() {
+    let kernel = Kernel::new();
+
+    let error = kernel.load(Arc::new(UndeclaredPlugin)).unwrap_err();
+
+    assert!(matches!(
+        error,
+        KernelError::UndeclaredService {
+            plugin: "test.undeclared",
+            name: "sneaky"
+        }
+    ));
+    assert!(!kernel.is_active("test.undeclared"));
+    assert!(kernel.service::<String>("sneaky").is_none());
+}

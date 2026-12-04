@@ -16,21 +16,32 @@
 //! `lorebook-calibre`, where `cargo test` reaches it without a webview.
 
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use lorebook_calibre::{Library, PAGE_MAX_LIMIT};
+use lorebook_kernel::{CommandRegistry, CorePlugin, Kernel};
 use serde::Serialize;
 use tauri::{Manager, State};
 
-/// Tauri managed state: the open library, if any.
+/// Tauri managed state: the open library, if any, and the plugin kernel.
+///
+/// The kernel is loaded with [`CorePlugin`] at startup. The library and scan
+/// plugins are the next migration; keeping the kernel here now means the IPC
+/// surface for commands exists before the UI starts calling it.
 pub struct AppState {
     library: Mutex<Option<Library>>,
+    kernel: Kernel,
 }
 
 impl Default for AppState {
     fn default() -> Self {
+        let kernel = Kernel::new();
+        kernel
+            .load(Arc::new(CorePlugin))
+            .expect("the core plugin must load");
         Self {
             library: Mutex::new(None),
+            kernel,
         }
     }
 }
@@ -208,6 +219,35 @@ fn get_book(id: i64, state: State<AppState>) -> IpcResult<Option<BookDto>> {
     })
 }
 
+/// Every command the loaded plugins registered. A palette or CLI can discover
+/// the surface without knowing which plugin provided it.
+#[tauri::command]
+fn kernel_commands(state: State<AppState>) -> IpcResult<Vec<lorebook_kernel::CommandInfo>> {
+    let commands = state
+        .kernel
+        .require_service::<CommandRegistry>("commands")
+        .map_err(|error| error.to_string())?;
+    Ok(commands.list())
+}
+
+/// Invoke a command by id. This is deliberately generic: the UI calls the same
+/// registry the CLI and future plugins call, instead of growing one Tauri
+/// command per button.
+#[tauri::command]
+fn kernel_invoke(
+    name: String,
+    args: Option<serde_json::Value>,
+    state: State<AppState>,
+) -> IpcResult<serde_json::Value> {
+    let commands = state
+        .kernel
+        .require_service::<CommandRegistry>("commands")
+        .map_err(|error| error.to_string())?;
+    commands
+        .invoke(&name, args.unwrap_or_else(|| serde_json::json!({})))
+        .map_err(|error| error.to_string())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -223,7 +263,29 @@ pub fn run() {
             library_path,
             list_books,
             get_book,
+            kernel_commands,
+            kernel_invoke,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Lorebook");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_app_state_loads_the_core_plugin_and_its_commands() {
+        let state = AppState::default();
+        let commands = state
+            .kernel
+            .require_service::<CommandRegistry>("commands")
+            .expect("core plugin provides commands");
+
+        assert!(commands.contains("core.ping"));
+        assert_eq!(
+            commands.invoke("core.ping", serde_json::json!({})).unwrap(),
+            serde_json::json!({"pong": true})
+        );
+    }
 }

@@ -24,8 +24,10 @@ pub enum SourceKind {
     /// We own the file, inside the library dir. Moved/copied in on import and
     /// deleted with the book. The default for an explicit "add book".
     Managed,
-    /// The file stays where it is. Never moved, copied, or deleted. The
-    /// default for a scanned folder.
+    /// The file stays where it is. Never moved, copied, or deleted. This is the
+    /// explicit Lorebook-only mode: Calibre cannot see a file outside its
+    /// library folder. The default for import is `Managed`; `Reference` is a
+    /// per-library/profile choice, not the scan default.
     Reference,
     /// We manage a symlink at a path we choose; the target is untouched.
     Symlink,

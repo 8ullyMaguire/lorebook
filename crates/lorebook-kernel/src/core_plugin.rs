@@ -1,0 +1,45 @@
+//! The core plugin: the first plugin the kernel loads, and the one that proves
+//! the kernel is not a special case for the application's own code.
+//!
+//! It provides the three services every other plugin composes with:
+//! `commands`, `events` and `config`. It has no dependencies and no domain
+//! logic. A replacement core plugin could provide the same three services and
+//! the rest of the application would keep working.
+
+use crate::services::{CommandRegistry, CommandSpec, ConfigStore, EventBus};
+use crate::{Context, KernelError, Plugin};
+use serde_json::json;
+
+/// The built-in core plugin.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct CorePlugin;
+
+impl Plugin for CorePlugin {
+    fn name(&self) -> &'static str {
+        "lorebook.core"
+    }
+
+    fn provides(&self) -> &'static [crate::ServiceName] {
+        &["commands", "events", "config"]
+    }
+
+    fn apply(&self, ctx: &Context) -> Result<(), KernelError> {
+        ctx.provide("commands", CommandRegistry::new())?;
+        let commands = ctx.require::<CommandRegistry>("commands")?;
+
+        commands.register(
+            CommandSpec::new("core.ping", "Check that the command surface is alive"),
+            |_invocation| Ok(json!({"pong": true})),
+        )?;
+
+        let commands_for_list = commands.clone();
+        commands.register(
+            CommandSpec::new("core.commands", "List every registered command"),
+            move |_invocation| Ok(json!(commands_for_list.list())),
+        )?;
+
+        ctx.provide("events", EventBus::new())?;
+        ctx.provide("config", ConfigStore::new())?;
+        Ok(())
+    }
+}
