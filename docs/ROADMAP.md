@@ -439,6 +439,11 @@ capability gate. Persistent state and richer capabilities remain open.
 the step and nested chains are refused. 1 test; mutation ignores the failure.
 Editor, parameters and grouped undo remain open.
 
+**R5.3 — EPUB merge/split. DONE 2026-12-05.** `builtin.epub_split` and
+`builtin.epub_merge` reuse the spine reader and write fresh OPF/manifest/spine
+containers. 1 test covers 3-way split and 6-chapter merge; mutation writes all
+chapters into every split file.
+
 **R5.2 — General undo/redo. PARTIAL 2026-12-05.** SQLite sessions record a
 changeset for every `with_library` write; `history.undo|redo|status` invert and
 apply it, stacks clear on open. 1 test; mutation skips inversion. Persistence,

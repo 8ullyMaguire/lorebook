@@ -36,8 +36,8 @@ tree, not intentions.
 
 - Branch `m3-2-dedupe`. The R1.2 extraction slice is committed with this plan
   update (2026-12-05).
-- **240 tests pass** (`cargo test --workspace`): 213 passed, 0 failed, 0
-  ignored. Kernel 9; library plugin 23; CLI 2; profile 5; OPDS 3; builtins 2; reading 1; chapters 1; conversion 1; undo 1; chains 1; WASM 5; metadata exchange 1; metadata 7; scan plugin 8; template 6; scan unit 22 + integration
+- **241 tests pass** (`cargo test --workspace`): 213 passed, 0 failed, 0
+  ignored. Kernel 9; library plugin 23; CLI 2; profile 5; OPDS 3; builtins 2; reading 1; chapters 1; conversion 1; undo 1; chains 1; WASM 5; metadata exchange 1; EPUB split/merge 1; metadata 7; scan plugin 8; template 6; scan unit 22 + integration
   32; extract 9; app wiring 3; calibre interop 29; the rest are the M1-M3
   suites.
 - `cargo clippy --workspace --all-targets` is warning-free; `svelte-check` is
@@ -1456,3 +1456,19 @@ missing-capability test fails; restored.
 
 **Still open:** persistent plugin state, a file/network capability set (none is
 granted today), plugin settings UI, and signing/untrusted-plugin policy.
+
+## R5.3 — EPUB merge and split (DONE 2026-12-05)
+
+`builtin.epub_split {book, out_dir}` writes one standards-shaped EPUB per
+spine document (`book-{id}-{NNN}.epub`). `builtin.epub_merge {books, out,
+title?}` concatenates the spine documents of several books into one EPUB with
+a fresh OPF, manifest and spine. Both reuse `lorebook_extract::epub_chapters`
+for the reading order and never touch the source files.
+
+**Proof:** `cargo test -p lorebook-builtins epub_split` → 1 passed: split
+yields 3 files each with exactly 1 chapter, merge of two 3-chapter books
+yields 6 readable chapters. Workspace 241 passed, clippy clean. Mutation
+writes every chapter into every split file and the 1-chapter assertion fails.
+
+**Still open:** EPUB metadata merge policy (title/series/identifiers), cover
+selection, and splitting by a selected chapter range rather than one-per-file.

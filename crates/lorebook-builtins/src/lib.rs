@@ -40,6 +40,26 @@ impl Plugin for BuiltinsPlugin {
             move |invocation| count_pages(&for_pages, invocation),
         )?;
 
+        let for_split = library.clone();
+        commands.register(
+            CommandSpec::new(
+                "builtin.epub_split",
+                "Split an EPUB into one EPUB per spine document",
+            )
+            .arg("book", true)
+            .arg("out_dir", true),
+            move |invocation| split_epub(&for_split, invocation),
+        )?;
+
+        let for_merge = library.clone();
+        commands.register(
+            CommandSpec::new("builtin.epub_merge", "Merge EPUBs into one edition")
+                .arg("books", true)
+                .arg("out", true)
+                .arg("title", false),
+            move |invocation| merge_epubs(&for_merge, invocation),
+        )?;
+
         let for_convert = library.clone();
         commands.register(
             CommandSpec::new(
@@ -94,6 +114,142 @@ fn count_pages(
             .map_err(command_error)?;
     }
     Ok(json!({ "book": book, "pages": pages, "format": source.format }))
+}
+
+fn epub_chapters_for(
+    library: &LibraryService,
+    book: i64,
+) -> Result<Vec<lorebook_extract::Chapter>, CommandError> {
+    let sources = library
+        .with_library(|opened| list_sources(opened.conn(), book))
+        .map_err(command_error)?;
+    let source = sources
+        .iter()
+        .find(|source| source.format.eq_ignore_ascii_case("epub") && source.state.is_usable())
+        .ok_or_else(|| CommandError::Handler(format!("book {book} has no usable EPUB")))?;
+    lorebook_extract::epub_chapters(PathBuf::from(&source.path).as_path())
+        .map_err(|e| CommandError::Handler(e.to_string()))
+}
+
+fn split_epub(
+    library: &LibraryService,
+    invocation: CommandInvocation,
+) -> Result<Value, CommandError> {
+    let book = arg_i64(&invocation, "book")?;
+    let dir = invocation
+        .args
+        .get("out_dir")
+        .and_then(Value::as_str)
+        .ok_or_else(|| CommandError::InvalidArgs("out_dir is required".into()))?;
+    std::fs::create_dir_all(dir)
+        .map_err(|e| CommandError::Handler(format!("create {dir}: {e}")))?;
+    let chapters = epub_chapters_for(library, book)?;
+    let mut outputs = Vec::new();
+    for chapter in &chapters {
+        let out = PathBuf::from(dir).join(format!("book-{book}-{:03}.epub", chapter.index + 1));
+        write_epub(&out, &chapter.title, std::slice::from_ref(chapter))
+            .map_err(|e| CommandError::Handler(format!("{}: {e}", out.display())))?;
+        outputs.push(out.to_string_lossy().into_owned());
+    }
+    Ok(json!({ "book": book, "files": outputs, "chapters": chapters.len() }))
+}
+
+fn merge_epubs(
+    library: &LibraryService,
+    invocation: CommandInvocation,
+) -> Result<Value, CommandError> {
+    let books = invocation
+        .args
+        .get("books")
+        .and_then(Value::as_array)
+        .ok_or_else(|| CommandError::InvalidArgs("books must be an array".into()))?;
+    let out = invocation
+        .args
+        .get("out")
+        .and_then(Value::as_str)
+        .ok_or_else(|| CommandError::InvalidArgs("out is required".into()))?;
+    let title = invocation
+        .args
+        .get("title")
+        .and_then(Value::as_str)
+        .unwrap_or("Merged edition");
+    let mut chapters = Vec::new();
+    let mut ids = Vec::new();
+    for value in books {
+        let book = value
+            .as_i64()
+            .ok_or_else(|| CommandError::InvalidArgs("books must contain integers".into()))?;
+        ids.push(book);
+        chapters.extend(epub_chapters_for(library, book)?);
+    }
+    if chapters.is_empty() {
+        return Err(CommandError::Handler("no chapters to merge".into()));
+    }
+    let out = PathBuf::from(out);
+    write_epub(&out, title, &chapters)
+        .map_err(|e| CommandError::Handler(format!("{}: {e}", out.display())))?;
+    Ok(json!({ "books": ids, "out": out.to_string_lossy(), "chapters": chapters.len() }))
+}
+
+fn write_epub(
+    out: &std::path::Path,
+    title: &str,
+    chapters: &[lorebook_extract::Chapter],
+) -> Result<(), String> {
+    use std::io::Write;
+    use zip::write::SimpleFileOptions;
+    let file = std::fs::File::create(out).map_err(|e| e.to_string())?;
+    let mut zip = zip::ZipWriter::new(file);
+    let stored = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    let deflated =
+        SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+    zip.start_file("mimetype", stored)
+        .map_err(|e| e.to_string())?;
+    zip.write_all(b"application/epub+zip")
+        .map_err(|e| e.to_string())?;
+    zip.start_file("META-INF/container.xml", deflated)
+        .map_err(|e| e.to_string())?;
+    zip.write_all(
+        br#"<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"#,
+    )
+    .map_err(|e| e.to_string())?;
+
+    let mut manifest = String::new();
+    let mut spine = String::new();
+    for (index, chapter) in chapters.iter().enumerate() {
+        let name = format!("chapter-{:04}.xhtml", index + 1);
+        zip.start_file(format!("OEBPS/{name}"), deflated)
+            .map_err(|e| e.to_string())?;
+        zip.write_all(chapter.html.as_bytes())
+            .map_err(|e| e.to_string())?;
+        manifest.push_str(&format!(
+            "<item id=\"c{index}\" href=\"{name}\" media-type=\"application/xhtml+xml\"/>"
+        ));
+        spine.push_str(&format!("<itemref idref=\"c{index}\"/>"));
+    }
+    let opf = format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\
+         <package xmlns=\"http://www.idpf.org/2007/opf\" version=\"3.0\" unique-identifier=\"id\">\
+         <metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\">\
+         <dc:identifier id=\"id\">urn:lorebook:{}</dc:identifier>\
+         <dc:title>{}</dc:title><dc:language>en</dc:language></metadata>\
+         <manifest>{manifest}</manifest><spine>{spine}</spine></package>",
+        out.file_stem().unwrap_or_default().to_string_lossy(),
+        xml_escape(title)
+    );
+    zip.start_file("OEBPS/content.opf", deflated)
+        .map_err(|e| e.to_string())?;
+    zip.write_all(opf.as_bytes()).map_err(|e| e.to_string())?;
+    zip.finish().map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+fn xml_escape(value: &str) -> String {
+    value
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
 }
 
 fn convert(library: &LibraryService, invocation: CommandInvocation) -> Result<Value, CommandError> {

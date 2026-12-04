@@ -17,6 +17,7 @@ fn kernel() -> Kernel {
 }
 
 fn epub_with_three_spine_items(path: &std::path::Path) {
+    let label = path.file_stem().unwrap().to_string_lossy().into_owned();
     let file = File::create(path).unwrap();
     let mut zip = ZipWriter::new(file);
     let stored = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
@@ -36,7 +37,8 @@ fn epub_with_three_spine_items(path: &std::path::Path) {
     .unwrap();
     for name in ["a.xhtml", "b.xhtml", "c.xhtml"] {
         zip.start_file(name, deflated).unwrap();
-        zip.write_all(b"<html><body>chapter</body></html>").unwrap();
+        zip.write_all(format!("<html><body>chapter {label}</body></html>").as_bytes())
+            .unwrap();
     }
     zip.finish().unwrap();
 }
@@ -209,4 +211,68 @@ fn conversion_exports_through_ebook_convert() {
             json!({"book": book, "format": "exe", "out": out.to_string_lossy()}),
         )
         .is_err());
+}
+
+#[test]
+fn epub_split_and_merge_write_reading_epubs() {
+    let dir = tempfile::tempdir().unwrap();
+    let library_path = dir.path().join("Library");
+    drop(lorebook_calibre::create_library(&library_path).unwrap());
+    let inbox = dir.path().join("inbox");
+    std::fs::create_dir_all(&inbox).unwrap();
+    epub_with_three_spine_items(&inbox.join("One.epub"));
+    epub_with_three_spine_items(&inbox.join("Two.epub"));
+    let opened = lorebook_calibre::Library::open(&library_path).unwrap();
+    lorebook_scan::scan(
+        opened.conn(),
+        &lorebook_scan::ScanRoot {
+            id: 0,
+            path: inbox.clone(),
+            recursive: false,
+        },
+        &lorebook_scan::ScanOptions::default(),
+    )
+    .unwrap();
+    drop(opened);
+
+    let kernel = kernel();
+    let commands = kernel
+        .require_service::<CommandRegistry>("commands")
+        .unwrap();
+    commands
+        .invoke(
+            "library.open",
+            json!({ "path": library_path.to_string_lossy() }),
+        )
+        .unwrap();
+
+    let split_dir = dir.path().join("split");
+    let split = commands
+        .invoke(
+            "builtin.epub_split",
+            json!({ "book": 1, "out_dir": split_dir }),
+        )
+        .unwrap();
+    assert_eq!(split["chapters"], 3);
+    let files = split["files"].as_array().unwrap();
+    assert_eq!(files.len(), 3);
+    for file in files {
+        let chapters =
+            lorebook_extract::epub_chapters(std::path::Path::new(file.as_str().unwrap())).unwrap();
+        assert_eq!(chapters.len(), 1);
+    }
+
+    let merged = dir.path().join("merged.epub");
+    let out = commands
+        .invoke(
+            "builtin.epub_merge",
+            json!({ "books": [1, 2], "out": merged, "title": "Both" }),
+        )
+        .unwrap();
+    assert_eq!(out["chapters"], 6);
+    let chapters = lorebook_extract::epub_chapters(&merged).unwrap();
+    assert_eq!(chapters.len(), 6);
+    assert!(chapters
+        .iter()
+        .all(|chapter| chapter.html.contains("chapter")));
 }

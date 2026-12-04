@@ -14,6 +14,7 @@ lorebook-extract = { path = "../lorebook-extract" }
 lorebook-kernel = { path = "../lorebook-kernel" }
 lorebook-library-plugin = { path = "../lorebook-library-plugin" }
 serde_json.workspace = true
+zip = "2"
 
 [dev-dependencies]
 lorebook-scan = { path = "../lorebook-scan" }
