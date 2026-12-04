@@ -135,6 +135,32 @@ class LibraryStore {
     }
   }
 
+  async mergePreview(keeper: number, loser: number): Promise<api.MergePreview | null> {
+    try {
+      return await api.mergePreview(keeper, loser);
+    } catch (e) {
+      this.fail(e);
+      return null;
+    }
+  }
+
+  /** Merge `loser` into `keeper`; formats must be disjoint. */
+  async merge(keeper: number, loser: number): Promise<api.Book | null> {
+    this.loading = true;
+    this.error = null;
+    try {
+      const report = await api.mergeBooks(keeper, loser);
+      await this.reload();
+      this.selected = report.book;
+      return report.book;
+    } catch (e) {
+      this.fail(e);
+      return null;
+    } finally {
+      this.loading = false;
+    }
+  }
+
   /** Move books to the trash; their files wait under .lorebook-trash. */
   async trash(books: number[]): Promise<number | null> {
     this.loading = true;

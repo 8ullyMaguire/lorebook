@@ -968,6 +968,478 @@ pub fn restore_books(
     result
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MergeSide {
+    pub id: i64,
+    pub title: String,
+    pub authors: Vec<String>,
+    pub formats: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MergeConflict {
+    pub field: String,
+    pub keeper: String,
+    pub loser: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MergePreview {
+    pub can_merge: bool,
+    pub reason: Option<String>,
+    pub keeper: MergeSide,
+    pub loser: MergeSide,
+    /// Fields where both sides have a value and the values differ. Merge keeps
+    /// the keeper's value and unions set-valued fields, so these are shown
+    /// before the user commits rather than silently resolved.
+    pub conflicts: Vec<MergeConflict>,
+}
+
+fn merge_side(conn: &Connection, id: i64) -> Result<MergeSide> {
+    let title: String = conn
+        .query_row("SELECT title FROM books WHERE id = ?1", params![id], |r| {
+            r.get(0)
+        })
+        .optional()
+        .map_err(|e| CalibreError::Sql(format!("book {id}: {e}")))?
+        .ok_or_else(|| CalibreError::Invalid(format!("book {id} does not exist")))?;
+    let mut stmt = conn
+        .prepare(
+            "SELECT a.name FROM books_authors_link l JOIN authors a ON a.id = l.author
+             WHERE l.book = ?1 ORDER BY l.id",
+        )
+        .map_err(|e| CalibreError::Sql(format!("authors of {id}: {e}")))?;
+    let authors = stmt
+        .query_map(params![id], |r| r.get::<_, String>(0))
+        .map_err(|e| CalibreError::Sql(format!("authors of {id}: {e}")))?
+        .collect::<std::result::Result<Vec<_>, _>>()
+        .map_err(|e| CalibreError::Sql(format!("authors of {id}: {e}")))?;
+    let mut formats = Vec::new();
+    let mut stmt = conn
+        .prepare("SELECT format FROM data WHERE book = ?1 ORDER BY format")
+        .map_err(|e| CalibreError::Sql(format!("formats of {id}: {e}")))?;
+    for row in stmt
+        .query_map(params![id], |r| r.get::<_, String>(0))
+        .map_err(|e| CalibreError::Sql(format!("formats of {id}: {e}")))?
+    {
+        formats.push(
+            row.map_err(|e| CalibreError::Sql(format!("formats of {id}: {e}")))?
+                .to_uppercase(),
+        );
+    }
+    let mut stmt = conn
+        .prepare("SELECT format FROM book_sources WHERE book = ?1 AND state = 'ok'")
+        .map_err(|e| CalibreError::Sql(format!("sources of {id}: {e}")))?;
+    for row in stmt
+        .query_map(params![id], |r| r.get::<_, String>(0))
+        .map_err(|e| CalibreError::Sql(format!("sources of {id}: {e}")))?
+    {
+        let format = row
+            .map_err(|e| CalibreError::Sql(format!("sources of {id}: {e}")))?
+            .to_uppercase();
+        if !formats.contains(&format) {
+            formats.push(format);
+        }
+    }
+    formats.sort();
+    Ok(MergeSide {
+        id,
+        title,
+        authors,
+        formats,
+    })
+}
+
+/// Diff two books before merging. No writes.
+pub fn merge_preview(conn: &Connection, keeper: i64, loser: i64) -> Result<MergePreview> {
+    if keeper == loser {
+        return Err(CalibreError::Invalid(
+            "a book cannot merge with itself".into(),
+        ));
+    }
+    let keeper_side = merge_side(conn, keeper)?;
+    let loser_side = merge_side(conn, loser)?;
+    let overlap: Vec<&String> = keeper_side
+        .formats
+        .iter()
+        .filter(|format| loser_side.formats.contains(format))
+        .collect();
+    let (can_merge, reason) = if let Some(format) = overlap.first() {
+        (
+            false,
+            Some(format!(
+                "both books hold {format}; merging would drop one of the two files"
+            )),
+        )
+    } else {
+        (true, None)
+    };
+
+    let keeper_meta = get_book_metadata(conn, keeper)?
+        .ok_or_else(|| CalibreError::Invalid(format!("book {keeper} does not exist")))?;
+    let loser_meta = get_book_metadata(conn, loser)?
+        .ok_or_else(|| CalibreError::Invalid(format!("book {loser} does not exist")))?;
+    let keeper_series = book_series(conn, keeper)?;
+    let loser_series = book_series(conn, loser)?;
+    let keeper_tags = book_tags(conn, keeper)?;
+    let loser_tags = book_tags(conn, loser)?;
+
+    let mut conflicts = Vec::new();
+    if keeper_side.title != loser_side.title {
+        conflicts.push(MergeConflict {
+            field: "title".into(),
+            keeper: keeper_side.title.clone(),
+            loser: loser_side.title.clone(),
+        });
+    }
+    if !same_set(&keeper_side.authors, &loser_side.authors) {
+        conflicts.push(MergeConflict {
+            field: "authors".into(),
+            keeper: keeper_side.authors.join(", "),
+            loser: loser_side.authors.join(", "),
+        });
+    }
+    if !same_set(&keeper_tags, &loser_tags) {
+        conflicts.push(MergeConflict {
+            field: "tags".into(),
+            keeper: keeper_tags.join(", "),
+            loser: loser_tags.join(", "),
+        });
+    }
+    if let (Some(a), Some(b)) = (
+        keeper_meta.publisher.as_deref(),
+        loser_meta.publisher.as_deref(),
+    ) {
+        if a != b {
+            conflicts.push(MergeConflict {
+                field: "publisher".into(),
+                keeper: a.into(),
+                loser: b.into(),
+            });
+        }
+    }
+    if let (Some(a), Some(b)) = (keeper_series.as_deref(), loser_series.as_deref()) {
+        if a != b {
+            conflicts.push(MergeConflict {
+                field: "series".into(),
+                keeper: a.into(),
+                loser: b.into(),
+            });
+        }
+    }
+    if let (Some(a), Some(b)) = (
+        keeper_meta.comments.as_deref(),
+        loser_meta.comments.as_deref(),
+    ) {
+        if a != b {
+            conflicts.push(MergeConflict {
+                field: "comments".into(),
+                keeper: a.into(),
+                loser: b.into(),
+            });
+        }
+    }
+
+    Ok(MergePreview {
+        can_merge,
+        reason,
+        keeper: keeper_side,
+        loser: loser_side,
+        conflicts,
+    })
+}
+
+fn same_set(a: &[String], b: &[String]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    a.iter().all(|value| b.contains(value))
+}
+
+fn book_tags(conn: &Connection, id: i64) -> Result<Vec<String>> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT t.name FROM books_tags_link l JOIN tags t ON t.id = l.tag
+             WHERE l.book = ?1 ORDER BY t.name",
+        )
+        .map_err(|e| CalibreError::Sql(format!("tags of {id}: {e}")))?;
+    let rows = stmt
+        .query_map(params![id], |r| r.get(0))
+        .map_err(|e| CalibreError::Sql(format!("tags of {id}: {e}")))?;
+    rows.collect::<std::result::Result<Vec<_>, _>>()
+        .map_err(|e| CalibreError::Sql(format!("tags of {id}: {e}")))
+}
+
+fn book_series(conn: &Connection, id: i64) -> Result<Option<String>> {
+    conn.query_row(
+        "SELECT s.name FROM books_series_link l JOIN series s ON s.id = l.series
+         WHERE l.book = ?1",
+        params![id],
+        |r| r.get(0),
+    )
+    .optional()
+    .map_err(|e| CalibreError::Sql(format!("series of {id}: {e}")))
+}
+
+/// Merge `loser` into `keeper`, returning warnings for files that could not be
+/// moved.
+///
+/// Formats must be disjoint. Data rows and their files move into the keeper's
+/// directory, `book_sources` rows follow, blank metadata is filled, set-valued
+/// metadata is unioned and the loser's cover is copied only when the keeper has
+/// none. The loser row is deleted last, so Calibre's delete trigger cleans the
+/// rest.
+pub fn merge_books(
+    conn: &Connection,
+    library_root: &Path,
+    keeper: i64,
+    loser: i64,
+) -> Result<Vec<String>> {
+    if keeper == loser {
+        return Err(CalibreError::Invalid(
+            "a book cannot merge with itself".into(),
+        ));
+    }
+    let preview = merge_preview(conn, keeper, loser)?;
+    if !preview.can_merge {
+        return Err(CalibreError::Invalid(
+            preview
+                .reason
+                .unwrap_or_else(|| "books cannot be merged".into()),
+        ));
+    }
+
+    let keeper_title: String = conn
+        .query_row(
+            "SELECT title FROM books WHERE id = ?1",
+            params![keeper],
+            |r| r.get(0),
+        )
+        .map_err(|e| CalibreError::Sql(format!("keeper title: {e}")))?;
+    let keeper_path: String = conn
+        .query_row(
+            "SELECT path FROM books WHERE id = ?1",
+            params![keeper],
+            |r| r.get(0),
+        )
+        .map_err(|e| CalibreError::Sql(format!("keeper path: {e}")))?;
+    let loser_path: String = conn
+        .query_row(
+            "SELECT path FROM books WHERE id = ?1",
+            params![loser],
+            |r| r.get(0),
+        )
+        .map_err(|e| CalibreError::Sql(format!("loser path: {e}")))?;
+    let keeper_dir = library_root.join(&keeper_path);
+    let loser_dir = library_root.join(&loser_path);
+    let mut warnings = Vec::new();
+
+    // Files first, then the rows that point at them. A failed rename leaves the
+    // transaction uncommitted and the books as they were.
+    let data_rows: Vec<(String, String, i64)> = {
+        let mut stmt = conn
+            .prepare("SELECT format, name, uncompressed_size FROM data WHERE book = ?1")
+            .map_err(|e| CalibreError::Sql(format!("data of {loser}: {e}")))?;
+        let rows = stmt
+            .query_map(params![loser], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .map_err(|e| CalibreError::Sql(format!("data of {loser}: {e}")))?;
+        rows.collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(|e| CalibreError::Sql(format!("data of {loser}: {e}")))?
+    };
+
+    let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)
+        .map_err(|e| CalibreError::Sql(format!("begin merge: {e}")))?;
+    if !keeper_path.is_empty() {
+        std::fs::create_dir_all(&keeper_dir)
+            .map_err(|e| CalibreError::Io(format!("create {}: {e}", keeper_dir.display())))?;
+    }
+
+    for (format, name, size) in &data_rows {
+        let source = library_root.join(name);
+        if !source.exists() {
+            warnings.push(format!("missing {format} file {name}"));
+            continue;
+        }
+        let filename = source
+            .file_name()
+            .map(|f| f.to_string_lossy().into_owned())
+            .unwrap_or_else(|| format!("{keeper_title}.{}", format.to_lowercase()));
+        let dest = keeper_dir.join(&filename);
+        if dest.exists() {
+            warnings.push(format!("{filename} already exists in the keeper"));
+            continue;
+        }
+        std::fs::rename(&source, &dest)
+            .map_err(|e| CalibreError::Io(format!("move {}: {e}", source.display())))?;
+        let relative = if keeper_path.is_empty() {
+            dest.to_string_lossy().into_owned()
+        } else {
+            Path::new(&keeper_path)
+                .join(&filename)
+                .to_string_lossy()
+                .into_owned()
+        };
+        tx.execute(
+            "UPDATE data SET book = ?2, name = ?3, uncompressed_size = ?4
+             WHERE book = ?1 AND format = ?5",
+            params![loser, keeper, relative, size, format],
+        )
+        .map_err(|e| CalibreError::Sql(format!("move data row {format}: {e}")))?;
+    }
+
+    tx.execute(
+        "UPDATE book_sources SET book = ?2 WHERE book = ?1",
+        params![loser, keeper],
+    )
+    .map_err(|e| CalibreError::Sql(format!("move sources: {e}")))?;
+    // Managed source paths followed their files into the keeper directory.
+    for (format, name, _) in &data_rows {
+        if let Some(filename) = Path::new(name).file_name() {
+            let old = Path::new(&loser_path)
+                .join(filename)
+                .to_string_lossy()
+                .into_owned();
+            let new = if keeper_path.is_empty() {
+                String::new()
+            } else {
+                Path::new(&keeper_path)
+                    .join(filename)
+                    .to_string_lossy()
+                    .into_owned()
+            };
+            let _ = tx.execute(
+                "UPDATE book_sources SET path = ?2 WHERE book = ?1 AND format = ?3 AND path = ?4",
+                params![keeper, new, format.to_lowercase(), old],
+            );
+        }
+    }
+
+    let keeper_meta = get_book_metadata(&tx, keeper)?
+        .ok_or_else(|| CalibreError::Invalid(format!("book {keeper} does not exist")))?;
+    let loser_meta = get_book_metadata(&tx, loser)?
+        .ok_or_else(|| CalibreError::Invalid(format!("book {loser} does not exist")))?;
+
+    if keeper_meta.publisher.is_none() {
+        if let Some(publisher) = loser_meta.publisher.as_deref() {
+            let publisher_id = ensure_publisher(&tx, publisher)?;
+            link_publisher(&tx, keeper, publisher_id)?;
+        }
+    }
+    if keeper_meta.comments.is_none() {
+        if let Some(comments) = loser_meta.comments.as_deref() {
+            set_comment(&tx, keeper, comments)?;
+        }
+    }
+    for tag in book_tags(&tx, loser)? {
+        if !book_tags(&tx, keeper)?.contains(&tag) {
+            let tag_id = ensure_tag(&tx, &tag)?;
+            link_tag(&tx, keeper, tag_id)?;
+        }
+    }
+    for author in preview.loser.authors.clone() {
+        if !preview.keeper.authors.contains(&author) {
+            let author_id = ensure_author(&tx, &author)?;
+            link_author(&tx, keeper, author_id)?;
+        }
+    }
+    for language in loser_meta.languages {
+        if !keeper_meta.languages.contains(&language) {
+            let language_id = ensure_language(&tx, &language)?;
+            link_language(&tx, keeper, language_id)?;
+        }
+    }
+    for identifier in loser_meta.identifiers {
+        let exists: bool = tx
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM identifiers WHERE book = ?1 AND type = ?2)",
+                params![keeper, identifier.scheme],
+                |r| r.get(0),
+            )
+            .map_err(|e| CalibreError::Sql(format!("identifier check: {e}")))?;
+        if !exists {
+            tx.execute(
+                "INSERT INTO identifiers (book, type, val) VALUES (?1, ?2, ?3)",
+                params![keeper, identifier.scheme, identifier.value],
+            )
+            .map_err(|e| CalibreError::Sql(format!("copy identifier: {e}")))?;
+        }
+    }
+    if book_series(&tx, keeper)?.is_none() {
+        if let Some(series) = book_series(&tx, loser)? {
+            let series_id = ensure_series(&tx, &series)?;
+            tx.execute(
+                "INSERT INTO books_series_link (book, series) VALUES (?1, ?2)",
+                params![keeper, series_id],
+            )
+            .map_err(|e| CalibreError::Sql(format!("copy series: {e}")))?;
+            let index: f64 = tx
+                .query_row(
+                    "SELECT series_index FROM books WHERE id = ?1",
+                    params![loser],
+                    |r| r.get(0),
+                )
+                .map_err(|e| CalibreError::Sql(format!("series index: {e}")))?;
+            tx.execute(
+                "UPDATE books SET series_index = ?2 WHERE id = ?1",
+                params![keeper, index],
+            )
+            .map_err(|e| CalibreError::Sql(format!("copy series index: {e}")))?;
+        }
+    }
+    let keeper_cover: bool = tx
+        .query_row(
+            "SELECT has_cover FROM books WHERE id = ?1",
+            params![keeper],
+            |r| r.get::<_, i64>(0),
+        )
+        .map_err(|e| CalibreError::Sql(format!("keeper cover: {e}")))?
+        != 0;
+    let loser_cover: bool = tx
+        .query_row(
+            "SELECT has_cover FROM books WHERE id = ?1",
+            params![loser],
+            |r| r.get::<_, i64>(0),
+        )
+        .map_err(|e| CalibreError::Sql(format!("loser cover: {e}")))?
+        != 0;
+    if !keeper_cover && loser_cover && !keeper_path.is_empty() {
+        for extension in ["jpg", "png", "gif", "webp"] {
+            let source = loser_dir.join(format!("cover.{extension}"));
+            if source.exists() {
+                let dest = keeper_dir.join(format!("cover.{extension}"));
+                if let Err(e) = std::fs::copy(&source, &dest) {
+                    warnings.push(format!("copy cover: {e}"));
+                } else {
+                    tx.execute(
+                        "UPDATE books SET has_cover = 1 WHERE id = ?1",
+                        params![keeper],
+                    )
+                    .map_err(|e| CalibreError::Sql(format!("set cover flag: {e}")))?;
+                }
+                break;
+            }
+        }
+    }
+
+    tx.execute("DELETE FROM books WHERE id = ?1", params![loser])
+        .map_err(|e| CalibreError::Sql(format!("delete loser: {e}")))?;
+    tx.execute(
+        "UPDATE books SET last_modified = strftime('%Y-%m-%d %H:%M:%f','now') WHERE id = ?1",
+        params![keeper],
+    )
+    .map_err(|e| CalibreError::Sql(format!("touch keeper: {e}")))?;
+    mark_dirty(&tx, keeper)?;
+    tx.commit()
+        .map_err(|e| CalibreError::Sql(format!("commit merge: {e}")))?;
+    if !loser_dir.as_os_str().is_empty() && loser_dir.exists() {
+        let _ = std::fs::remove_dir(&loser_dir);
+    }
+    Ok(warnings)
+}
+
 /// Read the extended metadata for one book, or `None` if the book is gone.
 pub fn get_book_metadata(conn: &Connection, id: i64) -> Result<Option<BookMetadata>> {
     let last_modified: Option<String> = conn

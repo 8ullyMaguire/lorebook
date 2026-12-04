@@ -37,6 +37,8 @@ fn the_library_plugin_registers_its_commands_and_service() {
         "book.update",
         "book.set_cover",
         "book.bulk_update",
+        "book.merge_preview",
+        "book.merge",
         "book.trash",
         "book.restore",
         "library.trash",
@@ -547,4 +549,172 @@ fn a_trashed_book_keeps_its_files_and_restores_with_its_metadata() {
     );
     let listed_after = commands.invoke("library.trash", json!({})).unwrap();
     assert!(listed_after["entries"].as_array().unwrap().is_empty());
+}
+
+#[test]
+fn a_merge_preview_shows_conflicts_and_the_merge_keeps_both_files() {
+    let kernel = kernel_with_library();
+    let commands = kernel
+        .require_service::<CommandRegistry>("commands")
+        .unwrap();
+    let library = kernel
+        .service::<lorebook_library_plugin::LibraryService>("library")
+        .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("Calibre Library");
+    commands
+        .invoke("library.create", json!({"path": path.to_string_lossy()}))
+        .unwrap();
+
+    let (keeper, loser) = library
+        .with_library(|library| {
+            let conn = library.conn();
+            let keeper = lorebook_calibre::insert_book(conn, "Keep", None, None, None)?;
+            lorebook_calibre::update_book_metadata(
+                conn,
+                keeper,
+                &lorebook_calibre::BookEdit {
+                    authors: Some(vec!["Author".into()]),
+                    tags: Some(vec!["one".into()]),
+                    ..Default::default()
+                },
+            )?;
+            let loser = lorebook_calibre::insert_book(conn, "Lose", None, None, None)?;
+            lorebook_calibre::update_book_metadata(
+                conn,
+                loser,
+                &lorebook_calibre::BookEdit {
+                    authors: Some(vec!["Author".into()]),
+                    tags: Some(vec!["two".into()]),
+                    publisher: Some("Press".into()),
+                    series: Some("Saga".into()),
+                    series_index: Some(2.0),
+                    comments: Some("description".into()),
+                    ..Default::default()
+                },
+            )?;
+            Ok((keeper, loser))
+        })
+        .unwrap();
+
+    let keeper_dir = path.join(format!("Author/Keep ({keeper})"));
+    let loser_dir = path.join(format!("Author/Lose ({loser})"));
+    std::fs::create_dir_all(&keeper_dir).unwrap();
+    std::fs::create_dir_all(&loser_dir).unwrap();
+    std::fs::write(keeper_dir.join("Keep - Author.epub"), b"epub").unwrap();
+    std::fs::write(loser_dir.join("Lose - Author.pdf"), b"pdf").unwrap();
+    std::fs::write(loser_dir.join("cover.jpg"), b"\xFF\xD8\xFFjpeg").unwrap();
+    library
+        .with_library(|library| {
+            let conn = library.conn();
+            conn.execute(
+                "UPDATE books SET path = ?2 WHERE id = ?1",
+                rusqlite::params![keeper, format!("Author/Keep ({keeper})")],
+            )?;
+            conn.execute(
+                "UPDATE books SET path = ?2, has_cover = 1 WHERE id = ?1",
+                rusqlite::params![loser, format!("Author/Lose ({loser})")],
+            )?;
+            conn.execute(
+                "INSERT INTO data (book, format, uncompressed_size, name)
+                 VALUES (?1, 'EPUB', 4, ?2)",
+                rusqlite::params![keeper, format!("Author/Keep ({keeper})/Keep - Author.epub")],
+            )?;
+            conn.execute(
+                "INSERT INTO data (book, format, uncompressed_size, name)
+                 VALUES (?1, 'PDF', 3, ?2)",
+                rusqlite::params![loser, format!("Author/Lose ({loser})/Lose - Author.pdf")],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+
+    let preview = commands
+        .invoke(
+            "book.merge_preview",
+            json!({"keeper": keeper, "loser": loser}),
+        )
+        .expect("preview");
+    assert_eq!(preview["canMerge"], json!(true));
+    let fields: Vec<String> = preview["conflicts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["field"].as_str().unwrap().to_string())
+        .collect();
+    assert!(fields.contains(&"title".to_string()), "fields: {fields:?}");
+    assert!(fields.contains(&"tags".to_string()), "fields: {fields:?}");
+
+    let merged = commands
+        .invoke("book.merge", json!({"keeper": keeper, "loser": loser}))
+        .expect("merge");
+    assert!(merged["warnings"].as_array().unwrap().is_empty());
+    assert!(library.get(loser).unwrap().is_none());
+    let book = library.get(keeper).unwrap().unwrap();
+    assert!(book.tags.contains(&"one".to_string()));
+    assert!(book.tags.contains(&"two".to_string()));
+    assert_eq!(book.publisher.as_deref(), Some("Press"));
+    assert_eq!(book.series.as_deref(), Some("Saga"));
+    assert_eq!(book.series_index, 2.0);
+    assert_eq!(book.comments.as_deref(), Some("description"));
+    assert!(book.has_cover);
+    assert!(keeper_dir.join("Lose - Author.pdf").exists());
+    assert!(keeper_dir.join("cover.jpg").exists());
+
+    let formats: Vec<String> = library
+        .with_library(|library| {
+            let conn = library.conn();
+            let mut stmt =
+                conn.prepare("SELECT format FROM data WHERE book = ?1 ORDER BY format")?;
+            let rows = stmt.query_map([keeper], |r| r.get(0))?;
+            Ok(rows.collect::<std::result::Result<Vec<String>, _>>()?)
+        })
+        .unwrap();
+    assert_eq!(formats, vec!["EPUB".to_string(), "PDF".to_string()]);
+}
+
+#[test]
+fn a_merge_with_overlapping_formats_is_refused_before_any_change() {
+    let kernel = kernel_with_library();
+    let commands = kernel
+        .require_service::<CommandRegistry>("commands")
+        .unwrap();
+    let library = kernel
+        .service::<lorebook_library_plugin::LibraryService>("library")
+        .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("Calibre Library");
+    commands
+        .invoke("library.create", json!({"path": path.to_string_lossy()}))
+        .unwrap();
+    let (a, b) = library
+        .with_library(|library| {
+            let conn = library.conn();
+            let a = lorebook_calibre::insert_book(conn, "A", None, None, None)?;
+            let b = lorebook_calibre::insert_book(conn, "B", None, None, None)?;
+            for (id, name) in [(a, "A.epub"), (b, "B.epub")] {
+                conn.execute(
+                    "INSERT INTO data (book, format, uncompressed_size, name) VALUES (?1, 'EPUB', 1, ?2)",
+                    rusqlite::params![id, name],
+                )?;
+            }
+            Ok((a, b))
+        })
+        .unwrap();
+
+    let preview = commands
+        .invoke("book.merge_preview", json!({"keeper": a, "loser": b}))
+        .expect("preview");
+    assert_eq!(preview["canMerge"], json!(false));
+    assert!(preview["reason"]
+        .as_str()
+        .unwrap()
+        .contains("both books hold EPUB"));
+
+    let refused = commands.invoke("book.merge", json!({"keeper": a, "loser": b}));
+    assert!(
+        matches!(refused, Err(CommandError::Handler(_))),
+        "refused: {refused:?}"
+    );
+    assert!(library.get(b).unwrap().is_some(), "loser must survive");
 }

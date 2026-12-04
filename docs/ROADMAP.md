@@ -3,8 +3,8 @@
 **Status:** direction, 2026-12-05. R0 is built except the live webview gate; the
 plugin kernel and the `lorebook.library` / `lorebook.scan` plugins are loaded by
 the Tauri shell. R1 is active: read-only libraries, busy-timeout handling,
-embedded metadata/cover extraction, the book editor, bulk edit and trash are
-done; merge with preview is the rest of R1.4. This
+embedded metadata/cover extraction, the book editor, bulk edit, trash and merge are
+done; custom columns are next. This
 file owns product direction and stage order. `SPECIFICATION.md` owns the data
 model and the Calibre compatibility contract; `PLAN.md` owns the per-milestone
 implementation detail. Where this roadmap and the spec disagree, this file
@@ -257,20 +257,19 @@ are hidden on a read-only library. **Proof:**
 refusal and cover copy). Mutation: disabling the conflict check fails the stale
 test, then restored. Full suite: 172 passing.
 
-**R1.4 — Bulk edit and trash. PARTIAL 2026-12-05.** `book.bulk_update` edits
+**R1.4 — Bulk edit, trash and merge. DONE 2026-12-05.** `book.bulk_update` edits
 tags/publisher/series/languages for many books in one `BEGIN IMMEDIATE`
 transaction; unknown ids refuse the batch. `book.trash`/`book.restore` move
 directories through `.lorebook-trash` and an additive `book_trash` payload, so
 the files and metadata come back; `library.trash` lists them. UI: multi-select,
-bulk-edit form, confirmed trash, trash view. **Proof:** library plugin 12 tests;
-full suite 175. Mutation: skipping the directory move fails the restore test,
-then restored. **Still open: merge duplicates with preview** beyond the inbox
-pair preview.
+bulk-edit form, confirmed trash, trash view. Merge adds `book.merge_preview`
+(field conflicts and format overlap) and `book.merge` (files and metadata move
+into the keeper, overlap refused). **Proof:** library plugin 14 tests; full
+suite 177. Mutations: skipping the directory move fails the restore test;
+disabling the overlap check fails the merge preview test; both restored.
 
 **Remaining R1:**
 
-- **Merge duplicates with preview.** A field-level diff and a keeper choice,
-  then one transaction that moves formats and fills blank fields.
 - **Bulk operations (rest).** Multi-select, bulk edit of series/tags/publisher/
   languages, delete to trash, restore, merge duplicates with preview.
 - **Custom columns.** All non-composite Calibre datatypes, including series and

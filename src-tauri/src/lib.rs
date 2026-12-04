@@ -153,6 +153,26 @@ fn bulk_update_books(
     )
 }
 
+/// Diff two books before merging.
+#[tauri::command]
+fn merge_preview(keeper: i64, loser: i64, state: State<AppState>) -> IpcResult<serde_json::Value> {
+    invoke(
+        &state,
+        "book.merge_preview",
+        serde_json::json!({ "keeper": keeper, "loser": loser }),
+    )
+}
+
+/// Merge one book into another.
+#[tauri::command]
+fn merge_books(keeper: i64, loser: i64, state: State<AppState>) -> IpcResult<serde_json::Value> {
+    invoke(
+        &state,
+        "book.merge",
+        serde_json::json!({ "keeper": keeper, "loser": loser }),
+    )
+}
+
 /// Move books to the library trash (files under `.lorebook-trash`).
 #[tauri::command]
 fn trash_books(books: Vec<i64>, state: State<AppState>) -> IpcResult<serde_json::Value> {
@@ -335,6 +355,8 @@ pub fn run() {
             update_book,
             bulk_update_books,
             set_book_cover,
+            merge_preview,
+            merge_books,
             trash_books,
             list_trash,
             restore_books,

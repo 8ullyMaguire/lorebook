@@ -197,6 +197,35 @@ impl LibraryService {
         self.with_library(|library| lorebook_calibre::restore_books(library.conn(), &root, trash))
     }
 
+    /// Diff two books before merging; no writes.
+    pub fn merge_preview(
+        &self,
+        keeper: i64,
+        loser: i64,
+    ) -> Result<lorebook_calibre::MergePreview, LibraryError> {
+        self.with_library(|library| lorebook_calibre::merge_preview(library.conn(), keeper, loser))
+    }
+
+    /// Merge one book into another. Formats must be disjoint.
+    pub fn merge(&self, keeper: i64, loser: i64) -> Result<(BookDto, Vec<String>), LibraryError> {
+        if self.is_read_only()? {
+            return Err(LibraryError::ReadOnly);
+        }
+        let root = {
+            let guard = self.lock()?;
+            guard
+                .as_ref()
+                .ok_or(LibraryError::NoLibrary)?
+                .path()
+                .to_path_buf()
+        };
+        let warnings = self.with_library(|library| {
+            lorebook_calibre::merge_books(library.conn(), &root, keeper, loser)
+        })?;
+        let book = self.get(keeper)?.ok_or(LibraryError::NoBook(keeper))?;
+        Ok((book, warnings))
+    }
+
     /// Replace a book's cover with an image file. The file is copied; the
     /// original is never moved.
     pub fn set_cover(&self, book: i64, image: &Path) -> Result<BookDto, LibraryError> {
@@ -502,6 +531,42 @@ impl Plugin for LibraryPlugin {
                     library
                         .bulk_update(&books, &edit)
                         .map(|updated| json!({ "updated": updated }))
+                        .map_err(command_error)
+                }
+            },
+        )?;
+
+        register(
+            ctx,
+            CommandSpec::new("book.merge_preview", "Diff two books before merging")
+                .arg("keeper", true)
+                .arg("loser", true),
+            {
+                let library = library.clone();
+                move |invocation| {
+                    let keeper = arg_i64(&invocation, "keeper")?;
+                    let loser = arg_i64(&invocation, "loser")?;
+                    library
+                        .merge_preview(keeper, loser)
+                        .map(|preview| json!(preview))
+                        .map_err(command_error)
+                }
+            },
+        )?;
+
+        register(
+            ctx,
+            CommandSpec::new("book.merge", "Merge one book into another")
+                .arg("keeper", true)
+                .arg("loser", true),
+            {
+                let library = library.clone();
+                move |invocation| {
+                    let keeper = arg_i64(&invocation, "keeper")?;
+                    let loser = arg_i64(&invocation, "loser")?;
+                    library
+                        .merge(keeper, loser)
+                        .map(|(book, warnings)| json!({"book": book, "warnings": warnings}))
                         .map_err(command_error)
                 }
             },

@@ -10,7 +10,7 @@
   import { open } from '@tauri-apps/plugin-dialog';
   import { library, PAGE_SIZE } from '$lib/library.svelte';
   import { inbox } from '$lib/inbox.svelte';
-  import type { Book, TrashEntry } from '$lib/api';
+  import type { Book, MergePreview, TrashEntry } from '$lib/api';
 
   let page = $state(0);
   let detail = $state<Book | null>(null);
@@ -20,6 +20,7 @@
   let editError = $state<string | null>(null);
   let selectedIds = $state<number[]>([]);
   let trashEntries = $state<TrashEntry[]>([]);
+  let mergePreview = $state<MergePreview | null>(null);
   let bulkOpen = $state(false);
   let bulkMessage = $state<string | null>(null);
   let bulk = $state({
@@ -243,6 +244,23 @@
     }
   }
 
+  async function previewMerge() {
+    if (selectedIds.length !== 2) return;
+    mergePreview = await library.mergePreview(selectedIds[0], selectedIds[1]);
+  }
+
+  async function confirmMerge() {
+    if (!mergePreview || selectedIds.length !== 2) return;
+    const [keeper, loser] = selectedIds;
+    const merged = await library.merge(keeper, loser);
+    if (merged) {
+      mergePreview = null;
+      selectedIds = [];
+      detail = merged;
+      bulkMessage = `Merged into “${merged.title}”.`;
+    }
+  }
+
   async function restoreOne(trashId: number) {
     const restored = await library.restore([trashId]);
     if (restored !== null) trashEntries = await library.listTrash();
@@ -439,9 +457,43 @@
             <button onclick={() => (bulkOpen = !bulkOpen)} disabled={library.loading}>
               bulk edit
             </button>
+            {#if selectedIds.length === 2}
+              <button onclick={previewMerge} disabled={library.loading}>merge\u2026</button>
+            {/if}
             <button class="danger" onclick={trashSelected} disabled={library.loading}>trash</button>
             <button class="secondary" onclick={() => (selectedIds = [])}>clear</button>
           </div>
+          {#if mergePreview}
+            <div class="merge-preview">
+              <h3>
+                {mergePreview.keeper.title} \u2190 {mergePreview.loser.title}
+              </h3>
+              <p class="meta">
+                keeper: {mergePreview.keeper.title} ({mergePreview.keeper.formats.join(', ') || 'no files'})
+                \u00b7 loser: {mergePreview.loser.title} ({mergePreview.loser.formats.join(', ') || 'no files'})
+              </p>
+              {#if mergePreview.reason}
+                <p class="error" role="alert">{mergePreview.reason}</p>
+              {/if}
+              {#if mergePreview.conflicts.length > 0}
+                <ul class="conflicts">
+                  {#each mergePreview.conflicts as conflict (conflict.field)}
+                    <li>
+                      <strong>{conflict.field}</strong>: keep {conflict.keeper} / drop {conflict.loser}
+                    </li>
+                  {/each}
+                </ul>
+              {:else}
+                <p class="meta">No conflicting fields.</p>
+              {/if}
+              <div class="actions">
+                <button onclick={confirmMerge} disabled={library.loading || !mergePreview.canMerge}>
+                  merge into keeper
+                </button>
+                <button class="secondary" onclick={() => (mergePreview = null)}>cancel</button>
+              </div>
+            </div>
+          {/if}
           {#if bulkOpen}
             <form class="bulk-form" onsubmit={applyBulk}>
               <label>add tags <input bind:value={bulk.addTags} placeholder="fantasy, owned" /></label>
@@ -673,6 +725,16 @@
   .bulk-form label { display: flex; flex-direction: column; gap: var(--space-1); color: var(--text-muted); font-size: var(--size-sm); }
   .bulk-form input { padding: var(--space-1) var(--space-2); border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); }
   .bulk-form label.check { flex-direction: row; align-items: center; gap: var(--space-1); }
+  .merge-preview {
+    padding: var(--space-3);
+    margin-bottom: var(--space-2);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-md);
+    background: var(--surface-raised);
+  }
+  .merge-preview h3 { margin: 0 0 var(--space-2); font-size: var(--size-md); }
+  .conflicts { margin: var(--space-2) 0; padding-left: var(--space-4); font-size: var(--size-sm); }
+  .conflicts li { margin-bottom: var(--space-1); }
   .pick { width: 2rem; }
   .ok { color: var(--text-muted); font-size: var(--size-sm); }
 

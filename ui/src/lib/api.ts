@@ -108,6 +108,38 @@ export function bulkUpdate(books: number[], edit: BulkEdit): Promise<{ updated: 
   return invoke<{ updated: number }>('bulk_update_books', { books, edit });
 }
 
+export interface MergeSide {
+  id: number;
+  title: string;
+  authors: string[];
+  formats: string[];
+}
+
+export interface MergeConflict {
+  field: string;
+  keeper: string;
+  loser: string;
+}
+
+export interface MergePreview {
+  canMerge: boolean;
+  reason: string | null;
+  keeper: MergeSide;
+  loser: MergeSide;
+  conflicts: MergeConflict[];
+}
+
+export function mergePreview(keeper: number, loser: number): Promise<MergePreview> {
+  return invoke<MergePreview>('merge_preview', { keeper, loser });
+}
+
+export function mergeBooks(
+  keeper: number,
+  loser: number
+): Promise<{ book: Book; warnings: string[] }> {
+  return invoke<{ book: Book; warnings: string[] }>('merge_books', { keeper, loser });
+}
+
 export interface TrashEntry {
   trashId: number;
   bookId: number;

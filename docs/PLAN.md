@@ -36,8 +36,8 @@ tree, not intentions.
 
 - Branch `m3-2-dedupe`. The R1.2 extraction slice is committed with this plan
   update (2026-12-05).
-- **175 tests pass** (`cargo test --workspace`): 175 passed, 0 failed, 0
-  ignored. Kernel 9; library plugin 12; scan plugin 8; scan unit 22 + integration
+- **177 tests pass** (`cargo test --workspace`): 177 passed, 0 failed, 0
+  ignored. Kernel 9; library plugin 14; scan plugin 8; scan unit 22 + integration
   32; extract 9; app wiring 3; calibre interop 29; the rest are the M1-M3
   suites.
 - `cargo clippy --workspace --all-targets` is warning-free; `svelte-check` is
@@ -277,7 +277,7 @@ mismatch.
 
 ---
 
-## R1.4 — Bulk edit and trash (PARTIAL 2026-12-05)
+## R1.4 — Bulk edit, trash and merge (DONE 2026-12-05)
 
 **Bulk edit.** `book.bulk_update` takes `books` and a `BulkEdit` with add/remove
 tags, replace publisher, replace series + index, add/remove languages. One
@@ -300,10 +300,21 @@ external files are never touched.
 **UI:** checkbox multi-select with a page select-all, a bulk-edit form, a
 confirmed trash action, and a trash view with restore.
 
-**Still missing in this checkbox:** merge duplicates with preview beyond the
-existing inbox pair preview. **Verification:** library plugin 12 tests; full
-suite 175; clippy clean; svelte-check 0/0; UI build ok. Mutation: skipping the
-trash directory move makes the restore test fail, then restored.
+**Merge with preview.** `book.merge_preview` diffs two books: titles, authors,
+tags, publisher, series and comments where both sides differ, plus the formats
+each holds. Two books holding the same format are refused with the format
+named, because merging would have to drop one of two real files.
+`book.merge` then moves the loser's data rows and files into the keeper's
+directory, fills blank metadata, unions authors/tags/languages, copies
+identifiers whose scheme the keeper does not have, copies the loser's cover
+only when the keeper has none, and deletes the loser last so Calibre's delete
+trigger cleans the link rows. A missing file is a warning, not a failed merge;
+format overlap is refused before any change.
+
+**Verification:** library plugin 14 tests; full suite 177; clippy clean;
+`svelte-check` 0/0; UI build ok. Mutations: skipping the trash directory move
+fails the restore test; disabling the format-overlap check fails the merge
+preview test; both restored.
 
 ---
 
