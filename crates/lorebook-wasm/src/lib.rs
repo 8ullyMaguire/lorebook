@@ -1,0 +1,405 @@
+//! A deny-by-default WASM plugin host.
+//!
+//! A plugin is a `.wasm` module plus a sibling `.toml` manifest. The manifest
+//! lists capabilities; the only capability this slice grants is
+//! `commands.register`. A module without it is refused before instantiation.
+//!
+//! ABI (module ``lorebook``):
+//! - host import `register(name_ptr, name_len, desc_ptr, desc_len) -> i32`
+//! - host import `log(ptr, len)`
+//! - export `lorebook_register() -> i32`
+//! - export `lorebook_run(name_ptr, name_len, args_ptr, args_len) -> i32`
+//!
+//! `lorebook_run` returns a pointer to `[u32 little-endian length][UTF-8 JSON]`.
+//! Zero means null; a negative result is an error. Each invocation gets a fresh
+//! store and 5 million fuel, so a plugin cannot loop forever or keep state
+//! between calls by accident.
+
+use lorebook_kernel::{
+    CommandError, CommandInvocation, CommandRegistry, CommandSpec, Context, KernelError, Plugin,
+};
+use serde::Deserialize;
+use serde_json::Value;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use wasmi::{Caller, Config, Engine, Extern, Linker, Memory, Module, Store};
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Manifest {
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    #[serde(default)]
+    pub capabilities: Vec<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct Registration {
+    pub name: String,
+    pub description: String,
+}
+
+#[derive(Default)]
+struct HostState {
+    registrations: Vec<Registration>,
+    logs: Vec<String>,
+    can_register: bool,
+}
+
+#[derive(Debug)]
+pub struct WasmPlugin {
+    manifest: Manifest,
+    wasm: Arc<Vec<u8>>,
+    plugin_name: &'static str,
+}
+
+impl WasmPlugin {
+    pub fn from_file(wasm_path: &Path) -> Result<Self, WasmError> {
+        let manifest_path = wasm_path.with_extension("toml");
+        let manifest_text = std::fs::read_to_string(&manifest_path)
+            .map_err(|e| WasmError::Manifest(format!("{}: {e}", manifest_path.display())))?;
+        let manifest: Manifest = toml::from_str(&manifest_text)
+            .map_err(|e| WasmError::Manifest(format!("{}: {e}", manifest_path.display())))?;
+        let wasm = std::fs::read(wasm_path)
+            .map_err(|e| WasmError::Wasm(format!("{}: {e}", wasm_path.display())))?;
+        Self::from_bytes(manifest, wasm)
+    }
+
+    pub fn from_bytes(manifest: Manifest, wasm: Vec<u8>) -> Result<Self, WasmError> {
+        if manifest.id.trim().is_empty() {
+            return Err(WasmError::Manifest("id is empty".into()));
+        }
+        // Instantiate once at load time so a bad module or bad registration
+        // fails the plugin load, not a user's command later.
+        let (registrations, _) = instantiate(&wasm, &manifest)?;
+        if registrations.is_empty() {
+            return Err(WasmError::Wasm(
+                "plugin registered no commands; refusing an inert plugin".into(),
+            ));
+        }
+        if let Some(bad) = registrations
+            .iter()
+            .find(|registration| !registration.name.starts_with(&format!("{}.", manifest.id)))
+        {
+            return Err(WasmError::Capability(format!(
+                "command {:?} must start with {:?}",
+                bad.name, manifest.id
+            )));
+        }
+        let plugin_name: &'static str =
+            Box::leak(format!("lorebook.wasm.{}", manifest.id).into_boxed_str());
+        Ok(Self {
+            manifest,
+            wasm: Arc::new(wasm),
+            plugin_name,
+        })
+    }
+
+    pub fn manifest(&self) -> &Manifest {
+        &self.manifest
+    }
+}
+
+impl Plugin for WasmPlugin {
+    fn name(&self) -> &'static str {
+        self.plugin_name
+    }
+
+    fn dependencies(&self) -> &'static [&'static str] {
+        &["commands"]
+    }
+
+    fn apply(&self, ctx: &Context) -> Result<(), KernelError> {
+        let commands = ctx.require::<CommandRegistry>("commands")?;
+        let (registrations, _) =
+            instantiate(&self.wasm, &self.manifest).map_err(|e| KernelError::PluginFailed {
+                plugin: Box::leak(format!("lorebook.wasm:{}", self.manifest.id).into_boxed_str()),
+                message: e.to_string(),
+            })?;
+        for registration in registrations {
+            if !registration
+                .name
+                .starts_with(&format!("{}.", self.manifest.id))
+            {
+                return Err(KernelError::PluginFailed {
+                    plugin: self.plugin_name,
+                    message: format!(
+                        "command {:?} must start with {:?}",
+                        registration.name, self.manifest.id
+                    ),
+                });
+            }
+            let wasm = self.wasm.clone();
+            let manifest = self.manifest.clone();
+            let command = registration.name.clone();
+            commands
+                .register(
+                    CommandSpec::new(registration.name, registration.description),
+                    move |invocation: CommandInvocation| {
+                        run(&wasm, &manifest, &command, &invocation.args)
+                    },
+                )
+                .map_err(|e| KernelError::PluginFailed {
+                    plugin: self.plugin_name,
+                    message: e.to_string(),
+                })?;
+        }
+        Ok(())
+    }
+}
+
+fn engine() -> Engine {
+    let mut config = Config::default();
+    config.consume_fuel(true);
+    Engine::new(&config)
+}
+
+fn instantiate(
+    wasm: &[u8],
+    manifest: &Manifest,
+) -> Result<(Vec<Registration>, Store<HostState>), WasmError> {
+    let can_register = manifest
+        .capabilities
+        .iter()
+        .any(|capability| capability == "commands.register");
+    if !can_register {
+        return Err(WasmError::Capability(
+            "manifest lacks the commands.register capability".into(),
+        ));
+    }
+    let engine = engine();
+    let module = Module::new(&engine, wasm).map_err(|e| WasmError::Wasm(e.to_string()))?;
+    let mut store = Store::new(
+        &engine,
+        HostState {
+            can_register,
+            ..HostState::default()
+        },
+    );
+    store
+        .set_fuel(5_000_000)
+        .map_err(|e| WasmError::Wasm(e.to_string()))?;
+    let mut linker = Linker::new(&engine);
+    linker
+        .func_wrap(
+            "lorebook",
+            "register",
+            |mut caller: Caller<HostState>,
+             name_ptr: i32,
+             name_len: i32,
+             desc_ptr: i32,
+             desc_len: i32|
+             -> i32 {
+                if !caller.data().can_register {
+                    return -1;
+                }
+                let Some(memory) = memory(&mut caller) else {
+                    return -2;
+                };
+                let Some(name) = read_string(&memory, &caller, name_ptr, name_len) else {
+                    return -3;
+                };
+                let Some(description) = read_string(&memory, &caller, desc_ptr, desc_len) else {
+                    return -4;
+                };
+                caller
+                    .data_mut()
+                    .registrations
+                    .push(Registration { name, description });
+                0
+            },
+        )
+        .map_err(|e| WasmError::Wasm(e.to_string()))?;
+    linker
+        .func_wrap(
+            "lorebook",
+            "log",
+            |mut caller: Caller<HostState>, ptr: i32, len: i32| {
+                let Some(memory) = memory(&mut caller) else {
+                    return;
+                };
+                if let Some(text) = read_string(&memory, &caller, ptr, len) {
+                    caller.data_mut().logs.push(text);
+                }
+            },
+        )
+        .map_err(|e| WasmError::Wasm(e.to_string()))?;
+    let instance = linker
+        .instantiate_and_start(&mut store, &module)
+        .map_err(|e| WasmError::Wasm(e.to_string()))?;
+    let register = instance
+        .get_typed_func::<(), i32>(&store, "lorebook_register")
+        .map_err(|_| WasmError::Wasm("missing export lorebook_register".into()))?;
+    let code = register
+        .call(&mut store, ())
+        .map_err(|e| WasmError::Wasm(format!("lorebook_register: {e}")))?;
+    if code != 0 {
+        return Err(WasmError::Wasm(format!(
+            "lorebook_register failed with {code}"
+        )));
+    }
+    let registrations = store.data().registrations.clone();
+    Ok((registrations, store))
+}
+
+fn run(
+    wasm: &[u8],
+    manifest: &Manifest,
+    command: &str,
+    args: &Value,
+) -> Result<Value, CommandError> {
+    let engine = engine();
+    let module =
+        Module::new(&engine, wasm).map_err(|e| CommandError::Handler(format!("wasm: {e}")))?;
+    let mut store = Store::new(
+        &engine,
+        HostState {
+            can_register: false,
+            ..HostState::default()
+        },
+    );
+    store
+        .set_fuel(5_000_000)
+        .map_err(|e| CommandError::Handler(format!("wasm fuel: {e}")))?;
+    let mut linker = Linker::new(&engine);
+    // Registration is closed after load, but the imports must still resolve.
+    linker
+        .func_wrap(
+            "lorebook",
+            "register",
+            |_: Caller<HostState>, _: i32, _: i32, _: i32, _: i32| -1_i32,
+        )
+        .map_err(|e| CommandError::Handler(format!("wasm linker: {e}")))?;
+    linker
+        .func_wrap(
+            "lorebook",
+            "log",
+            |mut caller: Caller<HostState>, ptr: i32, len: i32| {
+                if let Some(memory) = memory(&mut caller) {
+                    if let Some(text) = read_string(&memory, &caller, ptr, len) {
+                        caller.data_mut().logs.push(text);
+                    }
+                }
+            },
+        )
+        .map_err(|e| CommandError::Handler(format!("wasm linker: {e}")))?;
+    let instance = linker
+        .instantiate_and_start(&mut store, &module)
+        .map_err(|e| CommandError::Handler(format!("wasm instantiate: {e}")))?;
+    let run = instance
+        .get_typed_func::<(i32, i32, i32, i32), i32>(&store, "lorebook_run")
+        .map_err(|_| CommandError::Handler("missing export lorebook_run".into()))?;
+    let Some(memory) = instance
+        .get_export(&store, "memory")
+        .and_then(Extern::into_memory)
+    else {
+        return Err(CommandError::Handler("missing exported memory".into()));
+    };
+    let name = command.as_bytes();
+    let args =
+        serde_json::to_vec(args).map_err(|e| CommandError::Handler(format!("arguments: {e}")))?;
+    let (name_ptr, args_ptr) = write_pair(&memory, &mut store, name, &args)?;
+    let ptr = run
+        .call(
+            &mut store,
+            (
+                name_ptr as i32,
+                name.len() as i32,
+                args_ptr as i32,
+                args.len() as i32,
+            ),
+        )
+        .map_err(|e| CommandError::Handler(format!("wasm run ({command}): {e}")))?;
+    if ptr == 0 {
+        return Ok(Value::Null);
+    }
+    if ptr < 0 {
+        return Err(CommandError::Handler(format!(
+            "plugin {} returned error {ptr}",
+            manifest.id
+        )));
+    }
+    let result = read_packed(&memory, &store, ptr as usize)?;
+    serde_json::from_slice(&result)
+        .map_err(|e| CommandError::Handler(format!("plugin result is not JSON: {e}")))
+}
+
+fn write_pair(
+    memory: &Memory,
+    store: &mut Store<HostState>,
+    name: &[u8],
+    args: &[u8],
+) -> Result<(usize, usize), CommandError> {
+    let name_ptr = 1024usize;
+    let args_ptr = name_ptr + name.len();
+    memory
+        .write(&mut *store, name_ptr, name)
+        .map_err(|e| CommandError::Handler(format!("wasm memory (name): {e}")))?;
+    memory
+        .write(&mut *store, args_ptr, args)
+        .map_err(|e| CommandError::Handler(format!("wasm memory (args): {e}")))?;
+    Ok((name_ptr, args_ptr))
+}
+
+fn read_packed(
+    memory: &Memory,
+    store: &Store<HostState>,
+    ptr: usize,
+) -> Result<Vec<u8>, CommandError> {
+    let mut length = [0u8; 4];
+    memory
+        .read(store, ptr, &mut length)
+        .map_err(|e| CommandError::Handler(format!("wasm result length: {e}")))?;
+    let length = u32::from_le_bytes(length) as usize;
+    if length > 1024 * 1024 {
+        return Err(CommandError::Handler("plugin result exceeds 1 MiB".into()));
+    }
+    let mut bytes = vec![0u8; length];
+    memory
+        .read(store, ptr + 4, &mut bytes)
+        .map_err(|e| CommandError::Handler(format!("wasm result: {e}")))?;
+    Ok(bytes)
+}
+
+fn memory(caller: &mut Caller<HostState>) -> Option<Memory> {
+    caller.get_export("memory").and_then(Extern::into_memory)
+}
+
+fn read_string(memory: &Memory, caller: &Caller<HostState>, ptr: i32, len: i32) -> Option<String> {
+    if ptr < 0 || len < 0 {
+        return None;
+    }
+    let mut bytes = vec![0u8; len as usize];
+    memory.read(caller, ptr as usize, &mut bytes).ok()?;
+    String::from_utf8(bytes).ok()
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum WasmError {
+    #[error("manifest: {0}")]
+    Manifest(String),
+    #[error("wasm: {0}")]
+    Wasm(String),
+    #[error("capability: {0}")]
+    Capability(String),
+}
+
+/// A plugin directory layout helper: `<id>.wasm` + `<id>.toml`.
+pub fn plugin_paths(dir: &Path, id: &str) -> (PathBuf, PathBuf) {
+    (
+        dir.join(format!("{id}.wasm")),
+        dir.join(format!("{id}.toml")),
+    )
+}
+
+/// `$XDG_DATA_HOME/lorebook/plugins`, falling back to
+/// `$HOME/.local/share/lorebook/plugins`.
+pub fn default_plugin_dir() -> Option<PathBuf> {
+    let base = std::env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .or_else(|| {
+            std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/share"))
+        })?;
+    Some(base.join("lorebook").join("plugins"))
+}

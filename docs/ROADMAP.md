@@ -429,7 +429,12 @@ computer, without making the desktop app depend on a server.
 and the desktop shows it; a view-only user gets 403 on writes; a read-only
 server cannot mutate `metadata.db`.
 
-#**R5.3 — Chains and macros. PARTIAL 2026-12-05.** `chain.run` plus persisted
+#**R5.4 — WASM host. PARTIAL 2026-12-05.** New `lorebook-wasm`: manifest
+capabilities, `commands.register` only, namespace enforcement, fuel metering,
+JSON ABI, startup scan of the plugin directory. 5 tests; mutation disables the
+capability gate. Persistent state and richer capabilities remain open.
+
+**R5.3 — Chains and macros. PARTIAL 2026-12-05.** `chain.run` plus persisted
 `chain.save/list/delete/run_saved` over additive `command_chains`; failures name
 the step and nested chains are refused. 1 test; mutation ignores the failure.
 Editor, parameters and grouped undo remain open.

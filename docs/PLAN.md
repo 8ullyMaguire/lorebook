@@ -36,8 +36,8 @@ tree, not intentions.
 
 - Branch `m3-2-dedupe`. The R1.2 extraction slice is committed with this plan
   update (2026-12-05).
-- **234 tests pass** (`cargo test --workspace`): 213 passed, 0 failed, 0
-  ignored. Kernel 9; library plugin 23; CLI 2; profile 5; OPDS 3; builtins 2; reading 1; chapters 1; conversion 1; undo 1; chains 1; metadata 7; scan plugin 8; template 6; scan unit 22 + integration
+- **239 tests pass** (`cargo test --workspace`): 213 passed, 0 failed, 0
+  ignored. Kernel 9; library plugin 23; CLI 2; profile 5; OPDS 3; builtins 2; reading 1; chapters 1; conversion 1; undo 1; chains 1; WASM 5; metadata 7; scan plugin 8; template 6; scan unit 22 + integration
   32; extract 9; app wiring 3; calibre interop 29; the rest are the M1-M3
   suites.
 - `cargo clippy --workspace --all-targets` is warning-free; `svelte-check` is
@@ -1424,3 +1424,24 @@ step error and the failing-step assertion breaks; restored.
 
 **Still open:** a chain editor UI, parameterised macros, and per-step undo
 grouping (each write is currently its own history entry).
+
+## R5.4 — WASM plugin host (PARTIAL 2026-12-05)
+
+`lorebook-wasm` loads `<id>.wasm` with a sibling `<id>.toml` manifest. The
+manifest's capabilities gate the host imports; `commands.register` is the only
+one granted in this slice, and a module without it is refused before
+instantiation. Commands must live under the plugin's own id namespace. Each
+invocation gets a fresh store and 5,000,000 fuel, so an infinite loop fails
+instead of hanging the app; the ABI returns `[u32 length][UTF-8 JSON]`.
+
+The desktop app scans `$XDG_DATA_HOME/lorebook/plugins` (fallback
+`~/.local/share/lorebook/plugins`) at startup; a broken plugin is logged and
+skipped, never fatal.
+
+**Proof:** `cargo test -p lorebook-wasm` → 5 passed (register/run, missing
+capability, foreign namespace, fuel exhaustion, malformed module). Workspace
+239 passed, clippy clean. Mutation disables the capability check and the
+missing-capability test fails; restored.
+
+**Still open:** persistent plugin state, a file/network capability set (none is
+granted today), plugin settings UI, and signing/untrusted-plugin policy.

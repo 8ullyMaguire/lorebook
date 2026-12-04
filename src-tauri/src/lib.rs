@@ -20,6 +20,7 @@
 use std::sync::Arc;
 
 use lorebook_builtins::BuiltinsPlugin;
+use lorebook_kernel::Plugin;
 use lorebook_kernel::{CommandRegistry, CorePlugin, Kernel};
 use lorebook_library_plugin::{BookDto, BookPage, LibraryPlugin};
 use lorebook_scan_plugin::ScanPlugin;
@@ -47,6 +48,28 @@ impl Default for AppState {
         kernel
             .load(Arc::new(BuiltinsPlugin))
             .expect("the builtins plugin must load");
+        if let Some(dir) = lorebook_wasm::default_plugin_dir() {
+            if let Ok(entries) = std::fs::read_dir(&dir) {
+                let mut paths: Vec<_> = entries
+                    .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+                    .filter(|path| {
+                        path.extension()
+                            .is_some_and(|extension| extension == "wasm")
+                    })
+                    .collect();
+                paths.sort();
+                for path in paths {
+                    match lorebook_wasm::WasmPlugin::from_file(&path) {
+                        Ok(plugin) => {
+                            if let Err(error) = kernel.load(Arc::new(plugin) as Arc<dyn Plugin>) {
+                                eprintln!("wasm plugin {}: {error}", path.display());
+                            }
+                        }
+                        Err(error) => eprintln!("wasm plugin {}: {error}", path.display()),
+                    }
+                }
+            }
+        }
         Self { kernel }
     }
 }
