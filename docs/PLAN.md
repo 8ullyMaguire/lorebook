@@ -36,7 +36,7 @@ tree, not intentions.
 
 - Branch `m3-2-dedupe`. The R1.2 extraction slice is committed with this plan
   update (2026-12-05).
-- **246 tests pass** (`cargo test --workspace`): 213 passed, 0 failed, 0
+- **247 tests pass** (`cargo test --workspace`): 213 passed, 0 failed, 0
   ignored. Kernel 9; library plugin 23; CLI 2; profile 5; OPDS 3; builtins 2; reading 1; chapters 1; conversion 1; undo 1; chains 1; WASM 5; metadata exchange 1; EPUB split/merge 1; backfill 1; book text 2; save-to-disk 1; metadata 7; scan plugin 8; template 6; scan unit 22 + integration
   32; extract 9; app wiring 3; calibre interop 29; the rest are the M1-M3
   suites.
@@ -1453,6 +1453,17 @@ skipped, never fatal.
 capability, foreign namespace, fuel exhaustion, malformed module). Workspace
 239 passed, clippy clean. Mutation disables the capability check and the
 missing-capability test fails; restored.
+
+**Event bus (2026-12-05):** `events.emit` is the second grantable capability.
+The host import validates an event name and JSON payload, queues it, and the
+host publishes it on the kernel bus after the command returns. A module
+without the grant can import `emit` (the ABI stays link-compatible) but every
+call returns -1 and no event reaches the bus.
+
+**Proof:** `cargo test -p lorebook-wasm a_plugin_with_events` → 1 passed: a
+granted plugin delivers `{"n":1}`; the same module without `events.emit`
+delivers nothing. Workspace 247 passed, clippy clean. Mutation removes the
+runtime capability check and the denial assertion fails.
 
 **Still open:** persistent plugin state, a file/network capability set (none is
 granted today), plugin settings UI, and signing/untrusted-plugin policy.

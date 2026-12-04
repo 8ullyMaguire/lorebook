@@ -7,6 +7,8 @@
 //! ABI (module ``lorebook``):
 //! - host import `register(name_ptr, name_len, desc_ptr, desc_len) -> i32`
 //! - host import `log(ptr, len)`
+//! - host import `emit(name_ptr, name_len, payload_ptr, payload_len) -> i32`
+//!   (only with the `events.emit` capability)
 //! - export `lorebook_register() -> i32`
 //! - export `lorebook_run(name_ptr, name_len, args_ptr, args_len) -> i32`
 //!
@@ -16,7 +18,8 @@
 //! between calls by accident.
 
 use lorebook_kernel::{
-    CommandError, CommandInvocation, CommandRegistry, CommandSpec, Context, KernelError, Plugin,
+    CommandError, CommandInvocation, CommandRegistry, CommandSpec, Context, EventBus, KernelError,
+    Plugin,
 };
 use serde::Deserialize;
 use serde_json::Value;
@@ -44,7 +47,9 @@ pub struct Registration {
 struct HostState {
     registrations: Vec<Registration>,
     logs: Vec<String>,
+    events: Vec<(String, Value)>,
     can_register: bool,
+    can_emit: bool,
 }
 
 #[derive(Debug)]
@@ -107,11 +112,12 @@ impl Plugin for WasmPlugin {
     }
 
     fn dependencies(&self) -> &'static [&'static str] {
-        &["commands"]
+        &["commands", "events"]
     }
 
     fn apply(&self, ctx: &Context) -> Result<(), KernelError> {
         let commands = ctx.require::<CommandRegistry>("commands")?;
+        let events = ctx.require::<EventBus>("events")?;
         let (registrations, _) =
             instantiate(&self.wasm, &self.manifest).map_err(|e| KernelError::PluginFailed {
                 plugin: Box::leak(format!("lorebook.wasm:{}", self.manifest.id).into_boxed_str()),
@@ -133,11 +139,12 @@ impl Plugin for WasmPlugin {
             let wasm = self.wasm.clone();
             let manifest = self.manifest.clone();
             let command = registration.name.clone();
+            let events = events.clone();
             commands
                 .register(
                     CommandSpec::new(registration.name, registration.description),
                     move |invocation: CommandInvocation| {
-                        run(&wasm, &manifest, &command, &invocation.args)
+                        run(&wasm, &manifest, &command, &invocation.args, &events)
                     },
                 )
                 .map_err(|e| KernelError::PluginFailed {
@@ -163,6 +170,10 @@ fn instantiate(
         .capabilities
         .iter()
         .any(|capability| capability == "commands.register");
+    let can_emit = manifest
+        .capabilities
+        .iter()
+        .any(|capability| capability == "events.emit");
     if !can_register {
         return Err(WasmError::Capability(
             "manifest lacks the commands.register capability".into(),
@@ -174,6 +185,7 @@ fn instantiate(
         &engine,
         HostState {
             can_register,
+            can_emit,
             ..HostState::default()
         },
     );
@@ -225,6 +237,36 @@ fn instantiate(
             },
         )
         .map_err(|e| WasmError::Wasm(e.to_string()))?;
+    linker
+        .func_wrap(
+            "lorebook",
+            "emit",
+            |mut caller: Caller<HostState>,
+             name_ptr: i32,
+             name_len: i32,
+             payload_ptr: i32,
+             payload_len: i32|
+             -> i32 {
+                if !caller.data().can_emit {
+                    return -1;
+                }
+                let Some(memory) = memory(&mut caller) else {
+                    return -2;
+                };
+                let Some(name) = read_string(&memory, &caller, name_ptr, name_len) else {
+                    return -3;
+                };
+                let Some(payload) = read_string(&memory, &caller, payload_ptr, payload_len) else {
+                    return -4;
+                };
+                let Ok(payload) = serde_json::from_str::<Value>(&payload) else {
+                    return -5;
+                };
+                caller.data_mut().events.push((name, payload));
+                0
+            },
+        )
+        .map_err(|e| WasmError::Wasm(e.to_string()))?;
     let instance = linker
         .instantiate_and_start(&mut store, &module)
         .map_err(|e| WasmError::Wasm(e.to_string()))?;
@@ -248,6 +290,7 @@ fn run(
     manifest: &Manifest,
     command: &str,
     args: &Value,
+    events: &EventBus,
 ) -> Result<Value, CommandError> {
     let engine = engine();
     let module =
@@ -256,6 +299,10 @@ fn run(
         &engine,
         HostState {
             can_register: false,
+            can_emit: manifest
+                .capabilities
+                .iter()
+                .any(|capability| capability == "events.emit"),
             ..HostState::default()
         },
     );
@@ -281,6 +328,36 @@ fn run(
                         caller.data_mut().logs.push(text);
                     }
                 }
+            },
+        )
+        .map_err(|e| CommandError::Handler(format!("wasm linker: {e}")))?;
+    linker
+        .func_wrap(
+            "lorebook",
+            "emit",
+            |mut caller: Caller<HostState>,
+             name_ptr: i32,
+             name_len: i32,
+             payload_ptr: i32,
+             payload_len: i32|
+             -> i32 {
+                if !caller.data().can_emit {
+                    return -1;
+                }
+                let Some(memory) = memory(&mut caller) else {
+                    return -2;
+                };
+                let Some(name) = read_string(&memory, &caller, name_ptr, name_len) else {
+                    return -3;
+                };
+                let Some(payload) = read_string(&memory, &caller, payload_ptr, payload_len) else {
+                    return -4;
+                };
+                let Ok(payload) = serde_json::from_str::<Value>(&payload) else {
+                    return -5;
+                };
+                caller.data_mut().events.push((name, payload));
+                0
             },
         )
         .map_err(|e| CommandError::Handler(format!("wasm linker: {e}")))?;
@@ -311,6 +388,9 @@ fn run(
             ),
         )
         .map_err(|e| CommandError::Handler(format!("wasm run ({command}): {e}")))?;
+    for (name, payload) in std::mem::take(&mut store.data_mut().events) {
+        events.emit(&name, payload);
+    }
     if ptr == 0 {
         return Ok(Value::Null);
     }

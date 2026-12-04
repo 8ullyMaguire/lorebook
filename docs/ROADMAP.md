@@ -435,6 +435,11 @@ blank authors/tags/languages/ISBN from a provider's first suggestion, with
 registry. 1 test against a local HTTP server; mutation drops `authors` from the
 report.
 
+**R5.4b — WASM event bus. DONE 2026-12-05.** `events.emit` is grantable;
+events are validated, queued per invocation, and published on the kernel bus
+after the command returns. 1 test covers grant and denial; mutation removes
+the runtime check.
+
 **R5.4 — WASM host. PARTIAL 2026-12-05.** New `lorebook-wasm`: manifest
 capabilities, `commands.register` only, namespace enforcement, fuel metering,
 JSON ABI, startup scan of the plugin directory. 5 tests; mutation disables the

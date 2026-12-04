@@ -1,4 +1,4 @@
-use lorebook_kernel::{CommandRegistry, CorePlugin, Kernel};
+use lorebook_kernel::{CommandRegistry, CorePlugin, EventBus, Kernel};
 use lorebook_wasm::{Manifest, WasmPlugin};
 use serde_json::json;
 use std::sync::Arc;
@@ -91,4 +91,66 @@ fn fuel_stops_an_infinite_plugin() {
 fn a_broken_module_fails_at_load_not_at_invocation() {
     let error = WasmPlugin::from_bytes(manifest(true), b"not wasm".to_vec()).unwrap_err();
     assert!(error.to_string().contains("wasm"));
+}
+
+const EMIT_WAT: &str = r#"
+(module
+  (import "lorebook" "register" (func $register (param i32 i32 i32 i32) (result i32)))
+  (import "lorebook" "emit" (func $emit (param i32 i32 i32 i32) (result i32)))
+  (memory (export "memory") 1)
+  (data (i32.const 0) "demo.hello")
+  (data (i32.const 16) "say hello")
+  (data (i32.const 32) "\0f\00\00\00{\"from\":\"wasm\"}")
+  (data (i32.const 64) "demo.evt")
+  (data (i32.const 80) "{\"n\":1}")
+  (func (export "lorebook_register") (result i32)
+    i32.const 0 i32.const 10 i32.const 16 i32.const 9 call $register)
+  (func (export "lorebook_run") (param i32 i32 i32 i32) (result i32)
+    i32.const 64 i32.const 8 i32.const 80 i32.const 7 call $emit drop
+    i32.const 32)
+)
+"#;
+
+#[test]
+fn a_plugin_with_events_emit_publishes_after_the_command() {
+    let mut manifest = Manifest {
+        id: "demo".into(),
+        name: "Demo".into(),
+        version: "1.0.0".into(),
+        capabilities: vec!["commands.register".into(), "events.emit".into()],
+    };
+    let plugin = WasmPlugin::from_bytes(manifest.clone(), EMIT_WAT.as_bytes().to_vec()).unwrap();
+    let kernel = Kernel::new();
+    kernel.load(std::sync::Arc::new(CorePlugin)).unwrap();
+    kernel.load(std::sync::Arc::new(plugin)).unwrap();
+    let bus = kernel.require_service::<EventBus>("events").unwrap();
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let sink = seen.clone();
+    bus.on("demo.evt", move |event| {
+        sink.lock().unwrap().push(event.payload.clone());
+    });
+    let commands = kernel
+        .require_service::<CommandRegistry>("commands")
+        .unwrap();
+    commands.invoke("demo.hello", json!({})).unwrap();
+    assert_eq!(*seen.lock().unwrap(), vec![json!({"n": 1})]);
+
+    manifest
+        .capabilities
+        .retain(|capability| capability != "events.emit");
+    let denied = WasmPlugin::from_bytes(manifest, EMIT_WAT.as_bytes().to_vec()).unwrap();
+    let kernel = Kernel::new();
+    kernel.load(std::sync::Arc::new(CorePlugin)).unwrap();
+    kernel.load(std::sync::Arc::new(denied)).unwrap();
+    let bus = kernel.require_service::<EventBus>("events").unwrap();
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let sink = seen.clone();
+    bus.on("demo.evt", move |event| {
+        sink.lock().unwrap().push(event.payload.clone());
+    });
+    let commands = kernel
+        .require_service::<CommandRegistry>("commands")
+        .unwrap();
+    commands.invoke("demo.hello", json!({})).unwrap();
+    assert!(seen.lock().unwrap().is_empty(), "emit must be denied");
 }
