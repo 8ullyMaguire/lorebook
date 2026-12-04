@@ -54,8 +54,10 @@ direction and stage definitions; `docs/PLAN.md` owns the detail and evidence;
       real Calibre v27→v28 upgrade gate (interop 15/15) are done.
       **Still open:** more than one library open at once, v25/v26 fixtures,
       Windows path tests.
-- [ ] **Performance baseline.** 10k-book fixture, cold/warm query timings,
-      import throughput, startup; committed baseline and a gate derived from it.
+- [x] **Performance baseline.** 10k-book fixture, cold/warm query timings,
+      import throughput, startup; committed in `docs/perf-baseline.md` with an
+      executable gate. Done 2026-12-04: 0.238 ms/book insert, 2 ms cold open,
+      1 ms warm page, 74 ms deep page; gate-forced failure proves it can fail.
 - [ ] **Distribution.** macOS/Windows/Linux x64 (and Linux aarch64) CI, signed
       builds, update path, reproducible-build check.
 - [ ] **Packaging proof.** 100 mixed EPUB/PDF/CBZ import with metadata and

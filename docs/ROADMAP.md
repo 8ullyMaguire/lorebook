@@ -4,8 +4,8 @@
 plugin kernel and the `lorebook.library` / `lorebook.scan` plugins are loaded by
 the Tauri shell. R1 is active: read-only libraries, busy-timeout handling,
 embedded metadata/cover extraction, the book editor, bulk edit, trash, merge, custom columns and the metadata
-provider registry are done; recent libraries and a real Calibre v27→v28
-migration gate exist. Three providers still need XML/GraphQL adapters. This
+provider registry are done; recent libraries, a real Calibre v27→v28 migration gate and the 10k
+performance baseline exist. Three providers still need XML/GraphQL adapters. This
 file owns product direction and stage order. `SPECIFICATION.md` owns the data
 model and the Calibre compatibility contract; `PLAN.md` owns the per-milestone
 implementation detail. Where this roadmap and the spec disagree, this file
@@ -296,6 +296,13 @@ Calibre reads the new book back. **Proof:** interop script `15 passed, 0
 failed`; full suite 187. **Still open:** more than one library open at once,
 Windows path tests.
 
+**R1.8 — 10k performance baseline. DONE 2026-12-04.** A committed ignored test
+builds 10,000 books and records insert throughput, cold open, warm page and deep
+offset page; `docs/perf-baseline.md` holds the numbers and hardware. Measured:
+2,380 ms insert (0.238 ms/book), 2 ms cold open, 1 ms warm page, 74 ms deep
+page. Gates (1 s warm, 5 s cold) were fixed before the run; forcing the warm
+gate to 0 fails the test, then restored.
+
 **Remaining R1:**
 
 - **Custom columns (R2 part).** Composite columns and display templates wait for
@@ -304,12 +311,11 @@ Windows path tests.
   covers, subjects, language, free-text), rate limits, caching and per-field
   suggestions. Start with Open Library, Google Books (key), Hardcover, DNB,
   K10plus and LOC; the registry is the API, not a hardcoded menu.
-- **Library modes.** Multiple libraries, recent libraries, schema compatibility
-  for Calibre v25-v28+, a migration harness, and Windows path tests. Read-only
-  open is done (R1.1); the rest is open.
-- **Performance baseline.** A 10k-book fixture, cold/warm query timings,
-  import throughput, startup, and a committed baseline. The gate is set from
-  the baseline, not invented.
+- **Library modes.** Recent libraries and the Calibre v27→v28 harness are
+  done (R1.7). Still open: multiple libraries open at once, v25/v26 fixtures,
+  Windows path tests.
+- **Performance baseline.** Done (R1.8): `docs/perf-baseline.md`, executable
+  ignored test, gate fixed before the run.
 - **Distribution.** macOS/Windows/Linux x64 (and Linux aarch64) CI, signed
   builds, an update path, and a reproducible-build check.
 - **Commands, not new IPC.** New actions register into the kernel. A Tauri

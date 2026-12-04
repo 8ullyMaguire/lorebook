@@ -1,7 +1,7 @@
 # Lorebook — Implementation Plan
 
 **Status:** M1-M3 **backend**, the **P0 plugin kernel**, the **R0 custody
-wire**, and **R1.1-R1.7** are built and verified, except the live webview gate.
+wire**, and **R1.1-R1.8** are built and verified, except the live webview gate.
 **R1 is active**; extraction, read-only libraries and busy-timeout handling are
 done, and the book editor has landed. This
 plan is the execution contract for P0, R0
@@ -274,6 +274,19 @@ managed import with the title and author intact. Locate closed the same day:
 `locate_source` refuses a format change and, without `force`, a content-hash
 change; the UI's "locate file" action retries only after the user confirms the
 mismatch.
+
+---
+
+## R1.8 — 10k performance baseline (DONE 2026-12-04)
+
+A committed, executable baseline: `cargo test -p lorebook-calibre --test
+performance -- --ignored --nocapture` builds 10,000 books with authors in one
+transaction and records insert throughput, cold open, warm paging and a deep
+offset page. Results and hardware are in `docs/perf-baseline.md`; the gate
+(warm page < 1 s, cold open < 5 s) was fixed before the run and is two orders
+of magnitude above the measured values (1 ms / 2 ms). Setting the gate to 0
+fails the test, then restored. No source change was needed: the baseline is
+evidence that the current queries and indexes are sound.
 
 ---
 
