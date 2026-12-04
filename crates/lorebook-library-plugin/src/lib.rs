@@ -16,6 +16,52 @@ use std::path::Path;
 use std::sync::Mutex;
 use thiserror::Error;
 
+/// The recent-libraries file. `LOREBOOK_RECENT_FILE` exists so a test can
+/// point it at a temp dir instead of the user's data directory.
+fn recent_file() -> std::path::PathBuf {
+    if let Ok(path) = std::env::var("LOREBOOK_RECENT_FILE") {
+        return std::path::PathBuf::from(path);
+    }
+    dirs::data_dir()
+        .unwrap_or_else(|| std::path::PathBuf::from("."))
+        .join("lorebook")
+        .join("recent.json")
+}
+
+/// Read the recent list. A missing or corrupt file is an empty list, not an
+/// error: recents are convenience, and a failed convenience must not block an
+/// open.
+pub fn recent_libraries() -> Vec<String> {
+    read_recent(&recent_file())
+}
+
+fn read_recent(file: &std::path::Path) -> Vec<String> {
+    std::fs::read_to_string(file)
+        .ok()
+        .and_then(|text| serde_json::from_str::<Vec<String>>(&text).ok())
+        .unwrap_or_default()
+}
+
+fn record_recent(path: &std::path::Path) {
+    let file = recent_file();
+    record_recent_in(&file, path);
+}
+
+fn record_recent_in(file: &std::path::Path, path: &std::path::Path) {
+    let path = path.to_string_lossy().into_owned();
+    let mut recent = read_recent(file);
+    recent.retain(|other| other != &path);
+    recent.insert(0, path);
+    recent.truncate(20);
+    if let Some(parent) = file.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let _ = std::fs::write(
+        file,
+        serde_json::to_string_pretty(&recent).unwrap_or_else(|_| "[]".into()),
+    );
+}
+
 /// Metadata suggestions with a small in-process cache. Cache scope is the
 /// process because a suggestion depends only on (provider, query); keys are
 /// never cached, so changing a key takes effect immediately.
@@ -110,6 +156,7 @@ impl LibraryService {
         };
         let count = library.book_count()?;
         *self.lock()? = Some(library);
+        record_recent(path);
         Ok(count)
     }
 
@@ -123,6 +170,7 @@ impl LibraryService {
         let library = Library::create(path)?;
         let count = library.book_count()?;
         *self.lock()? = Some(library);
+        record_recent(path);
         Ok(count)
     }
 
@@ -461,6 +509,12 @@ impl Plugin for LibraryPlugin {
         let library = ctx.require::<LibraryService>("library")?;
         let metadata = ctx.require::<MetadataService>("metadata")?;
         let events = ctx.require::<EventBus>("events")?;
+
+        register(
+            ctx,
+            CommandSpec::new("library.recent", "List recently opened libraries"),
+            move |_invocation| Ok(json!({"libraries": recent_libraries()})),
+        )?;
 
         register(
             ctx,
@@ -928,5 +982,23 @@ fn arg_i64_or(
         Some(value) => value
             .as_i64()
             .ok_or_else(|| CommandError::InvalidArgs(format!("`{key}` must be an integer"))),
+    }
+}
+
+#[cfg(test)]
+mod recent_tests {
+    use super::*;
+
+    #[test]
+    fn recent_order_is_most_recent_first_and_deduplicated() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("recent.json");
+        record_recent_in(&file, Path::new("/books/a"));
+        record_recent_in(&file, Path::new("/books/b"));
+        record_recent_in(&file, Path::new("/books/a"));
+        assert_eq!(
+            read_recent(&file),
+            vec!["/books/a".to_string(), "/books/b".to_string()]
+        );
     }
 }

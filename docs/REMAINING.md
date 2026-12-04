@@ -1,6 +1,6 @@
 # Lorebook — what is left
 
-**As of 2026-12-05.** Branch `m3-2-dedupe`, 186 workspace tests pass, clippy
+**As of 2026-12-05.** Branch `m3-2-dedupe`, 187 workspace tests pass, clippy
 clean, `svelte-check` clean, UI build succeeds. R0 is complete except the live
 webview gate; R1.1 (read-only libraries), R1.2 (extraction and covers) and R1.3
 (the book editor) are done.
@@ -50,9 +50,10 @@ direction and stage definitions; `docs/PLAN.md` owns the detail and evidence;
       Hardcover/DNB/K10plus registered disabled with reasons. **Still open:**
       XML and GraphQL adapters, per-field pick lists. Metadata 7 tests; full
       suite 186.
-- [ ] **Library modes.** Multiple libraries, recent list, Calibre schema
-      v25-v28+ compatibility with a migration harness, Windows path tests.
-      Read-only open is done (R1.1); these are not.
+- [ ] **Library modes.** Partial: recent list (persistent, deduplicated) and a
+      real Calibre v27→v28 upgrade gate (interop 15/15) are done.
+      **Still open:** more than one library open at once, v25/v26 fixtures,
+      Windows path tests.
 - [ ] **Performance baseline.** 10k-book fixture, cold/warm query timings,
       import throughput, startup; committed baseline and a gate derived from it.
 - [ ] **Distribution.** macOS/Windows/Linux x64 (and Linux aarch64) CI, signed

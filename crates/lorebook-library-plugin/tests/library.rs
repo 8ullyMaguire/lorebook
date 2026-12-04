@@ -37,6 +37,7 @@ fn the_library_plugin_registers_its_commands_and_service() {
         "book.update",
         "book.set_cover",
         "book.bulk_update",
+        "library.recent",
         "metadata.providers",
         "metadata.search",
         "column.list",

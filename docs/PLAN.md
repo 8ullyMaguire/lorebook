@@ -1,7 +1,7 @@
 # Lorebook — Implementation Plan
 
 **Status:** M1-M3 **backend**, the **P0 plugin kernel**, the **R0 custody
-wire**, and **R1.1-R1.6** are built and verified, except the live webview gate.
+wire**, and **R1.1-R1.7** are built and verified, except the live webview gate.
 **R1 is active**; extraction, read-only libraries and busy-timeout handling are
 done, and the book editor has landed. This
 plan is the execution contract for P0, R0
@@ -36,8 +36,8 @@ tree, not intentions.
 
 - Branch `m3-2-dedupe`. The R1.2 extraction slice is committed with this plan
   update (2026-12-05).
-- **186 tests pass** (`cargo test --workspace`): 186 passed, 0 failed, 0
-  ignored. Kernel 9; library plugin 16; metadata 7; scan plugin 8; scan unit 22 + integration
+- **187 tests pass** (`cargo test --workspace`): 187 passed, 0 failed, 0
+  ignored. Kernel 9; library plugin 17; metadata 7; scan plugin 8; scan unit 22 + integration
   32; extract 9; app wiring 3; calibre interop 29; the rest are the M1-M3
   suites.
 - `cargo clippy --workspace --all-targets` is warning-free; `svelte-check` is
@@ -274,6 +274,29 @@ managed import with the title and author intact. Locate closed the same day:
 `locate_source` refuses a format change and, without `force`, a content-hash
 change; the UI's "locate file" action retries only after the user confirms the
 mismatch.
+
+---
+
+## R1.7 — Library modes and schema harness (PARTIAL 2026-12-05)
+
+**Recent libraries.** Every successful open or create prepends the path to
+`$XDG_DATA_HOME/lorebook/recent.json` (20 entries, deduplicated,
+`LOREBOOK_RECENT_FILE` overrides it for tests). `library.recent` returns it and
+the chooser lists it. A missing or corrupt file is an empty list, never an open
+failure.
+
+**Schema migration harness.** The real gate is `interop_with_calibre.sh` section
+8: create a v27 library with our code, let Calibre 9.19 open it (which upgrades
+to v28), then read, write and verify through our code and read the new book back
+with `calibredb`. Result: `v27 -> v28`, book written after the upgrade is visible
+to Calibre. **Proof:** `bash crates/lorebook-calibre/tests/interop_with_calibre.sh`
+→ `interop: 15 passed, 0 failed`.
+
+**Read-only and busy-timeout** were already R1.1.
+
+**Still open:** more than one library open at once, Windows path tests. A single
+open library remains the deliberate model; switching is close + open, and the
+recent list makes it one click.
 
 ---
 

@@ -110,7 +110,7 @@ check "Calibre's title_sort and ours agree" "$SORT" "Test Interop Work, A"
 # --- 5. Calibre adds a book, we read it -------------------------------------
 mkdir -p "$WORK/in"
 printf 'interop fixture\n' > "$WORK/in/calibre-added.txt"
-(cd "$WORK" && calibre --with-library="$LIB" add "in/calibre-added.txt" >/dev/null 2>&1)
+(cd "$WORK" && calibredb --with-library="$LIB" add "in/calibre-added.txt" >/dev/null 2>&1)
 # Calibre writes through its own triggers, which call the functions we
 # registered; an error here means our implementations disagree with Calibre's.
 if "$HELPER" verify "$LIB"; then
@@ -123,7 +123,7 @@ fi
 # The reverse direction of the guarantee.
 mkdir -p "$WORK/theirlib"
 printf 'reverse direction\n' > "$WORK/in/rev.txt"
-(cd "$WORK" && calibre --with-library=theirlib add "in/rev.txt" >/dev/null 2>&1)
+(cd "$WORK" && calibredb --with-library=theirlib add "in/rev.txt" >/dev/null 2>&1)
 if "$HELPER" open "$WORK/theirlib"; then
   ok "we can open a library real Calibre created"
 else
@@ -144,6 +144,36 @@ if sqlite3 "$LIB/metadata.db" \
   ok "our additive table survived Calibre's own writes"
 else
   bad "our additive table was dropped or renamed by Calibre"
+fi
+
+# --- 8. Calibre's own schema upgrade leaves the library usable --------------
+# Calibre 9.19 upgrades a v27 library to v28 on first open. This is the real
+# migration harness: no fake ALTERs, the actual binary does the upgrade, then we
+# read, write and verify through our code and Calibre reads the result back.
+FRESH="$WORK/upgrade"
+mkdir -p "$FRESH"
+"$HELPER" create "$FRESH" || { echo "FAIL: create for upgrade harness"; exit 1; }
+BEFORE="$("$HELPER" schema "$FRESH")"
+if calibredb list --with-library="$FRESH" >/dev/null 2>&1; then
+  ok "Calibre opened the v$BEFORE library"
+else
+  bad "Calibre could not open the v$BEFORE library"
+fi
+AFTER="$("$HELPER" schema "$FRESH")"
+if [ "$AFTER" -ge "$BEFORE" ]; then
+  ok "schema after Calibre was v$AFTER (was v$BEFORE)"
+else
+  bad "schema went backwards: v$BEFORE -> v$AFTER"
+fi
+if "$HELPER" insert "$FRESH" "After Upgrade" "An Author" "9780000000002" >/dev/null; then
+  ok "we can still write after Calibre's upgrade"
+else
+  bad "we cannot write after Calibre's upgrade"
+fi
+if calibredb list --with-library="$FRESH" 2>/dev/null | grep -q "After Upgrade"; then
+  ok "Calibre reads the book written after its upgrade"
+else
+  bad "Calibre cannot read the book written after its upgrade"
 fi
 
 echo

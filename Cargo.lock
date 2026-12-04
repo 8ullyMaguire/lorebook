@@ -1962,6 +1962,7 @@ dependencies = [
 name = "lorebook-library-plugin"
 version = "0.1.0"
 dependencies = [
+ "dirs",
  "lorebook-calibre",
  "lorebook-core",
  "lorebook-kernel",

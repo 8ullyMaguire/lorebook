@@ -60,6 +60,10 @@ fn main() -> std::process::ExitCode {
             Some(dir) => verify(Path::new(&dir)),
             None => Err("verify needs a libdir".into()),
         },
+        "schema" => match take_first(&mut args) {
+            Some(dir) => schema(Path::new(&dir)),
+            None => Err("schema needs a libdir".into()),
+        },
         "custom" => match take_first(&mut args) {
             Some(dir) => custom(Path::new(&dir)),
             None => Err("custom needs a libdir".into()),
@@ -146,6 +150,13 @@ fn custom(dir: &Path) -> Result<(), String> {
         "custom values: {:?}",
         cal::custom_values(&conn, id).map_err(|e| e.to_string())?
     );
+    Ok(())
+}
+
+fn schema(dir: &Path) -> Result<(), String> {
+    let conn = cal::open_library(dir).map_err(|e| e.to_string())?;
+    let version = cal::calibre_schema_version(&conn).map_err(|e| e.to_string())?;
+    println!("{version}");
     Ok(())
 }
 

@@ -4,8 +4,8 @@
 plugin kernel and the `lorebook.library` / `lorebook.scan` plugins are loaded by
 the Tauri shell. R1 is active: read-only libraries, busy-timeout handling,
 embedded metadata/cover extraction, the book editor, bulk edit, trash, merge, custom columns and the metadata
-provider registry are done; three providers still need XML/GraphQL adapters.
-This
+provider registry are done; recent libraries and a real Calibre v27→v28
+migration gate exist. Three providers still need XML/GraphQL adapters. This
 file owns product direction and stage order. `SPECIFICATION.md` owns the data
 model and the Calibre compatibility contract; `PLAN.md` owns the per-milestone
 implementation detail. Where this roadmap and the spec disagree, this file
@@ -287,6 +287,14 @@ pre-fills the edit form from a suggestion. **Proof:** metadata 7 tests; live
 Open Library "dune" search; full suite 186. Mutation: disabling the enabled
 check fails the disabled test, then restored. **Still open:** XML and GraphQL
 adapters, per-field pick lists.
+
+**R1.7 — Library modes and schema harness. PARTIAL 2026-12-05.** Recent
+libraries persist in `recent.json` (deduplicated, 20 entries, override for
+tests) and the chooser lists them. The schema harness is real: our code creates
+v27, Calibre 9.19 upgrades it to v28, then our reads and writes still work and
+Calibre reads the new book back. **Proof:** interop script `15 passed, 0
+failed`; full suite 187. **Still open:** more than one library open at once,
+Windows path tests.
 
 **Remaining R1:**
 

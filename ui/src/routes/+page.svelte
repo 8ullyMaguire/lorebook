@@ -7,7 +7,9 @@
   a navigation model for a two-state switch.
 -->
 <script lang="ts">
+  import { onMount } from 'svelte';
   import { open } from '@tauri-apps/plugin-dialog';
+  import * as api from '$lib/api';
   import { library, PAGE_SIZE } from '$lib/library.svelte';
   import { inbox } from '$lib/inbox.svelte';
   import type { Book, MergePreview, TrashEntry } from '$lib/api';
@@ -25,6 +27,7 @@
   let columnsOpen = $state(false);
   let columnForm = $state({ label: '', name: '', datatype: 'text', multiple: false, enumValues: '' });
   let metadataProvider = $state('openlibrary');
+  let recent = $state<string[]>([]);
   let suggestions = $state<import('$lib/api').Suggestion[]>([]);
   let bulkOpen = $state(false);
   let bulkMessage = $state<string | null>(null);
@@ -50,6 +53,19 @@
     identifiers: '',
     comments: ''
   });
+
+  onMount(async () => {
+    try {
+      recent = (await api.recentLibraries()).libraries;
+    } catch {
+      recent = [];
+    }
+  });
+
+  async function openRecent(path: string) {
+    await library.open(path, openReadOnly);
+    if (library.isOpen) recent = (await api.recentLibraries()).libraries;
+  }
 
   function commaList(value: string): string[] {
     return value
@@ -398,6 +414,14 @@
       <input type="checkbox" bind:checked={openReadOnly} />
       read-only (no edits, no scan, no import)
     </label>
+    {#if recent.length > 0}
+      <div class="recent">
+        <h2>Recent</h2>
+        {#each recent as path (path)}
+          <button class="link" onclick={() => openRecent(path)} disabled={library.loading}>{path}</button>
+        {/each}
+      </div>
+    {/if}
     {#if library.error}<p class="error" role="alert">{library.error}</p>{/if}
   </main>
 {:else}
@@ -910,6 +934,9 @@
   .suggestions { list-style: none; padding: 0; margin: var(--space-2) 0; font-size: var(--size-sm); }
   .suggestions li { padding: var(--space-2) 0; border-bottom: 1px solid var(--border); display: flex; gap: var(--space-2); align-items: baseline; flex-wrap: wrap; }
   .suggestions strong { flex: 1; }
+  .recent { display: flex; flex-direction: column; gap: var(--space-1); margin-top: var(--space-4); max-width: 36rem; }
+  .recent h2 { font-size: var(--size-sm); color: var(--text-muted); margin: 0 0 var(--space-1); }
+  .recent button { text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .pick { width: 2rem; }
   .ok { color: var(--text-muted); font-size: var(--size-sm); }
 

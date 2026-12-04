@@ -129,6 +129,10 @@ export interface Suggestion {
   coverUrl: string | null;
 }
 
+export function recentLibraries(): Promise<{ libraries: string[] }> {
+  return invoke<{ libraries: string[] }>('recent_libraries');
+}
+
 export function metadataProviders(): Promise<{ providers: ProviderSpec[] }> {
   return invoke<{ providers: ProviderSpec[] }>('metadata_providers');
 }

@@ -153,6 +153,12 @@ fn bulk_update_books(
     )
 }
 
+/// Recently opened libraries.
+#[tauri::command]
+fn recent_libraries(state: State<AppState>) -> IpcResult<serde_json::Value> {
+    invoke(&state, "library.recent", serde_json::json!({}))
+}
+
 /// Metadata provider commands.
 #[tauri::command]
 fn metadata_providers(state: State<AppState>) -> IpcResult<serde_json::Value> {
@@ -431,6 +437,7 @@ pub fn run() {
             update_book,
             bulk_update_books,
             set_book_cover,
+            recent_libraries,
             metadata_providers,
             metadata_search,
             list_columns,
