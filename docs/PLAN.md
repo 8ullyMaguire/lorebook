@@ -1640,3 +1640,12 @@ and the denial fails.
 
 **Still open:** a server surface that supplies grants and finer per-command
 permission names.
+
+## R3.2b — Key chords (2026-12-05)
+
+Profile `keys` may bind sequences (`"g g" = "library.list"`). A key that is
+both unbound and a sequence prefix starts a one-second chord; the next key
+completes it, Escape cancels, and a timeout clears the prefix. Single-key
+bindings keep their existing path.
+
+**Proof:** svelte-check 0/0 and the UI build pass; no Rust changed.

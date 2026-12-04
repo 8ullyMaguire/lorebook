@@ -102,7 +102,7 @@ direction and stage definitions; `docs/PLAN.md` owns the detail and evidence;
       exportable, documented precedence). **Profiles done** (loader,
       precedence test, `profile.load`/`export`, UI views); palette and keydown
       execution still open. **Palette done:** Ctrl/Cmd+K over
-      `core.commands`, dynamic args, single-key dispatch; chords open.
+      `core.commands`, dynamic args, single-key and one-second chord dispatch.
 - [ ] User-defined views and layouts: query, columns, sort, grouping, pane
       layout, density; themes. **Partial:** profile views carry query/columns/
       sort/groupBy, **apply sort, group headers and base-column selection**,

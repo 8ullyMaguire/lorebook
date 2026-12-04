@@ -48,6 +48,8 @@
   let chapters = $state<api.Chapter[]>([]);
   let readerIndex = $state(0);
   let readerError = $state('');
+  let chordPrefix = $state<string | null>(null);
+  let chordTimer: ReturnType<typeof setTimeout> | null = null;
 
   function readingDevice(): string {
     const stored = localStorage.getItem('lorebook.readingDevice');
@@ -190,11 +192,35 @@
         .catch((e) => console.error(e));
       return;
     }
+    if (event.key === 'Escape') {
+      chordPrefix = null;
+      return;
+    }
     if (typing || paletteOpen || !library.profile) return;
-    const command = library.profile.keys[event.key];
+    const keys = library.profile.keys;
+    const key = event.key.toLowerCase();
+    if (chordPrefix) {
+      const sequence = `${chordPrefix} ${key}`;
+      chordPrefix = null;
+      if (chordTimer) clearTimeout(chordTimer);
+      const command = keys[sequence];
+      if (command) {
+        event.preventDefault();
+        void api.invokeCommand(command, {}).catch((e) => console.error(e));
+      }
+      return;
+    }
+    const command = keys[key];
     if (command) {
       event.preventDefault();
       void api.invokeCommand(command, {}).catch((e) => console.error(e));
+      return;
+    }
+    if (Object.keys(keys).some((binding) => binding.startsWith(`${key} `))) {
+      event.preventDefault();
+      chordPrefix = key;
+      if (chordTimer) clearTimeout(chordTimer);
+      chordTimer = setTimeout(() => (chordPrefix = null), 1000);
     }
   }
 
