@@ -40,6 +40,9 @@
     authors: [], tags: [], series: [], publishers: [], languages: [], formats: []
   });
   let virtuals = $state<api.VirtualLibrary[]>([]);
+  let ftsMode = $state(false);
+  let ftsStatus = $state<api.FtsStatus | null>(null);
+  let snippets = $state<Record<number, string>>({});
   let suggestions = $state<import('$lib/api').Suggestion[]>([]);
   let bulkOpen = $state(false);
   let bulkMessage = $state<string | null>(null);
@@ -86,6 +89,7 @@
     try {
       savedSearches = (await api.savedSearches()).searches;
       virtuals = (await api.virtualLibraries()).libraries;
+      ftsStatus = await api.ftsStatus();
     } catch {
       savedSearches = [];
       virtuals = [];
@@ -458,9 +462,17 @@
       return;
     }
     try {
-      const page = await api.searchBooks(query, 200, 0);
-      searchResults = page.books;
-      searchTotal = page.total;
+      if (ftsMode) {
+        const page = await api.ftsSearch(query, 200, 0);
+        searchResults = page.hits.map((hit) => hit.book);
+        searchTotal = page.total;
+        snippets = Object.fromEntries(page.hits.map((hit) => [hit.book.id, hit.snippet]));
+      } else {
+        const page = await api.searchBooks(query, 200, 0);
+        searchResults = page.books;
+        searchTotal = page.total;
+        snippets = {};
+      }
     } catch (e) {
       searchError = String(e);
       searchResults = [];
@@ -498,6 +510,16 @@
     searchQuery = '';
     searchResults = null;
     searchError = '';
+    snippets = {};
+  }
+
+  async function reindexFts() {
+    try {
+      await api.ftsReindex();
+      ftsStatus = await api.ftsStatus();
+    } catch (e) {
+      searchError = String(e);
+    }
   }
 
   function fmt(ms: number | null) {
@@ -805,6 +827,15 @@
             aria-label="Search books"
           />
           <button type="submit" disabled={library.loading}>search</button>
+          <label class="check">
+            <input type="checkbox" bind:checked={ftsMode} /> full-text
+          </label>
+          {#if ftsMode && ftsStatus}
+            <span class="meta">{ftsStatus.indexed}/{ftsStatus.books}</span>
+            {#if ftsStatus.stale}
+              <button type="button" class="secondary" onclick={reindexFts}>reindex</button>
+            {/if}
+          {/if}
           {#if searchResults !== null}
             <button type="button" class="secondary" onclick={clearSearch}>clear</button>
             <span class="meta">{searchTotal} matches</span>
@@ -849,7 +880,10 @@
                     aria-label={`Select ${book.title}`}
                   />
                 </td>
-                <td>{book.title}</td>
+                <td>
+                  {book.title}
+                  {#if snippets[book.id]}<div class="snippet">{snippets[book.id]}</div>{/if}
+                </td>
                 <td>{book.authors.join(', ') || '\u2014'}</td>
                 <td class="formats">{book.formats.join(' ') || '\u2014'}</td>
               </tr>
@@ -1100,6 +1134,7 @@
   .search { display: flex; gap: var(--space-2); align-items: center; padding: var(--space-2) var(--space-3); }
   .search input { flex: 1; max-width: 34rem; }
   .search .meta { color: var(--text-muted); font-size: var(--size-sm); }
+  .snippet { color: var(--text-muted); font-size: var(--size-sm); }
   .search .saved-name { max-width: 12rem; }
   .browser { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: var(--space-3); padding: var(--space-3); border-bottom: 1px solid var(--border); }
   .browser section h3 { font-size: var(--size-sm); color: var(--text-muted); margin: 0 0 var(--space-1); }

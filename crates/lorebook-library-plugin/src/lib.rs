@@ -240,6 +240,25 @@ impl LibraryService {
         self.with_library(|library| lorebook_calibre::save_search(library.conn(), name, query))
     }
 
+    pub fn fts_status(&self) -> Result<lorebook_calibre::FtsStatus, LibraryError> {
+        self.with_library(|library| lorebook_calibre::fts::status(library.conn()))
+    }
+
+    pub fn fts_reindex(&self) -> Result<i64, LibraryError> {
+        self.with_library(|library| lorebook_calibre::fts::rebuild(library.conn()))
+    }
+
+    pub fn fts_search(
+        &self,
+        query: &str,
+        limit: i64,
+        offset: i64,
+    ) -> Result<lorebook_calibre::FtsPage, LibraryError> {
+        self.with_library(|library| {
+            lorebook_calibre::fts::search(library.conn(), query, limit, offset)
+        })
+    }
+
     pub fn facets(&self, facet: &str) -> Result<Vec<lorebook_calibre::FacetCount>, LibraryError> {
         self.with_library(|library| lorebook_calibre::facet_counts(library.conn(), facet))
     }
@@ -787,6 +806,61 @@ impl Plugin for LibraryPlugin {
                         .virtual_libraries()
                         .map(|libraries| json!({"libraries": libraries}))
                         .map_err(command_error)
+                }
+            },
+        )?;
+
+        register(
+            ctx,
+            CommandSpec::new("fts.status", "Whether the full-text index is current"),
+            {
+                let library = library.clone();
+                move |_invocation| {
+                    library
+                        .fts_status()
+                        .map(|status| json!(status))
+                        .map_err(command_error)
+                }
+            },
+        )?;
+
+        register(
+            ctx,
+            CommandSpec::new("fts.reindex", "Rebuild the metadata full-text index"),
+            {
+                let library = library.clone();
+                move |_invocation| {
+                    library
+                        .fts_reindex()
+                        .map(|indexed| json!({"indexed": indexed}))
+                        .map_err(command_error)
+                }
+            },
+        )?;
+
+        register(
+            ctx,
+            CommandSpec::new("fts.search", "FTS5 search with snippets")
+                .arg("query", true)
+                .arg("limit", false)
+                .arg("offset", false),
+            {
+                let library = library.clone();
+                move |invocation| {
+                    let query = arg_string(&invocation, "query")?;
+                    let limit = arg_i64_or(&invocation, "limit", 50)?;
+                    let offset = arg_i64_or(&invocation, "offset", 0)?;
+                    let page = library
+                        .fts_search(&query, limit, offset)
+                        .map_err(command_error)?;
+                    let hits: Vec<Value> = page
+                        .hits
+                        .iter()
+                        .map(
+                            |hit| json!({"book": BookDto::from(&hit.book), "snippet": hit.snippet}),
+                        )
+                        .collect();
+                    Ok(json!({"hits": hits, "total": page.total}))
                 }
             },
         )?;

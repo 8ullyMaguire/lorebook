@@ -39,6 +39,9 @@ fn the_library_plugin_registers_its_commands_and_service() {
         "search.delete",
         "browse.facets",
         "library.virtuals",
+        "fts.status",
+        "fts.reindex",
+        "fts.search",
         "library.get",
         "book.update",
         "book.set_cover",
@@ -1085,4 +1088,32 @@ fn facets_and_virtual_libraries_are_kernel_commands() {
     let virtuals = commands.invoke("library.virtuals", json!({})).unwrap();
     assert_eq!(virtuals["libraries"][0]["name"], "Empty");
     assert_eq!(virtuals["libraries"][0]["count"], 0);
+}
+
+#[test]
+fn full_text_search_is_a_kernel_command_with_status() {
+    let dir = tempfile::tempdir().unwrap();
+    let kernel = kernel_with_library();
+    let commands = kernel
+        .require_service::<CommandRegistry>("commands")
+        .unwrap();
+    let path = dir.path().join("Fts");
+    commands
+        .invoke("library.create", json!({"path": path.to_string_lossy()}))
+        .unwrap();
+
+    let status = commands.invoke("fts.status", json!({})).unwrap();
+    assert_eq!(status["books"], 0);
+    assert_eq!(status["indexed"], 0);
+    assert_eq!(status["stale"], false);
+    assert_eq!(
+        commands.invoke("fts.reindex", json!({})).unwrap()["indexed"],
+        0
+    );
+    let page = commands
+        .invoke("fts.search", json!({"query": "anything"}))
+        .unwrap();
+    assert_eq!(page["total"], 0);
+    assert!(page["hits"].as_array().unwrap().is_empty());
+    assert!(commands.invoke("fts.search", json!({"query": ""})).is_err());
 }

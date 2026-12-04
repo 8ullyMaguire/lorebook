@@ -293,3 +293,18 @@ CREATE TABLE IF NOT EXISTS saved_searches (
     query      TEXT NOT NULL,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 ) STRICT;
+
+-- Full-text index (R2.2). Metadata only in this slice; book text is separate.
+-- `book` is UNINDEXED so it can be returned and joined without polluting the
+-- term index. rowid is the Calibre book id, which makes reindexing one book a
+-- delete + insert on the same rowid.
+CREATE VIRTUAL TABLE IF NOT EXISTS book_fts USING fts5(
+    book UNINDEXED,
+    title,
+    authors,
+    series,
+    tags,
+    comments,
+    publisher,
+    tokenize = 'unicode61'
+);

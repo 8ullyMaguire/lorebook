@@ -32,11 +32,13 @@ use std::time::SystemTime;
 
 pub mod additive;
 pub mod error;
+pub mod fts;
 pub mod functions;
 pub mod search;
 
 pub use additive::{apply as migrate, is_applied};
 pub use error::{CalibreError, Result};
+pub use fts::{FtsHit, FtsPage, FtsStatus};
 pub use search::{
     delete_saved_search, facet_counts, list_saved_searches, save_search, search_books,
     virtual_libraries, FacetCount, SavedSearch, SearchPage, VirtualLibrary,
@@ -775,6 +777,7 @@ pub fn trash_books(conn: &Connection, library_root: &Path, books: &[i64]) -> Res
                 ],
             )
             .map_err(|e| CalibreError::Sql(format!("record trash of {id}: {e}")))?;
+            let _ = fts::remove(&tx, *id);
             tx.execute("DELETE FROM books WHERE id = ?1", params![id])
                 .map_err(|e| CalibreError::Sql(format!("delete book {id}: {e}")))?;
         }
@@ -1429,6 +1432,7 @@ pub fn merge_books(
         }
     }
 
+    let _ = fts::remove(&tx, loser);
     tx.execute("DELETE FROM books WHERE id = ?1", params![loser])
         .map_err(|e| CalibreError::Sql(format!("delete loser: {e}")))?;
     tx.execute(
@@ -1439,6 +1443,7 @@ pub fn merge_books(
     mark_dirty(&tx, keeper)?;
     tx.commit()
         .map_err(|e| CalibreError::Sql(format!("commit merge: {e}")))?;
+    let _ = fts::index_book(conn, keeper);
     if !loser_dir.as_os_str().is_empty() && loser_dir.exists() {
         let _ = std::fs::remove_dir(&loser_dir);
     }
@@ -2263,6 +2268,8 @@ pub fn update_book_metadata(conn: &Connection, id: i64, edit: &BookEdit) -> Resu
     mark_dirty(&tx, id)?;
     tx.commit()
         .map_err(|e| CalibreError::Sql(format!("commit edit: {e}")))?;
+    // Keep the additive index current without making the edit depend on it.
+    let _ = fts::index_book(conn, id);
 
     get_book_metadata(conn, id)?
         .ok_or_else(|| CalibreError::Invalid(format!("book {id} vanished during the edit")))

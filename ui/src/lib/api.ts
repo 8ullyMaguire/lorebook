@@ -84,6 +84,34 @@ export function searchBooks(query: string, limit: number, offset: number): Promi
   return invoke<BookPage>('search_books', { query, limit, offset });
 }
 
+export interface FtsStatus {
+  indexed: number;
+  books: number;
+  stale: boolean;
+}
+
+export interface FtsHit {
+  book: Book;
+  snippet: string;
+}
+
+export interface FtsPage {
+  hits: FtsHit[];
+  total: number;
+}
+
+export function ftsStatus(): Promise<FtsStatus> {
+  return invoke<FtsStatus>('fts_status');
+}
+
+export function ftsReindex(): Promise<{ indexed: number }> {
+  return invoke<{ indexed: number }>('fts_reindex');
+}
+
+export function ftsSearch(query: string, limit: number, offset: number): Promise<FtsPage> {
+  return invoke<FtsPage>('fts_search', { query, limit, offset });
+}
+
 export interface SavedSearch {
   id: number;
   name: string;

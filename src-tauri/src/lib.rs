@@ -163,6 +163,30 @@ fn delete_search(name: String, state: State<AppState>) -> IpcResult<serde_json::
 }
 
 #[tauri::command]
+fn fts_status(state: State<AppState>) -> IpcResult<serde_json::Value> {
+    invoke(&state, "fts.status", serde_json::json!({}))
+}
+
+#[tauri::command]
+fn fts_reindex(state: State<AppState>) -> IpcResult<serde_json::Value> {
+    invoke(&state, "fts.reindex", serde_json::json!({}))
+}
+
+#[tauri::command]
+fn fts_search(
+    query: String,
+    limit: i64,
+    offset: i64,
+    state: State<AppState>,
+) -> IpcResult<serde_json::Value> {
+    invoke(
+        &state,
+        "fts.search",
+        serde_json::json!({ "query": query, "limit": limit, "offset": offset }),
+    )
+}
+
+#[tauri::command]
 fn facet_counts(facet: String, state: State<AppState>) -> IpcResult<serde_json::Value> {
     invoke(
         &state,
@@ -490,6 +514,9 @@ pub fn run() {
             saved_searches,
             save_search,
             delete_search,
+            fts_status,
+            fts_reindex,
+            fts_search,
             facet_counts,
             virtual_libraries,
             get_book,

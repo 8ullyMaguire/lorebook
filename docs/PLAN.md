@@ -36,8 +36,8 @@ tree, not intentions.
 
 - Branch `m3-2-dedupe`. The R1.2 extraction slice is committed with this plan
   update (2026-12-05).
-- **201 tests pass** (`cargo test --workspace`): 201 passed, 0 failed, 0
-  ignored. Kernel 9; library plugin 20; metadata 7; scan plugin 8; scan unit 22 + integration
+- **203 tests pass** (`cargo test --workspace`): 203 passed, 0 failed, 0
+  ignored. Kernel 9; library plugin 21; metadata 7; scan plugin 8; scan unit 22 + integration
   32; extract 9; app wiring 3; calibre interop 29; the rest are the M1-M3
   suites.
 - `cargo clippy --workspace --all-targets` is warning-free; `svelte-check` is
@@ -274,6 +274,29 @@ managed import with the title and author intact. Locate closed the same day:
 `locate_source` refuses a format change and, without `force`, a content-hash
 change; the UI's "locate file" action retries only after the user confirms the
 mismatch.
+
+---
+
+## R2.2 — Full-text search, metadata slice (PARTIAL 2026-12-05)
+
+An additive FTS5 virtual table `book_fts` (rowid = Calibre book id) indexes
+title, authors, series, tags, comments and publisher. `fts.rebuild` reindexes
+the whole library in one transaction; `fts.index_book` refreshes one book and
+is called after a metadata edit, an import, a merge and a trash. `fts.status`
+reports indexed vs book counts and whether the index is stale; `fts.search`
+returns hits with a plain-text `[term]` snippet. The UI has a full-text toggle
+with the indexed/book counts and a reindex button.
+
+**Proof:** `cargo test -p lorebook-calibre --test fts` → 1 passed;
+`cargo test -p lorebook-library-plugin --test library full_text` → 1 passed;
+full workspace 203 passed, clippy clean, svelte-check 0/0, UI build ok.
+Mutation: forcing `stale: false` makes the status assertion fail
+(`indexed: 0, books: 3, stale: false`); restored.
+
+**Still open:** EPUB chapter and PDF text-layer extraction, per-book indexing
+status and progress, running the index off the UI thread, and FTS over
+descriptions that only exist after extraction. The metadata slice is real;
+the book-text half of the R2 checkbox is not.
 
 ---
 

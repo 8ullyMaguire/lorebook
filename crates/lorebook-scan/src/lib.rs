@@ -1063,6 +1063,7 @@ pub fn import_source(
     )
     .map_err(|e| ScanError::Sql(e.to_string()))?;
     lorebook_calibre::mark_dirty(conn, book).map_err(|e| ScanError::Sql(e.to_string()))?;
+    let _ = lorebook_calibre::fts::index_book(conn, book);
     let warnings = write_cover(conn, book, &book_dir, &src, &dest);
 
     Ok(ImportOutcome {

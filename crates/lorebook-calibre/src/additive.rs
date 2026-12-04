@@ -40,9 +40,10 @@ pub fn is_applied(conn: &Connection) -> bool {
         "actions",
         "book_trash",
         "saved_searches",
+        "book_fts",
     ];
     let Ok(found) = conn.query_row(
-        "SELECT count(*) FROM sqlite_master WHERE type='table' AND name IN (         'app_meta','book_sources','scan_roots','scan_state','curation_signals',         'inbox_items','split_provenance','instance_connections','canonical_entities',         'work_canonical_refs','signal_batches','reading_state','composite_cache',         'column_templates','plugins','privacy_consent','analytics_events','actions',         'book_trash','saved_searches')",
+        "SELECT count(*) FROM sqlite_master WHERE type='table' AND name IN (         'app_meta','book_sources','scan_roots','scan_state','curation_signals',         'inbox_items','split_provenance','instance_connections','canonical_entities',         'work_canonical_refs','signal_batches','reading_state','composite_cache',         'column_templates','plugins','privacy_consent','analytics_events','actions',         'book_trash','saved_searches','book_fts')",
         [],
         |r| r.get::<_, i64>(0),
     ) else {
