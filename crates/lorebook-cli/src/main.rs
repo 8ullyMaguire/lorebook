@@ -33,7 +33,9 @@ fn usage() -> &'static str {
        query <search> [--limit N] [--json]   search with Calibre syntax\n\
        scan <dir> [--recursive] [--json]     report what a scan would add\n\
        import <dir> [--recursive] [--mode managed|reference|symlink]\n\
-       export [--out FILE] [--json]          metadata as JSON (stdout or file)\n"
+       export [--out FILE] [--json]          metadata as JSON (stdout or file)\n\
+       serve --addr IP:PORT --device name:key\n\
+                                            read-only OPDS server, one key per device\n"
 }
 
 fn run(args: Vec<String>) -> Result<(), String> {
@@ -48,7 +50,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
                 at += 1;
                 library = Some(PathBuf::from(args.get(at).ok_or("--library needs a path")?));
             }
-            "--limit" | "--mode" | "--out" if at + 1 < args.len() => {
+            "--limit" | "--mode" | "--out" | "--addr" | "--device" if at + 1 < args.len() => {
                 flags.push(format!("{arg}={}", args[at + 1]));
                 at += 1;
             }
@@ -66,6 +68,41 @@ fn run(args: Vec<String>) -> Result<(), String> {
     let library = library.ok_or("--library is required")?;
     let command = positional.first().ok_or("no command")?.clone();
     let rest: Vec<String> = positional.into_iter().skip(1).collect();
+
+    if command == "serve" {
+        let addr = flag_value(&flags, "--addr").unwrap_or("127.0.0.1:8080");
+        let addr: std::net::SocketAddr =
+            addr.parse().map_err(|e| format!("--addr {addr:?}: {e}"))?;
+        let devices: Vec<lorebook_opds::Device> = flag_values(&flags, "--device")
+            .iter()
+            .map(|value| {
+                let (name, key) = value
+                    .split_once(':')
+                    .ok_or_else(|| format!("--device wants name:key, got {value:?}"))?;
+                if name.is_empty() || key.is_empty() {
+                    return Err(format!("--device wants name:key, got {value:?}"));
+                }
+                Ok(lorebook_opds::Device {
+                    name: name.into(),
+                    key: key.into(),
+                })
+            })
+            .collect::<Result<_, String>>()?;
+        if devices.is_empty() {
+            return Err("serve needs at least one --device name:key".into());
+        }
+        let runtime = tokio::runtime::Runtime::new().map_err(|e| e.to_string())?;
+        runtime
+            .block_on(lorebook_opds::serve(
+                lorebook_opds::ServerConfig {
+                    library: library.clone(),
+                    devices,
+                },
+                addr,
+            ))
+            .map_err(|e| e.to_string())?;
+        return Ok(());
+    }
 
     let library = Library::open(&library).map_err(|e| e.to_string())?;
     match command.as_str() {
@@ -195,4 +232,13 @@ fn flag_value<'a>(flags: &'a [String], name: &str) -> Option<&'a str> {
         flag.strip_prefix(&format!("{name}="))
             .or_else(|| (flag == name).then_some(""))
     })
+}
+
+/// Every occurrence of a repeatable `--flag value`.
+fn flag_values<'a>(flags: &'a [String], name: &str) -> Vec<&'a str> {
+    let prefix = format!("{name}=");
+    flags
+        .iter()
+        .filter_map(|flag| flag.strip_prefix(&prefix))
+        .collect()
 }

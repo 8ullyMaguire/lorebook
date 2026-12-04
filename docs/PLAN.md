@@ -36,8 +36,8 @@ tree, not intentions.
 
 - Branch `m3-2-dedupe`. The R1.2 extraction slice is committed with this plan
   update (2026-12-05).
-- **221 tests pass** (`cargo test --workspace`): 213 passed, 0 failed, 0
-  ignored. Kernel 9; library plugin 23; CLI 2; profile 5; metadata 7; scan plugin 8; template 6; scan unit 22 + integration
+- **225 tests pass** (`cargo test --workspace`): 213 passed, 0 failed, 0
+  ignored. Kernel 9; library plugin 23; CLI 2; profile 5; OPDS 3; metadata 7; scan plugin 8; template 6; scan unit 22 + integration
   32; extract 9; app wiring 3; calibre interop 29; the rest are the M1-M3
   suites.
 - `cargo clippy --workspace --all-targets` is warning-free; `svelte-check` is
@@ -1305,3 +1305,31 @@ nothing under Hyprland, M1.4), so this is build-verified, not click-verified.
 
 **Still open:** multi-key sequences (`g g`), chord timeouts, keymap conflict
 detection, and palette fuzzy scoring.
+
+## R4.1 — Read-only OPDS server (PARTIAL 2026-12-05)
+
+`lorebook-opds` is an Axum service over the same read-only database the desktop
+app opens. `/opds` is a navigation feed, `/opds/all` and `/opds/search` are
+paged acquisition feeds (50/page), and `/opds/books/{id}/download/{format}`
+streams a file with its real MIME type. Every request needs a per-device key,
+as HTTP Basic or `?key=`; no devices means no routes. Only canonical paths
+inside the library root are served, so a `reference` file outside the library
+is deliberately not exposed.
+
+`lorebook --library DIR serve --addr 127.0.0.1:8080 --device phone:KEY` starts
+it; the command refuses to start with no key.
+
+**Proof:** `cargo test -p lorebook-opds` → 3 passed (401/Basic/feed/download/
+search, wrong key and unknown format, path containment); `cargo test -p
+lorebook-cli serve_starts` starts the real binary and reads `/opds?key=` over
+TCP. Workspace 225 passed, clippy clean. Mutation returns `true` from
+`authorized`: the 401 assertion fails; restored.
+
+**Still open:** OPDS by-author/by-tag navigation, acquisition thumbnails, and
+the Calibre sync protocol.
+
+## R4.2 — Calibre sync protocol (PLAN)
+
+A strict superset of the OPDS surface behind an explicit opt-in, with a
+documented subset. It must never write to a Calibre table from the server; the
+desktop remains the only writer.

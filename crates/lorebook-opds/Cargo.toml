@@ -1,0 +1,22 @@
+[package]
+name = "lorebook-opds"
+description = "Read-only OPDS 1.x catalogue over a Lorebook library"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+axum = "0.8"
+base64 = "0.22"
+lorebook-calibre = { path = "../lorebook-calibre" }
+lorebook-core = { path = "../lorebook-core" }
+thiserror.workspace = true
+serde.workspace = true
+time = { version = "0.3", features = ["formatting"] }
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread"] }
+
+[dev-dependencies]
+lorebook-scan = { path = "../lorebook-scan" }
+tempfile = "3"

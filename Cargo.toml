@@ -14,6 +14,7 @@ members = [
     "crates/lorebook-template",
     "crates/lorebook-cli",
     "crates/lorebook-profile",
+    "crates/lorebook-opds",
     # Tauri app shell. Kept in the workspace so it is built and type-checked by
     # the same `cargo test` run as the crates it depends on.
     "src-tauri",

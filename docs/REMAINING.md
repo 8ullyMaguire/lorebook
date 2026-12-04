@@ -1,6 +1,6 @@
 # Lorebook — what is left
 
-**As of 2026-12-05.** Branch `m3-2-dedupe`, 221 workspace tests pass, clippy
+**As of 2026-12-05.** Branch `m3-2-dedupe`, 225 workspace tests pass, clippy
 clean, `svelte-check` clean, UI build succeeds. R0 is complete except the live
 webview gate; R1.1 (read-only libraries), R1.2 (extraction and covers) and R1.3
 (the book editor) are done.
@@ -110,8 +110,9 @@ direction and stage definitions; `docs/PLAN.md` owns the detail and evidence;
 
 ## R4 — Interop
 
-- [ ] Optional read-only HTTP server.
-- [ ] OPDS 1.x with per-device keys.
+- [x] Optional read-only HTTP server (`lorebook serve`, per-device keys).
+- [x] OPDS 1.x with per-device keys (navigation, all, search, download;
+      3 tests + binary smoke test).
 - [ ] Calibre sync protocol.
 - [ ] Users/roles/view-only grants later; the desktop must not require a server.
 

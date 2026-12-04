@@ -404,7 +404,13 @@ applied without recompiling; the command palette executes every registered
 command; a CLI query returns the same rows as the UI; config round-trips
 byte-for-byte.
 
-### R4 — Interop: server, OPDS and readers
+#**R4.1 — Read-only OPDS. PARTIAL 2026-12-05.** New `lorebook-opds` crate:
+navigation + paged acquisition feeds, search, downloads, per-device Basic/query
+keys, path containment. CLI `serve`. 3 OPDS tests + 1 binary smoke test;
+mutation bypasses auth and the 401 fails. By-author navigation, thumbnails and
+Calibre sync remain open.
+
+## R4 — Interop: server, OPDS and readers
 
 **Outcome:** the library is usable from a phone, an e-reader and another
 computer, without making the desktop app depend on a server.

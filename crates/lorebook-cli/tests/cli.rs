@@ -114,3 +114,48 @@ fn a_bad_search_is_a_failure_not_an_empty_page() {
     assert!(!out.status.success());
     assert!(String::from_utf8_lossy(&out.stderr).contains("expected a number"));
 }
+
+#[test]
+fn serve_starts_a_read_only_opds_endpoint_with_device_keys() {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+
+    let dir = tempfile::tempdir().unwrap();
+    let library = dir.path().join("Library");
+    drop(lorebook_calibre::create_library(&library).unwrap());
+    let reserved = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = reserved.local_addr().unwrap().port();
+    drop(reserved);
+    let mut child = Command::new(env!("CARGO_BIN_EXE_lorebook"))
+        .args([
+            "--library",
+            library.to_str().unwrap(),
+            "serve",
+            "--addr",
+            &format!("127.0.0.1:{port}"),
+            "--device",
+            "tester:secret",
+        ])
+        .spawn()
+        .unwrap();
+
+    let mut response = None;
+    for _ in 0..100 {
+        if let Ok(mut stream) = std::net::TcpStream::connect(("127.0.0.1", port)) {
+            let _ = write!(
+                stream,
+                "GET /opds?key=secret HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
+            );
+            let mut raw = String::new();
+            stream.read_to_string(&mut raw).unwrap();
+            response = Some(raw);
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+    let response = response.expect("server never accepted a connection");
+    assert!(response.starts_with("HTTP/1.1 200"), "{response}");
+    assert!(response.contains("<title>Lorebook</title>"));
+}
