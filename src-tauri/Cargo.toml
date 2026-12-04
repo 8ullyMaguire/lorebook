@@ -32,6 +32,7 @@ rusqlite = { workspace = true }
 lorebook-core = { path = "../crates/lorebook-core" }
 lorebook-calibre = { path = "../crates/lorebook-calibre" }
 lorebook-kernel = { path = "../crates/lorebook-kernel" }
+lorebook-library-plugin = { path = "../crates/lorebook-library-plugin" }
 
 [features]
 # Enabled by `tauri build`; wires the custom protocol for the bundled frontend.

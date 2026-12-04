@@ -1,0 +1,20 @@
+[package]
+name = "lorebook-library-plugin"
+description = "The library plugin: opens, creates and queries a Calibre library as kernel services and commands"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+lorebook-core = { path = "../lorebook-core" }
+lorebook-calibre = { path = "../lorebook-calibre" }
+lorebook-kernel = { path = "../lorebook-kernel" }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tempfile = "3"

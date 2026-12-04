@@ -1861,6 +1861,7 @@ dependencies = [
  "lorebook-calibre",
  "lorebook-core",
  "lorebook-kernel",
+ "lorebook-library-plugin",
  "rusqlite",
  "serde",
  "serde_json",
@@ -1910,6 +1911,20 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
+ "thiserror 2.0.21",
+ "tracing",
+]
+
+[[package]]
+name = "lorebook-library-plugin"
+version = "0.1.0"
+dependencies = [
+ "lorebook-calibre",
+ "lorebook-core",
+ "lorebook-kernel",
+ "serde",
+ "serde_json",
+ "tempfile",
  "thiserror 2.0.21",
  "tracing",
 ]

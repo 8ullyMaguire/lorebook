@@ -1,0 +1,325 @@
+//! The library plugin for Lorebook.
+//!
+//! The plugin owns the open Calibre library and publishes it as a service, so
+//! callers never hold a second copy of the open connection. Every action that
+//! used to be a bespoke Tauri command is a command in the kernel registry.
+
+use lorebook_calibre::{Library, PAGE_MAX_LIMIT};
+use lorebook_core::Book;
+use lorebook_kernel::{
+    CommandError, CommandInvocation, CommandRegistry, CommandSpec, Context, EventBus, KernelError,
+    Plugin, ServiceName,
+};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::path::Path;
+use std::sync::Mutex;
+use thiserror::Error;
+
+/// Errors from the library service. The Calibre error is kept transparent
+/// because its messages are what the user sees.
+#[derive(Debug, Error)]
+pub enum LibraryError {
+    #[error(transparent)]
+    Calibre(#[from] lorebook_calibre::CalibreError),
+    #[error("no library is open")]
+    NoLibrary,
+    #[error("library lock poisoned")]
+    Poisoned,
+}
+
+/// The open library, owned by the plugin. A caller gets the service and runs a
+/// closure; it never gets the `Library` itself, so it cannot hold the mutex
+/// across an unrelated operation.
+#[derive(Default)]
+pub struct LibraryService {
+    inner: Mutex<Option<Library>>,
+}
+
+impl LibraryService {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn open(&self, path: &Path) -> Result<i64, LibraryError> {
+        let library = Library::open(path)?;
+        let count = library.book_count()?;
+        *self.lock()? = Some(library);
+        Ok(count)
+    }
+
+    pub fn create(&self, path: &Path) -> Result<i64, LibraryError> {
+        let library = Library::create(path)?;
+        let count = library.book_count()?;
+        *self.lock()? = Some(library);
+        Ok(count)
+    }
+
+    /// Close the library. Returns whether one was open.
+    pub fn close(&self) -> Result<bool, LibraryError> {
+        Ok(self.lock()?.take().is_some())
+    }
+
+    pub fn path(&self) -> Result<Option<String>, LibraryError> {
+        let guard = self.lock()?;
+        Ok(guard
+            .as_ref()
+            .map(|library| library.path().display().to_string()))
+    }
+
+    pub fn with_library<T>(
+        &self,
+        f: impl FnOnce(&Library) -> lorebook_calibre::Result<T>,
+    ) -> Result<T, LibraryError> {
+        let guard = self.lock()?;
+        let library = guard.as_ref().ok_or(LibraryError::NoLibrary)?;
+        Ok(f(library)?)
+    }
+
+    pub fn list_page(&self, limit: i64, offset: i64) -> Result<BookPage, LibraryError> {
+        self.with_library(|library| {
+            let books = lorebook_calibre::list_books_page(library.conn(), limit, offset)?;
+            let total = lorebook_calibre::count_books(library.conn())?;
+            Ok(BookPage {
+                books: books.iter().map(BookDto::from).collect(),
+                total,
+                offset: offset.max(0),
+                limit: limit.clamp(1, PAGE_MAX_LIMIT),
+            })
+        })
+    }
+
+    pub fn get(&self, id: i64) -> Result<Option<BookDto>, LibraryError> {
+        self.with_library(|library| {
+            Ok(lorebook_calibre::get_book(library.conn(), id)?
+                .as_ref()
+                .map(BookDto::from))
+        })
+    }
+
+    fn lock(&self) -> Result<std::sync::MutexGuard<'_, Option<Library>>, LibraryError> {
+        self.inner.lock().map_err(|_| LibraryError::Poisoned)
+    }
+}
+
+/// A book as the frontend receives it. Kept in the plugin, not in the Tauri
+/// shell: a CLI or a server consuming the same command gets the same shape.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BookDto {
+    pub id: i64,
+    pub title: String,
+    pub sort: Option<String>,
+    pub author_sort: Option<String>,
+    pub timestamp_ms: Option<i64>,
+    pub pubdate_ms: Option<i64>,
+    pub series_index: f64,
+    pub has_cover: bool,
+    pub authors: Vec<String>,
+    pub tags: Vec<String>,
+    pub series: Option<String>,
+    pub formats: Vec<String>,
+}
+
+fn ms(t: Option<std::time::SystemTime>) -> Option<i64> {
+    t.and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .and_then(|d| i64::try_from(d.as_millis()).ok())
+}
+
+impl From<&Book> for BookDto {
+    fn from(b: &Book) -> Self {
+        Self {
+            id: b.id,
+            title: b.title.clone(),
+            sort: b.sort.clone(),
+            author_sort: b.author_sort.clone(),
+            timestamp_ms: ms(b.timestamp),
+            pubdate_ms: ms(b.pubdate),
+            series_index: b.series_index,
+            has_cover: b.has_cover,
+            authors: b.authors.clone(),
+            tags: b.tags.clone(),
+            series: b.series.clone(),
+            formats: b.sources.iter().map(|s| s.format.clone()).collect(),
+        }
+    }
+}
+
+/// One page of books plus the total, so the consumer can show a page count
+/// without a second round trip.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BookPage {
+    pub books: Vec<BookDto>,
+    pub total: i64,
+    pub offset: i64,
+    pub limit: i64,
+}
+
+/// The plugin. It depends on the core's `commands` and `events`; it provides
+/// `library`.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct LibraryPlugin;
+
+impl Plugin for LibraryPlugin {
+    fn name(&self) -> &'static str {
+        "lorebook.library"
+    }
+
+    fn dependencies(&self) -> &'static [ServiceName] {
+        &["commands", "events"]
+    }
+
+    fn provides(&self) -> &'static [ServiceName] {
+        &["library"]
+    }
+
+    fn apply(&self, ctx: &Context) -> Result<(), KernelError> {
+        ctx.provide("library", LibraryService::new())?;
+        let library = ctx.require::<LibraryService>("library")?;
+        let events = ctx.require::<EventBus>("events")?;
+
+        register(
+            ctx,
+            CommandSpec::new("library.open", "Open an existing Calibre library").arg("path", true),
+            {
+                let library = library.clone();
+                let events = events.clone();
+                move |invocation| {
+                    let path = arg_string(&invocation, "path")?;
+                    let count = library.open(Path::new(&path)).map_err(command_error)?;
+                    events.emit("library_opened", json!({"path": path, "count": count}));
+                    Ok(json!(count))
+                }
+            },
+        )?;
+
+        register(
+            ctx,
+            CommandSpec::new("library.create", "Create a library Calibre can open")
+                .arg("path", true),
+            {
+                let library = library.clone();
+                let events = events.clone();
+                move |invocation| {
+                    let path = arg_string(&invocation, "path")?;
+                    let count = library.create(Path::new(&path)).map_err(command_error)?;
+                    events.emit("library_created", json!({"path": path, "count": count}));
+                    Ok(json!(count))
+                }
+            },
+        )?;
+
+        register(
+            ctx,
+            CommandSpec::new("library.close", "Close the open library"),
+            {
+                let library = library.clone();
+                let events = events.clone();
+                move |_invocation| {
+                    let was_open = library.close().map_err(command_error)?;
+                    if was_open {
+                        events.emit("library_closed", json!({}));
+                    }
+                    Ok(Value::Null)
+                }
+            },
+        )?;
+
+        register(
+            ctx,
+            CommandSpec::new("library.path", "Path of the open library"),
+            {
+                let library = library.clone();
+                move |_invocation| {
+                    library
+                        .path()
+                        .map(|path| json!(path))
+                        .map_err(command_error)
+                }
+            },
+        )?;
+
+        register(
+            ctx,
+            CommandSpec::new("library.list", "One page of books")
+                .arg("limit", false)
+                .arg("offset", false),
+            {
+                let library = library.clone();
+                move |invocation| {
+                    let limit = arg_i64_or(&invocation, "limit", 50)?;
+                    let offset = arg_i64_or(&invocation, "offset", 0)?;
+                    library
+                        .list_page(limit, offset)
+                        .map(|page| json!(page))
+                        .map_err(command_error)
+                }
+            },
+        )?;
+
+        register(
+            ctx,
+            CommandSpec::new("library.get", "One book in full").arg("id", true),
+            {
+                let library = library.clone();
+                move |invocation| {
+                    let id = arg_i64(&invocation, "id")?;
+                    library
+                        .get(id)
+                        .map(|book| json!(book))
+                        .map_err(command_error)
+                }
+            },
+        )?;
+
+        Ok(())
+    }
+}
+
+fn register<F>(ctx: &Context, spec: CommandSpec, handler: F) -> Result<(), KernelError>
+where
+    F: Fn(CommandInvocation) -> Result<Value, CommandError> + Send + Sync + 'static,
+{
+    let name = spec.name.clone();
+    let commands = ctx.require::<CommandRegistry>("commands")?;
+    commands.register(spec, handler)?;
+    ctx.effect(move || {
+        commands.unregister(&name);
+    });
+    Ok(())
+}
+
+fn command_error(error: impl std::fmt::Display) -> CommandError {
+    CommandError::Handler(error.to_string())
+}
+
+fn arg_string(invocation: &CommandInvocation, key: &str) -> Result<String, CommandError> {
+    invocation
+        .args
+        .get(key)
+        .and_then(Value::as_str)
+        .map(ToOwned::to_owned)
+        .ok_or_else(|| CommandError::InvalidArgs(format!("`{key}` must be a string")))
+}
+
+fn arg_i64(invocation: &CommandInvocation, key: &str) -> Result<i64, CommandError> {
+    invocation
+        .args
+        .get(key)
+        .and_then(Value::as_i64)
+        .ok_or_else(|| CommandError::InvalidArgs(format!("`{key}` must be an integer")))
+}
+
+fn arg_i64_or(
+    invocation: &CommandInvocation,
+    key: &str,
+    default: i64,
+) -> Result<i64, CommandError> {
+    match invocation.args.get(key) {
+        None | Some(Value::Null) => Ok(default),
+        Some(value) => value
+            .as_i64()
+            .ok_or_else(|| CommandError::InvalidArgs(format!("`{key}` must be an integer"))),
+    }
+}
