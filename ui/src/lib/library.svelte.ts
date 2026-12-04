@@ -16,6 +16,7 @@ class LibraryStore {
   total = $state(0);
   books = $state<api.Book[]>([]);
   columns = $state<api.CustomColumn[]>([]);
+  providers = $state<api.ProviderSpec[]>([]);
   selected = $state<api.Book | null>(null);
   readOnly = $state(false);
   loading = $state(false);
@@ -47,6 +48,7 @@ class LibraryStore {
       this.readOnly = await api.libraryReadOnly();
       await this.reload();
       await this.loadColumns();
+      await this.loadProviders();
     } catch (e) {
       this.fail(e);
     } finally {
@@ -63,6 +65,7 @@ class LibraryStore {
       this.readOnly = false;
       await this.reload();
       await this.loadColumns();
+      await this.loadProviders();
     } catch (e) {
       this.fail(e);
     } finally {
@@ -119,6 +122,23 @@ class LibraryStore {
       return null;
     } finally {
       this.loading = false;
+    }
+  }
+
+  async loadProviders() {
+    try {
+      this.providers = (await api.metadataProviders()).providers;
+    } catch (e) {
+      this.fail(e);
+    }
+  }
+
+  async searchMetadata(provider: string, query: string, key?: string): Promise<api.Suggestion[]> {
+    try {
+      return (await api.metadataSearch(provider, query, key)).suggestions;
+    } catch (e) {
+      this.fail(e);
+      return [];
     }
   }
 

@@ -16,6 +16,57 @@ use std::path::Path;
 use std::sync::Mutex;
 use thiserror::Error;
 
+/// Metadata suggestions with a small in-process cache. Cache scope is the
+/// process because a suggestion depends only on (provider, query); keys are
+/// never cached, so changing a key takes effect immediately.
+type SuggestionCache = std::collections::HashMap<
+    (String, String),
+    (std::time::Instant, Vec<lorebook_metadata::Suggestion>),
+>;
+
+pub struct MetadataService {
+    registry: lorebook_metadata::Registry,
+    cache: std::sync::Mutex<SuggestionCache>,
+}
+
+impl MetadataService {
+    pub fn new() -> Result<Self, lorebook_metadata::MetadataError> {
+        Ok(Self {
+            registry: lorebook_metadata::Registry::builtin()?,
+            cache: std::sync::Mutex::new(std::collections::HashMap::new()),
+        })
+    }
+
+    pub fn providers(&self) -> &[lorebook_metadata::ProviderSpec] {
+        self.registry.specs()
+    }
+
+    pub fn search(
+        &self,
+        provider: &str,
+        query: &str,
+        key: Option<&str>,
+    ) -> Result<Vec<lorebook_metadata::Suggestion>, lorebook_metadata::MetadataError> {
+        let cache_key = (provider.to_string(), query.trim().to_lowercase());
+        if let Some((at, suggestions)) = self
+            .cache
+            .lock()
+            .expect("metadata cache poisoned")
+            .get(&cache_key)
+        {
+            if at.elapsed() < std::time::Duration::from_secs(300) {
+                return Ok(suggestions.clone());
+            }
+        }
+        let suggestions = self.registry.search(provider, query, key)?;
+        self.cache
+            .lock()
+            .expect("metadata cache poisoned")
+            .insert(cache_key, (std::time::Instant::now(), suggestions.clone()));
+        Ok(suggestions)
+    }
+}
+
 /// Errors from the library service. The Calibre error is kept transparent
 /// because its messages are what the user sees.
 #[derive(Debug, Error)]
@@ -395,13 +446,56 @@ impl Plugin for LibraryPlugin {
     }
 
     fn provides(&self) -> &'static [ServiceName] {
-        &["library"]
+        &["library", "metadata"]
     }
 
     fn apply(&self, ctx: &Context) -> Result<(), KernelError> {
         ctx.provide("library", LibraryService::new())?;
+        ctx.provide(
+            "metadata",
+            MetadataService::new().map_err(|e| KernelError::PluginFailed {
+                plugin: "lorebook.library",
+                message: format!("metadata registry: {e}"),
+            })?,
+        )?;
         let library = ctx.require::<LibraryService>("library")?;
+        let metadata = ctx.require::<MetadataService>("metadata")?;
         let events = ctx.require::<EventBus>("events")?;
+
+        register(
+            ctx,
+            CommandSpec::new(
+                "metadata.providers",
+                "List metadata providers and capabilities",
+            ),
+            {
+                let metadata = metadata.clone();
+                move |_invocation| Ok(json!({"providers": metadata.providers()}))
+            },
+        )?;
+
+        register(
+            ctx,
+            CommandSpec::new("metadata.search", "Ask one provider for suggestions")
+                .arg("provider", true)
+                .arg("query", true),
+            {
+                let metadata = metadata.clone();
+                move |invocation| {
+                    let provider = arg_string(&invocation, "provider")?;
+                    let query = arg_string(&invocation, "query")?;
+                    let key = invocation
+                        .args
+                        .get("key")
+                        .and_then(Value::as_str)
+                        .map(str::to_string);
+                    metadata
+                        .search(&provider, &query, key.as_deref())
+                        .map(|suggestions| json!({"suggestions": suggestions}))
+                        .map_err(|e| CommandError::Handler(e.to_string()))
+                }
+            },
+        )?;
 
         register(
             ctx,

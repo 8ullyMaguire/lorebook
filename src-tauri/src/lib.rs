@@ -153,6 +153,26 @@ fn bulk_update_books(
     )
 }
 
+/// Metadata provider commands.
+#[tauri::command]
+fn metadata_providers(state: State<AppState>) -> IpcResult<serde_json::Value> {
+    invoke(&state, "metadata.providers", serde_json::json!({}))
+}
+
+#[tauri::command]
+fn metadata_search(
+    provider: String,
+    query: String,
+    key: Option<String>,
+    state: State<AppState>,
+) -> IpcResult<serde_json::Value> {
+    invoke(
+        &state,
+        "metadata.search",
+        serde_json::json!({"provider": provider, "query": query, "key": key}),
+    )
+}
+
 /// Custom-column commands.
 #[tauri::command]
 fn list_columns(state: State<AppState>) -> IpcResult<serde_json::Value> {
@@ -411,6 +431,8 @@ pub fn run() {
             update_book,
             bulk_update_books,
             set_book_cover,
+            metadata_providers,
+            metadata_search,
             list_columns,
             create_column,
             delete_column,

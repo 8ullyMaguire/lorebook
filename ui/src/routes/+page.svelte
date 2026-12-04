@@ -24,6 +24,8 @@
   let customValues = $state<Record<string, unknown>>({});
   let columnsOpen = $state(false);
   let columnForm = $state({ label: '', name: '', datatype: 'text', multiple: false, enumValues: '' });
+  let metadataProvider = $state('openlibrary');
+  let suggestions = $state<import('$lib/api').Suggestion[]>([]);
   let bulkOpen = $state(false);
   let bulkMessage = $state<string | null>(null);
   let bulk = $state({
@@ -321,6 +323,26 @@
     if (await library.setCustomValue(detail!.id, column.label, value)) {
       customValues = await library.customValues(detail!.id);
     }
+  }
+
+  async function findMetadata() {
+    const query = prompt('Search metadata for:', detail?.title ?? '');
+    if (!query) return;
+    suggestions = await library.searchMetadata(metadataProvider, query);
+  }
+
+  function useSuggestion(suggestion: import('$lib/api').Suggestion) {
+    if (!detail) return;
+    startEdit(detail);
+    form.title = suggestion.title;
+    form.authors = suggestion.authors.join(', ');
+    form.tags = [...new Set([...commaList(form.tags), ...suggestion.subjects])].join(', ');
+    if (suggestion.language) form.languages = suggestion.language;
+    if (suggestion.isbn) {
+      form.identifiers = `${form.identifiers}${form.identifiers ? '\n' : ''}isbn: ${suggestion.isbn}`;
+    }
+    editing = true;
+    suggestions = [];
   }
 
   async function addColumn(event: SubmitEvent) {
@@ -726,6 +748,33 @@
               <p class="comments">{detail.comments}</p>
             {/if}
             {#if !library.readOnly}
+              <div class="metadata-search">
+                <select bind:value={metadataProvider} aria-label="Metadata provider">
+                  {#each library.providers.filter((p) => p.enabled) as provider (provider.id)}
+                    <option value={provider.id}>{provider.name}</option>
+                  {/each}
+                </select>
+                <button class="secondary" onclick={findMetadata} disabled={library.loading}>
+                  find metadata\u2026
+                </button>
+              </div>
+              {#if suggestions.length > 0}
+                <ul class="suggestions">
+                  {#each suggestions as suggestion (suggestion.id ?? suggestion.title)}
+                    <li>
+                      <strong>{suggestion.title}</strong>
+                      <span class="meta">
+                        {suggestion.authors.join(', ') || '\u2014'}
+                        {suggestion.year ? ` \u00b7 ${suggestion.year}` : ''}
+                        \u00b7 {suggestion.provider}
+                      </span>
+                      <button class="link" onclick={() => useSuggestion(suggestion)}>use</button>
+                    </li>
+                  {/each}
+                </ul>
+              {/if}
+            {/if}
+            {#if !library.readOnly}
               <button onclick={() => startEdit(detail!)} disabled={library.loading}>edit metadata</button>
               <button onclick={() => pickCover(detail!)} disabled={library.loading} class="secondary">
                 set cover\u2026
@@ -856,6 +905,11 @@
   .merge-preview h3 { margin: 0 0 var(--space-2); font-size: var(--size-md); }
   .conflicts { margin: var(--space-2) 0; padding-left: var(--space-4); font-size: var(--size-sm); }
   .conflicts li { margin-bottom: var(--space-1); }
+  .metadata-search { display: flex; gap: var(--space-2); margin-top: var(--space-3); }
+  .metadata-search select { padding: var(--space-1) var(--space-2); border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); }
+  .suggestions { list-style: none; padding: 0; margin: var(--space-2) 0; font-size: var(--size-sm); }
+  .suggestions li { padding: var(--space-2) 0; border-bottom: 1px solid var(--border); display: flex; gap: var(--space-2); align-items: baseline; flex-wrap: wrap; }
+  .suggestions strong { flex: 1; }
   .pick { width: 2rem; }
   .ok { color: var(--text-muted); font-size: var(--size-sm); }
 

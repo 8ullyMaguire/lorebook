@@ -1,7 +1,7 @@
 # Lorebook — Implementation Plan
 
 **Status:** M1-M3 **backend**, the **P0 plugin kernel**, the **R0 custody
-wire**, and **R1.1-R1.5** are built and verified, except the live webview gate.
+wire**, and **R1.1-R1.6** are built and verified, except the live webview gate.
 **R1 is active**; extraction, read-only libraries and busy-timeout handling are
 done, and the book editor has landed. This
 plan is the execution contract for P0, R0
@@ -36,8 +36,8 @@ tree, not intentions.
 
 - Branch `m3-2-dedupe`. The R1.2 extraction slice is committed with this plan
   update (2026-12-05).
-- **178 tests pass** (`cargo test --workspace`): 178 passed, 0 failed, 0
-  ignored. Kernel 9; library plugin 15; scan plugin 8; scan unit 22 + integration
+- **186 tests pass** (`cargo test --workspace`): 186 passed, 0 failed, 0
+  ignored. Kernel 9; library plugin 16; metadata 7; scan plugin 8; scan unit 22 + integration
   32; extract 9; app wiring 3; calibre interop 29; the rest are the M1-M3
   suites.
 - `cargo clippy --workspace --all-targets` is warning-free; `svelte-check` is
@@ -274,6 +274,39 @@ managed import with the title and author intact. Locate closed the same day:
 `locate_source` refuses a format change and, without `force`, a content-hash
 change; the UI's "locate file" action retries only after the user confirms the
 mismatch.
+
+---
+
+## R1.6 — Metadata providers (PARTIAL 2026-12-05)
+
+**A provider is data.** `lorebook-metadata` parses `providers.json` into
+`ProviderSpec`: id, name, `requiresKey`, capabilities (covers, subjects,
+language, free text), enabled + reason, search URL, cover template, limit,
+minimum interval and JSON field paths. Adding a provider is a data edit; there
+is no match arm for a provider anywhere.
+
+**The generic JSON adapter** supports the dot-path subset (`volumeInfo.title`,
+`industryIdentifiers.0.identifier`, arrays flattened) and maps title, authors,
+year, ISBN, language, subjects, id and cover. Open Library, Google Books (key)
+and the Library of Congress are live and enabled; Google Books refuses before
+HTTP without a key. Hardcover, DNB and K10plus stay in the registry disabled
+with their real reason (GraphQL POST; SRU/XML), so the menu is data and a
+missing provider is explainable rather than invisible.
+
+**Search and caching:** `metadata.providers` lists the registry;
+`metadata.search` asks one provider, with a per-provider minimum interval and a
+five-minute in-process cache keyed by (provider, normalised query). Keys are
+never cached. The UI has a provider picker, a search prompt and suggestions
+that pre-fill the edit form (title, authors, subjects as tags, language, ISBN).
+
+**Verification:** 7 metadata tests (six-provider registry, disabled reasons,
+Open Library and Google Books fixture mapping, encoding, missing key); a live
+`--ignored` Open Library search for "dune" returns suggestions. Full suite 186;
+clippy clean; svelte-check 0/0; UI build ok. Mutation: disabling the
+`enabled` check makes the disabled-provider test fail, then restored.
+
+**Still open:** XML (DNB/K10plus) and GraphQL (Hardcover) adapters; per-field
+pick lists (the form takes a whole suggestion today).
 
 ---
 

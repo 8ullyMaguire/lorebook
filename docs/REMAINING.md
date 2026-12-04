@@ -1,6 +1,6 @@
 # Lorebook — what is left
 
-**As of 2026-12-05.** Branch `m3-2-dedupe`, 178 workspace tests pass, clippy
+**As of 2026-12-05.** Branch `m3-2-dedupe`, 186 workspace tests pass, clippy
 clean, `svelte-check` clean, UI build succeeds. R0 is complete except the live
 webview gate; R1.1 (read-only libraries), R1.2 (extraction and covers) and R1.3
 (the book editor) are done.
@@ -45,10 +45,11 @@ direction and stage definitions; `docs/PLAN.md` owns the detail and evidence;
       Done 2026-12-05: library plugin 15 tests; full suite 178;
       `calibredb show_metadata` reads the values; composite-refusal mutation
       goes red.
-- [ ] **Metadata providers.** Registry with capability flags (`requiresKey`,
-      covers, subjects, language, free text), keys, rate limits, caching and
-      per-field suggestions. Open Library, Google Books, Hardcover, DNB,
-      K10plus, LOC. The provider is data; no hardcoded menu.
+- [ ] **Metadata providers.** Partial: data-driven registry, capability flags,
+      keys, rate limits, five-minute cache, Open Library/Google Books/LOC live;
+      Hardcover/DNB/K10plus registered disabled with reasons. **Still open:**
+      XML and GraphQL adapters, per-field pick lists. Metadata 7 tests; full
+      suite 186.
 - [ ] **Library modes.** Multiple libraries, recent list, Calibre schema
       v25-v28+ compatibility with a migration harness, Windows path tests.
       Read-only open is done (R1.1); these are not.

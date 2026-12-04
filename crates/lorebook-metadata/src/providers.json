@@ -1,0 +1,94 @@
+[
+  {
+    "id": "openlibrary",
+    "name": "Open Library",
+    "requiresKey": false,
+    "capabilities": {"covers": true, "subjects": true, "language": true, "freeText": true},
+    "enabled": true,
+    "searchUrl": "https://openlibrary.org/search.json?q={query}&limit={limit}&fields=key,title,author_name,first_publish_year,isbn,cover_i,language,subject",
+    "coverTemplate": "https://covers.openlibrary.org/b/id/{value}-M.jpg",
+    "limit": 5,
+    "minIntervalMs": 1000,
+    "fields": {
+      "items": "docs",
+      "title": "title",
+      "authors": "author_name",
+      "year": "first_publish_year",
+      "isbn": "isbn.0",
+      "language": "language.0",
+      "subjects": "subject",
+      "coverKey": "cover_i",
+      "id": "key"
+    }
+  },
+  {
+    "id": "googlebooks",
+    "name": "Google Books",
+    "requiresKey": true,
+    "capabilities": {"covers": true, "subjects": true, "language": true, "freeText": true},
+    "enabled": true,
+    "searchUrl": "https://www.googleapis.com/books/v1/volumes?q={query}&maxResults={limit}&key={key}",
+    "coverTemplate": "{value}",
+    "limit": 5,
+    "minIntervalMs": 1000,
+    "fields": {
+      "items": "items",
+      "title": "volumeInfo.title",
+      "authors": "volumeInfo.authors",
+      "year": "volumeInfo.publishedDate",
+      "isbn": "volumeInfo.industryIdentifiers.0.identifier",
+      "language": "volumeInfo.language",
+      "subjects": "volumeInfo.categories",
+      "coverKey": "volumeInfo.imageLinks.thumbnail",
+      "id": "id"
+    }
+  },
+  {
+    "id": "hardcover",
+    "name": "Hardcover",
+    "requiresKey": true,
+    "capabilities": {"covers": true, "subjects": true, "language": true, "freeText": true},
+    "enabled": false,
+    "reason": "Hardcover is a GraphQL POST endpoint; the generic GET adapter cannot query it yet",
+    "limit": 5,
+    "minIntervalMs": 1000
+  },
+  {
+    "id": "dnb",
+    "name": "Deutsche Nationalbibliothek",
+    "requiresKey": false,
+    "capabilities": {"covers": false, "subjects": true, "language": true, "freeText": true},
+    "enabled": false,
+    "reason": "DNB serves SRU/XML; this registry only parses JSON until an XML adapter lands",
+    "limit": 5,
+    "minIntervalMs": 1000
+  },
+  {
+    "id": "k10plus",
+    "name": "K10plus",
+    "requiresKey": false,
+    "capabilities": {"covers": false, "subjects": true, "language": true, "freeText": true},
+    "enabled": false,
+    "reason": "K10plus serves SRU/XML; this registry only parses JSON until an XML adapter lands",
+    "limit": 5,
+    "minIntervalMs": 1000
+  },
+  {
+    "id": "loc",
+    "name": "Library of Congress",
+    "requiresKey": false,
+    "capabilities": {"covers": false, "subjects": true, "language": true, "freeText": true},
+    "enabled": true,
+    "searchUrl": "https://www.loc.gov/books/?q={query}&fo=json&c={limit}",
+    "limit": 5,
+    "minIntervalMs": 1500,
+    "fields": {
+      "items": "results",
+      "title": "title",
+      "authors": "contributor",
+      "year": "date",
+      "subjects": "subject",
+      "id": "id"
+    }
+  }
+]

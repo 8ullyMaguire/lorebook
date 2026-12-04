@@ -37,6 +37,8 @@ fn the_library_plugin_registers_its_commands_and_service() {
         "book.update",
         "book.set_cover",
         "book.bulk_update",
+        "metadata.providers",
+        "metadata.search",
         "column.list",
         "column.create",
         "column.delete",
@@ -891,7 +893,10 @@ fn custom_columns_cover_every_non_composite_datatype() {
         })
         .unwrap();
     assert_eq!(tables, 10, "one table per column");
-    assert_eq!(links, 4, "rating, text, multiple text and series get link tables");
+    assert_eq!(
+        links, 4,
+        "rating, text, multiple text and series get link tables"
+    );
 
     commands
         .invoke("column.delete", json!({"label": "note"}))
@@ -928,4 +933,46 @@ fn custom_columns_cover_every_non_composite_datatype() {
         matches!(bad_label, Err(CommandError::Handler(_))),
         "bad label: {bad_label:?}"
     );
+}
+
+#[test]
+fn metadata_providers_are_listed_as_data_and_disabled_ones_explain_themselves() {
+    let kernel = kernel_with_library();
+    let commands = kernel
+        .require_service::<CommandRegistry>("commands")
+        .unwrap();
+    let listed = commands.invoke("metadata.providers", json!({})).unwrap();
+    let providers = listed["providers"].as_array().unwrap();
+    assert_eq!(providers.len(), 6);
+    let ids: Vec<&str> = providers
+        .iter()
+        .map(|p| p["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        ids,
+        vec![
+            "openlibrary",
+            "googlebooks",
+            "hardcover",
+            "dnb",
+            "k10plus",
+            "loc"
+        ]
+    );
+    let dnb = providers
+        .iter()
+        .find(|p| p["id"] == "dnb")
+        .expect("dnb entry");
+    assert_eq!(dnb["enabled"], json!(false));
+    assert!(dnb["reason"].as_str().unwrap().contains("SRU"));
+
+    let refused = commands.invoke(
+        "metadata.search",
+        json!({"provider": "dnb", "query": "calibre"}),
+    );
+    assert!(
+        matches!(refused, Err(CommandError::Handler(_))),
+        "refused: {refused:?}"
+    );
+    assert!(refused.unwrap_err().to_string().contains("SRU"));
 }

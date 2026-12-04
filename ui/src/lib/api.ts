@@ -108,6 +108,39 @@ export function bulkUpdate(books: number[], edit: BulkEdit): Promise<{ updated: 
   return invoke<{ updated: number }>('bulk_update_books', { books, edit });
 }
 
+export interface ProviderSpec {
+  id: string;
+  name: string;
+  requiresKey: boolean;
+  enabled: boolean;
+  reason: string | null;
+  capabilities: { covers: boolean; subjects: boolean; language: boolean; freeText: boolean };
+}
+
+export interface Suggestion {
+  provider: string;
+  id: string | null;
+  title: string;
+  authors: string[];
+  year: number | null;
+  isbn: string | null;
+  language: string | null;
+  subjects: string[];
+  coverUrl: string | null;
+}
+
+export function metadataProviders(): Promise<{ providers: ProviderSpec[] }> {
+  return invoke<{ providers: ProviderSpec[] }>('metadata_providers');
+}
+
+export function metadataSearch(
+  provider: string,
+  query: string,
+  key?: string
+): Promise<{ suggestions: Suggestion[] }> {
+  return invoke<{ suggestions: Suggestion[] }>('metadata_search', { provider, query, key });
+}
+
 export interface CustomColumn {
   id: number;
   label: string;

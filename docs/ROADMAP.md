@@ -3,8 +3,9 @@
 **Status:** direction, 2026-12-05. R0 is built except the live webview gate; the
 plugin kernel and the `lorebook.library` / `lorebook.scan` plugins are loaded by
 the Tauri shell. R1 is active: read-only libraries, busy-timeout handling,
-embedded metadata/cover extraction, the book editor, bulk edit, trash, merge and custom columns are done;
-metadata providers are next. This
+embedded metadata/cover extraction, the book editor, bulk edit, trash, merge, custom columns and the metadata
+provider registry are done; three providers still need XML/GraphQL adapters.
+This
 file owns product direction and stage order. `SPECIFICATION.md` owns the data
 model and the Calibre compatibility contract; `PLAN.md` owns the per-milestone
 implementation detail. Where this roadmap and the spec disagree, this file
@@ -275,6 +276,17 @@ Composite is refused until R2. Delete marks `mark_for_delete`. UI: columns
 manager plus typed per-book value editing. **Proof:** library plugin 15 tests;
 full suite 178; `calibredb show_metadata` reads `Arc: Saga [2]`, `Mood: calm`,
 `Score: 4`. Mutation: allowing composite fails the refusal test, then restored.
+
+**R1.6 — Metadata providers. PARTIAL 2026-12-05.** Providers are JSON data
+(`ProviderSpec`: capability flags, endpoint, cover template, field paths,
+interval), parsed by `lorebook-metadata`. A generic JSON adapter drives Open
+Library, Google Books (key) and LOC; Hardcover/DNB/K10plus are registered
+disabled with the real reason. `metadata.providers` and `metadata.search` are
+commands; search has a per-provider interval and a five-minute cache; the UI
+pre-fills the edit form from a suggestion. **Proof:** metadata 7 tests; live
+Open Library "dune" search; full suite 186. Mutation: disabling the enabled
+check fails the disabled test, then restored. **Still open:** XML and GraphQL
+adapters, per-field pick lists.
 
 **Remaining R1:**
 
