@@ -40,7 +40,7 @@ impl Default for AppState {
             .load(Arc::new(CorePlugin))
             .expect("the core plugin must load");
         kernel
-            .load(Arc::new(LibraryPlugin))
+            .load(Arc::new(LibraryPlugin::default()))
             .expect("the library plugin must load");
         kernel
             .load(Arc::new(ScanPlugin))

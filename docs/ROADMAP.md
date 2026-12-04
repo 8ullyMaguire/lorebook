@@ -429,7 +429,13 @@ computer, without making the desktop app depend on a server.
 and the desktop shows it; a view-only user gets 403 on writes; a read-only
 server cannot mutate `metadata.db`.
 
-#**R5.4 — WASM host. PARTIAL 2026-12-05.** New `lorebook-wasm`: manifest
+#**R5.5 — Metadata backfill. DONE 2026-12-05.** `metadata.backfill` fills only
+blank authors/tags/languages/ISBN from a provider's first suggestion, with
+`expectedModified`; `LibraryPlugin::with_providers_json` enables a fixture
+registry. 1 test against a local HTTP server; mutation drops `authors` from the
+report.
+
+**R5.4 — WASM host. PARTIAL 2026-12-05.** New `lorebook-wasm`: manifest
 capabilities, `commands.register` only, namespace enforcement, fuel metering,
 JSON ABI, startup scan of the plugin directory. 5 tests; mutation disables the
 capability gate. Persistent state and richer capabilities remain open.

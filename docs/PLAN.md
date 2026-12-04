@@ -36,8 +36,8 @@ tree, not intentions.
 
 - Branch `m3-2-dedupe`. The R1.2 extraction slice is committed with this plan
   update (2026-12-05).
-- **241 tests pass** (`cargo test --workspace`): 213 passed, 0 failed, 0
-  ignored. Kernel 9; library plugin 23; CLI 2; profile 5; OPDS 3; builtins 2; reading 1; chapters 1; conversion 1; undo 1; chains 1; WASM 5; metadata exchange 1; EPUB split/merge 1; metadata 7; scan plugin 8; template 6; scan unit 22 + integration
+- **242 tests pass** (`cargo test --workspace`): 213 passed, 0 failed, 0
+  ignored. Kernel 9; library plugin 23; CLI 2; profile 5; OPDS 3; builtins 2; reading 1; chapters 1; conversion 1; undo 1; chains 1; WASM 5; metadata exchange 1; EPUB split/merge 1; backfill 1; metadata 7; scan plugin 8; template 6; scan unit 22 + integration
   32; extract 9; app wiring 3; calibre interop 29; the rest are the M1-M3
   suites.
 - `cargo clippy --workspace --all-targets` is warning-free; `svelte-check` is
@@ -1472,3 +1472,23 @@ writes every chapter into every split file and the 1-chapter assertion fails.
 
 **Still open:** EPUB metadata merge policy (title/series/identifiers), cover
 selection, and splitting by a selected chapter range rather than one-per-file.
+
+## R5.5 — Metadata backfill (DONE 2026-12-05)
+
+`metadata.backfill {provider, books, apply?}` asks the provider for
+`"{title} {first author}"`, takes the first suggestion, and builds an edit that
+only fills blanks: authors and tags only when the book has none, languages
+only when empty, and an ISBN identifier only when no ISBN scheme exists. The
+edit carries `expectedModified`. Without `apply: true` it returns the plan
+without writing.
+
+`LibraryPlugin::with_providers_json` injects a registry for tests;
+`LOREBOOK_PROVIDERS_JSON` does the same for a user without a rebuilt binary.
+
+**Proof:** `cargo test -p lorebook-library-plugin metadata_backfill` → 1
+passed against a local fixture HTTP server: authors, tags, languages and ISBN
+are filled; a second run plans no fields. Workspace 242 passed, clippy clean.
+Mutation hides `authors` from the reported fields and the test fails.
+
+**Still open:** choosing among multiple suggestions, cover download, and
+per-provider field preferences.

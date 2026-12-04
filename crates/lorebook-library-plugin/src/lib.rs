@@ -76,9 +76,16 @@ pub struct MetadataService {
 }
 
 impl MetadataService {
-    pub fn new() -> Result<Self, lorebook_metadata::MetadataError> {
+    pub fn new(override_json: Option<&str>) -> Result<Self, lorebook_metadata::MetadataError> {
+        let registry = match override_json {
+            Some(text) => lorebook_metadata::Registry::from_json(text)?,
+            None => match std::env::var("LOREBOOK_PROVIDERS_JSON") {
+                Ok(text) => lorebook_metadata::Registry::from_json(&text)?,
+                Err(_) => lorebook_metadata::Registry::builtin()?,
+            },
+        };
         Ok(Self {
-            registry: lorebook_metadata::Registry::builtin()?,
+            registry,
             cache: std::sync::Mutex::new(std::collections::HashMap::new()),
         })
     }
@@ -747,8 +754,19 @@ pub struct BookPage {
 
 /// The plugin. It depends on the core's `commands` and `events`; it provides
 /// `library`.
-#[derive(Debug, Default, Clone, Copy)]
-pub struct LibraryPlugin;
+#[derive(Debug, Default, Clone)]
+pub struct LibraryPlugin {
+    providers_json: Option<String>,
+}
+
+impl LibraryPlugin {
+    /// Load the library plugin with a provider registry supplied as JSON.
+    pub fn with_providers_json(json: impl Into<String>) -> Self {
+        Self {
+            providers_json: Some(json.into()),
+        }
+    }
+}
 
 impl Plugin for LibraryPlugin {
     fn name(&self) -> &'static str {
@@ -767,9 +785,11 @@ impl Plugin for LibraryPlugin {
         ctx.provide("library", LibraryService::new())?;
         ctx.provide(
             "metadata",
-            MetadataService::new().map_err(|e| KernelError::PluginFailed {
-                plugin: "lorebook.library",
-                message: format!("metadata registry: {e}"),
+            MetadataService::new(self.providers_json.as_deref()).map_err(|e| {
+                KernelError::PluginFailed {
+                    plugin: "lorebook.library",
+                    message: format!("metadata registry: {e}"),
+                }
             })?,
         )?;
         let library = ctx.require::<LibraryService>("library")?;
@@ -1061,6 +1081,86 @@ impl Plugin for LibraryPlugin {
                         .search(&provider, &query, key.as_deref())
                         .map(|suggestions| json!({"suggestions": suggestions}))
                         .map_err(|e| CommandError::Handler(e.to_string()))
+                }
+            },
+        )?;
+
+        register(
+            ctx,
+            CommandSpec::new(
+                "metadata.backfill",
+                "Fill blank fields from a provider's first suggestion",
+            )
+            .arg("provider", true)
+            .arg("books", true)
+            .arg("apply", false),
+            {
+                let metadata = metadata.clone();
+                let library = library.clone();
+                move |invocation| {
+                    let provider = arg_string(&invocation, "provider")?;
+                    let books = invocation
+                        .args
+                        .get("books")
+                        .and_then(Value::as_array)
+                        .ok_or_else(|| {
+                            CommandError::InvalidArgs("books must be an array".into())
+                        })?;
+                    let apply = invocation
+                        .args
+                        .get("apply")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false);
+                    let mut report = Vec::new();
+                    for value in books {
+                        let id = value.as_i64().ok_or_else(|| {
+                            CommandError::InvalidArgs("books must contain integers".into())
+                        })?;
+                        let (book, current) = library
+                            .with_library(|opened| {
+                                let book = lorebook_calibre::get_book(opened.conn(), id)?
+                                    .ok_or_else(|| {
+                                        lorebook_calibre::CalibreError::Invalid(format!(
+                                            "book {id} does not exist"
+                                        ))
+                                    })?;
+                                let current =
+                                    lorebook_calibre::get_book_metadata(opened.conn(), id)?
+                                        .unwrap_or_default();
+                                Ok((book, current))
+                            })
+                            .map_err(command_error)?;
+                        let mut query = book.title.clone();
+                        if let Some(author) = book.authors.first() {
+                            query.push(' ');
+                            query.push_str(author);
+                        }
+                        let suggestions = metadata
+                            .search(&provider, &query, None)
+                            .map_err(|e| CommandError::Handler(e.to_string()))?;
+                        let Some(suggestion) = suggestions.first() else {
+                            report.push(
+                                json!({ "book": id, "applied": false, "reason": "no suggestion" }),
+                            );
+                            continue;
+                        };
+                        let edit = backfill_edit(&book, &current, suggestion);
+                        let fields = edit_fields(&edit);
+                        if apply && !fields.is_empty() {
+                            library
+                                .with_library(|opened| {
+                                    lorebook_calibre::update_book_metadata(opened.conn(), id, &edit)
+                                })
+                                .map_err(command_error)?;
+                        }
+                        report.push(json!({
+                            "book": id,
+                            "applied": apply && !fields.is_empty(),
+                            "fields": fields,
+                            "suggestion": suggestion,
+                        }));
+                    }
+                    Ok(json!({ "provider": provider, "books": report }))
                 }
             },
         )?;
@@ -1682,6 +1782,61 @@ fn arg_string(invocation: &CommandInvocation, key: &str) -> Result<String, Comma
         .and_then(Value::as_str)
         .map(ToOwned::to_owned)
         .ok_or_else(|| CommandError::InvalidArgs(format!("`{key}` must be a string")))
+}
+
+fn backfill_edit(
+    book: &Book,
+    current: &lorebook_calibre::BookMetadata,
+    suggestion: &lorebook_metadata::Suggestion,
+) -> lorebook_calibre::BookEdit {
+    let mut edit = lorebook_calibre::BookEdit::default();
+    if book.authors.is_empty() && !suggestion.authors.is_empty() {
+        edit.authors = Some(suggestion.authors.clone());
+    }
+    if book.tags.is_empty() && !suggestion.subjects.is_empty() {
+        edit.tags = Some(suggestion.subjects.clone());
+    }
+    edit.publisher = None;
+    if current.languages.is_empty() {
+        edit.languages = suggestion.language.clone().map(|language| vec![language]);
+    }
+    if let Some(isbn) = suggestion
+        .isbn
+        .as_ref()
+        .filter(|isbn| !isbn.trim().is_empty())
+    {
+        let has = current
+            .identifiers
+            .iter()
+            .any(|identifier| identifier.scheme.eq_ignore_ascii_case("isbn"));
+        if !has {
+            let mut identifiers = current.identifiers.clone();
+            identifiers.push(lorebook_calibre::MetadataIdentifier {
+                scheme: "isbn".into(),
+                value: isbn.clone(),
+            });
+            edit.identifiers = Some(identifiers);
+        }
+    }
+    edit.expected_modified = current.last_modified.clone();
+    edit
+}
+
+fn edit_fields(edit: &lorebook_calibre::BookEdit) -> Vec<&'static str> {
+    let mut fields = Vec::new();
+    if edit.authors.is_some() {
+        fields.push("authors");
+    }
+    if edit.tags.is_some() {
+        fields.push("tags");
+    }
+    if edit.languages.is_some() {
+        fields.push("languages");
+    }
+    if edit.identifiers.is_some() {
+        fields.push("identifiers");
+    }
+    fields
 }
 
 fn arg_i64(invocation: &CommandInvocation, key: &str) -> Result<i64, CommandError> {

@@ -11,7 +11,7 @@ use zip::ZipWriter;
 fn kernel() -> Kernel {
     let kernel = Kernel::new();
     kernel.load(Arc::new(CorePlugin)).unwrap();
-    kernel.load(Arc::new(LibraryPlugin)).unwrap();
+    kernel.load(Arc::new(LibraryPlugin::default())).unwrap();
     kernel.load(Arc::new(BuiltinsPlugin)).unwrap();
     kernel
 }

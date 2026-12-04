@@ -10,7 +10,7 @@ use std::sync::Arc;
 fn kernel_with_library() -> Kernel {
     let kernel = Kernel::new();
     kernel.load(Arc::new(CorePlugin)).unwrap();
-    kernel.load(Arc::new(LibraryPlugin)).unwrap();
+    kernel.load(Arc::new(LibraryPlugin::default())).unwrap();
     kernel
 }
 
@@ -114,7 +114,7 @@ fn create_list_get_and_close_work_through_commands() {
 #[test]
 fn loading_the_library_plugin_without_the_core_leaves_it_inactive() {
     let kernel = Kernel::new();
-    kernel.load(Arc::new(LibraryPlugin)).unwrap();
+    kernel.load(Arc::new(LibraryPlugin::default())).unwrap();
 
     assert!(!kernel.is_active("lorebook.library"));
     assert!(kernel
@@ -1432,4 +1432,78 @@ fn chains_run_and_saved_chains_are_macros() {
             json!({"steps": [{"command": "chain.run", "args": {}}]}),
         )
         .is_err());
+}
+
+#[test]
+fn metadata_backfill_fills_only_blank_fields_from_a_provider() {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        for _ in 0..4 {
+            let Ok((mut stream, _)) = listener.accept() else {
+                break;
+            };
+            let mut buffer = [0u8; 1024];
+            let _ = stream.read(&mut buffer);
+            let body = r#"{"docs":[{"title":"Dune","authors":["Frank Herbert"],"isbn":"9780441013593","language":"en","subjects":["Science fiction"],"key":"dune"}]}"#;
+            let response = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            let _ = stream.write_all(response.as_bytes());
+        }
+    });
+    let providers = format!(
+        r#"[{{"id":"fixture","name":"Fixture","requiresKey":false,"capabilities":{{"covers":false,"subjects":true,"language":true,"freeText":true}},"enabled":true,"searchUrl":"http://127.0.0.1:{port}/search?q={{query}}","fields":{{"items":"docs","title":"title","authors":"authors","isbn":"isbn","language":"language","subjects":"subjects","id":"key"}}}}]"#
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let library_path = dir.path().join("Library");
+    let conn = lorebook_calibre::create_library(&library_path).unwrap();
+    conn.execute(
+        "INSERT INTO books (title, sort) VALUES ('Dune', 'Dune')",
+        [],
+    )
+    .unwrap();
+    drop(conn);
+
+    let kernel = Kernel::new();
+    kernel.load(Arc::new(CorePlugin)).unwrap();
+    kernel
+        .load(Arc::new(LibraryPlugin::with_providers_json(providers)))
+        .unwrap();
+    let commands = kernel
+        .require_service::<CommandRegistry>("commands")
+        .unwrap();
+    commands
+        .invoke(
+            "library.open",
+            json!({"path": library_path.to_string_lossy()}),
+        )
+        .unwrap();
+    let report = commands
+        .invoke(
+            "metadata.backfill",
+            json!({"provider": "fixture", "books": [1], "apply": true}),
+        )
+        .unwrap();
+    assert_eq!(report["books"][0]["applied"], true);
+    let fields = report["books"][0]["fields"].as_array().unwrap();
+    for field in ["authors", "tags", "languages", "identifiers"] {
+        assert!(fields.iter().any(|value| value == field), "{field} missing");
+    }
+
+    let book = commands.invoke("library.get", json!({"id": 1})).unwrap();
+    assert_eq!(book["authors"][0], "Frank Herbert");
+    assert_eq!(book["tags"][0], "Science fiction");
+
+    let again = commands
+        .invoke(
+            "metadata.backfill",
+            json!({"provider": "fixture", "books": [1], "apply": true}),
+        )
+        .unwrap();
+    assert!(again["books"][0]["fields"].as_array().unwrap().is_empty());
+    assert_eq!(again["books"][0]["applied"], false);
 }
