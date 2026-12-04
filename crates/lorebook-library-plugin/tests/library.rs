@@ -1507,3 +1507,53 @@ fn metadata_backfill_fills_only_blank_fields_from_a_provider() {
     assert!(again["books"][0]["fields"].as_array().unwrap().is_empty());
     assert_eq!(again["books"][0]["applied"], false);
 }
+
+#[test]
+fn book_text_is_indexed_and_searched_through_commands() {
+    let dir = tempfile::tempdir().unwrap();
+    let library_path = dir.path().join("Library");
+    let note = dir.path().join("note.txt");
+    std::fs::write(&note, "The spice must flow. Fear is the mind killer.").unwrap();
+    let conn = lorebook_calibre::create_library(&library_path).unwrap();
+    conn.execute(
+        "INSERT INTO books (title, sort) VALUES ('Dune', 'Dune')",
+        [],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO book_sources (book, format, kind, path, content_hash)
+         VALUES (1, 'TXT', 'managed', ?1, 'text-hash')",
+        [note.to_string_lossy()],
+    )
+    .unwrap();
+    drop(conn);
+
+    let kernel = kernel_with_library();
+    let commands = kernel
+        .require_service::<CommandRegistry>("commands")
+        .unwrap();
+    commands
+        .invoke(
+            "library.open",
+            json!({"path": library_path.to_string_lossy()}),
+        )
+        .unwrap();
+    let indexed = commands
+        .invoke("fts.index_text", json!({"book": 1}))
+        .unwrap();
+    assert!(indexed["chars"].as_i64().unwrap() > 20);
+
+    let page = commands
+        .invoke("fts.text_search", json!({"query": "spice"}))
+        .unwrap();
+    assert_eq!(page["total"], 1);
+    assert_eq!(page["hits"][0]["book"]["title"], "Dune");
+    assert!(page["hits"][0]["snippet"]
+        .as_str()
+        .unwrap()
+        .contains("[spice]"));
+
+    let status = commands.invoke("fts.text_status", json!({})).unwrap();
+    assert_eq!(status["indexed"], 1);
+    assert_eq!(status["books"], 1);
+}

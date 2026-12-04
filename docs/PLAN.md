@@ -36,8 +36,8 @@ tree, not intentions.
 
 - Branch `m3-2-dedupe`. The R1.2 extraction slice is committed with this plan
   update (2026-12-05).
-- **242 tests pass** (`cargo test --workspace`): 213 passed, 0 failed, 0
-  ignored. Kernel 9; library plugin 23; CLI 2; profile 5; OPDS 3; builtins 2; reading 1; chapters 1; conversion 1; undo 1; chains 1; WASM 5; metadata exchange 1; EPUB split/merge 1; backfill 1; metadata 7; scan plugin 8; template 6; scan unit 22 + integration
+- **244 tests pass** (`cargo test --workspace`): 213 passed, 0 failed, 0
+  ignored. Kernel 9; library plugin 23; CLI 2; profile 5; OPDS 3; builtins 2; reading 1; chapters 1; conversion 1; undo 1; chains 1; WASM 5; metadata exchange 1; EPUB split/merge 1; backfill 1; book text 2; metadata 7; scan plugin 8; template 6; scan unit 22 + integration
   32; extract 9; app wiring 3; calibre interop 29; the rest are the M1-M3
   suites.
 - `cargo clippy --workspace --all-targets` is warning-free; `svelte-check` is
@@ -1492,3 +1492,23 @@ Mutation hides `authors` from the reported fields and the test fails.
 
 **Still open:** choosing among multiple suggestions, cover download, and
 per-provider field preferences.
+
+## R2.2b — Book-text FTS (PARTIAL 2026-12-05)
+
+`book_text_fts` is a second FTS5 table (`book UNINDEXED, text`), created
+additively like `book_fts`. `lorebook_extract::book_text` reads EPUB spine
+documents (via `epub_chapters` + `plain_text`), PDF through `pdftotext`, and
+TXT directly; other containers are refused rather than indexed empty.
+`fts.index_text {book}` extracts outside the library lock and replaces one
+row; `fts.text_search` returns the same `{hits, total}` shape as `fts.search`;
+`fts.text_status` counts indexed books. The UI adds a "book text" search mode
+and an "index text" action per book.
+
+**Proof:** `cargo test -p lorebook-extract plain_text` → 1 passed;
+`cargo test -p lorebook-library-plugin book_text` → 1 passed (index a TXT,
+search "spice", snippet has `[spice]`, status 1/1). Workspace 244 passed,
+clippy clean, svelte-check 0/0. Mutation skips the insert and the text search
+finds zero hits.
+
+**Still open:** off-thread bulk indexing with progress, indexing on import,
+EPUB asset extraction, and PDF text-layout quality.

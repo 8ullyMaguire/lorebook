@@ -200,6 +200,34 @@ fn fts_reindex(state: State<AppState>) -> IpcResult<serde_json::Value> {
 }
 
 #[tauri::command]
+fn fts_text_status(state: State<AppState>) -> IpcResult<serde_json::Value> {
+    invoke(&state, "fts.text_status", serde_json::json!({}))
+}
+
+#[tauri::command]
+fn fts_index_text(book: i64, state: State<AppState>) -> IpcResult<serde_json::Value> {
+    invoke(
+        &state,
+        "fts.index_text",
+        serde_json::json!({ "book": book }),
+    )
+}
+
+#[tauri::command]
+fn fts_text_search(
+    query: String,
+    limit: i64,
+    offset: i64,
+    state: State<AppState>,
+) -> IpcResult<serde_json::Value> {
+    invoke(
+        &state,
+        "fts.text_search",
+        serde_json::json!({ "query": query, "limit": limit, "offset": offset }),
+    )
+}
+
+#[tauri::command]
 fn fts_search(
     query: String,
     limit: i64,
@@ -631,6 +659,9 @@ pub fn run() {
             fts_status,
             fts_reindex,
             fts_search,
+            fts_text_status,
+            fts_index_text,
+            fts_text_search,
             facet_counts,
             virtual_libraries,
             get_book,

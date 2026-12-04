@@ -1061,3 +1061,76 @@ fn be_u32(bytes: &[u8], at: usize) -> Option<u32> {
 fn _write_all(mut writer: impl Write, bytes: &[u8]) -> std::io::Result<()> {
     writer.write_all(bytes)
 }
+
+/// Strip markup down to readable text. Deliberately small: it skips tags,
+/// decodes the five XML entities and `&nbsp;`, and collapses whitespace. It is
+/// for indexing, not for rendering.
+pub fn plain_text(html: &str) -> String {
+    let mut text = String::with_capacity(html.len());
+    let mut in_tag = false;
+    let mut chars = html.chars().peekable();
+    while let Some(ch) = chars.next() {
+        match ch {
+            '<' => in_tag = true,
+            '>' if in_tag => {
+                in_tag = false;
+                text.push(' ');
+            }
+            '&' if !in_tag => {
+                let mut entity = String::new();
+                while let Some(next) = chars.peek().copied() {
+                    if next == ';' || entity.len() > 8 {
+                        break;
+                    }
+                    entity.push(next);
+                    chars.next();
+                }
+                if chars.peek() == Some(&';') {
+                    chars.next();
+                }
+                text.push_str(match entity.as_str() {
+                    "amp" => "&",
+                    "lt" => "<",
+                    "gt" => ">",
+                    "quot" => "\"",
+                    "apos" | "#39" => "'",
+                    "nbsp" => " ",
+                    _ => "",
+                });
+            }
+            _ if !in_tag => text.push(ch),
+            _ => {}
+        }
+    }
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// The readable text of a book, for the full-text index.
+pub fn book_text(path: &Path) -> Result<String, ExtractError> {
+    match sniff(path)? {
+        Format::Epub => {
+            let chapters = epub_chapters(path)?;
+            Ok(chapters
+                .iter()
+                .map(|chapter| format!("{}\n\n{}", chapter.title, plain_text(&chapter.html)))
+                .collect::<Vec<_>>()
+                .join("\n\n"))
+        }
+        Format::Txt => std::fs::read_to_string(path).map_err(|e| io_error(path, e)),
+        Format::Pdf => {
+            let output = std::process::Command::new("pdftotext")
+                .arg(path)
+                .arg("-")
+                .output()
+                .map_err(|e| io_error(path, e))?;
+            if !output.status.success() {
+                return Err(ExtractError::Io {
+                    path: path.to_path_buf(),
+                    message: String::from_utf8_lossy(&output.stderr).into_owned(),
+                });
+            }
+            Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+        }
+        format => Err(ExtractError::Unsupported(format)),
+    }
+}

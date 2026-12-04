@@ -142,3 +142,108 @@ pub fn remove(conn: &Connection, book: i64) -> Result<()> {
     }
     Ok(())
 }
+
+// --- Book text -------------------------------------------------------------
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TextStatus {
+    pub indexed: i64,
+    pub books: i64,
+    pub stale: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TextHit {
+    pub book: Book,
+    pub snippet: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TextPage {
+    pub hits: Vec<TextHit>,
+    pub total: i64,
+}
+
+fn ensure_text(conn: &Connection) -> Result<()> {
+    conn.execute_batch(
+        "CREATE VIRTUAL TABLE IF NOT EXISTS book_text_fts USING fts5(
+            book UNINDEXED, text, tokenize = 'unicode61'
+        );",
+    )
+    .map_err(|e| CalibreError::Sql(format!("create book_text_fts: {e}")))?;
+    Ok(())
+}
+
+fn text_table_exists(conn: &Connection) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='book_text_fts')",
+        [],
+        |r| r.get(0),
+    )?)
+}
+
+/// Replace one book's text in the index. Empty text removes it.
+pub fn index_text(conn: &Connection, book: i64, text: &str) -> Result<i64> {
+    ensure_text(conn)?;
+    conn.execute("DELETE FROM book_text_fts WHERE rowid = ?1", [book])?;
+    if !text.trim().is_empty() {
+        conn.execute(
+            "INSERT INTO book_text_fts (rowid, book, text) VALUES (?1, ?1, ?2)",
+            params![book, text],
+        )?;
+    }
+    Ok(text.chars().count() as i64)
+}
+
+pub fn text_status(conn: &Connection) -> Result<TextStatus> {
+    let books = count_books(conn)?;
+    let indexed = if text_table_exists(conn)? {
+        conn.query_row("SELECT count(*) FROM book_text_fts", [], |r| r.get(0))?
+    } else {
+        0
+    };
+    Ok(TextStatus {
+        indexed,
+        books,
+        stale: indexed != books,
+    })
+}
+
+pub fn search_text(conn: &Connection, query: &str, limit: i64, offset: i64) -> Result<TextPage> {
+    let query = query.trim();
+    if query.is_empty() {
+        return Err(CalibreError::Invalid("empty full-text search".into()));
+    }
+    ensure_text(conn)?;
+    let limit = limit.clamp(1, 500);
+    let offset = offset.max(0);
+    let total: i64 = conn.query_row(
+        "SELECT count(*) FROM book_text_fts WHERE book_text_fts MATCH ?1",
+        [query],
+        |r| r.get(0),
+    )?;
+    let ids: Vec<(i64, String)> = {
+        let mut stmt = conn.prepare(
+            "SELECT rowid, snippet(book_text_fts, 1, '[', ']', '…', 18)
+             FROM book_text_fts WHERE book_text_fts MATCH ?1 ORDER BY rank LIMIT ?2 OFFSET ?3",
+        )?;
+        let rows = stmt.query_map(params![query, limit, offset], |r| {
+            Ok((r.get(0)?, r.get::<_, String>(1)?))
+        })?;
+        rows.collect::<std::result::Result<Vec<_>, _>>()?
+    };
+    let mut hits = Vec::with_capacity(ids.len());
+    for (id, snippet) in ids {
+        if let Some(book) = get_book(conn, id)? {
+            hits.push(TextHit { book, snippet });
+        }
+    }
+    Ok(TextPage { hits, total })
+}
+
+pub fn remove_text(conn: &Connection, book: i64) -> Result<()> {
+    if text_table_exists(conn)? {
+        conn.execute("DELETE FROM book_text_fts WHERE rowid = ?1", [book])?;
+    }
+    Ok(())
+}

@@ -399,6 +399,48 @@ impl LibraryService {
         })
     }
 
+    /// Extract one book's readable text and replace its entry in the text
+    /// index. The extraction runs outside the library lock; only the write
+    /// takes it.
+    pub fn index_text(&self, book: i64) -> Result<i64, LibraryError> {
+        let path = self.with_library(|library| {
+            let sources = lorebook_calibre::list_sources(library.conn(), book)?;
+            sources
+                .iter()
+                .find(|source| {
+                    source.state.is_usable()
+                        && matches!(
+                            source.format.to_ascii_uppercase().as_str(),
+                            "EPUB" | "PDF" | "TXT"
+                        )
+                })
+                .map(|source| Path::new(&source.path).to_path_buf())
+                .ok_or_else(|| {
+                    lorebook_calibre::CalibreError::Invalid(format!(
+                        "book {book} has no EPUB, PDF or TXT source"
+                    ))
+                })
+        })?;
+        let text = lorebook_extract::book_text(&path)
+            .map_err(|e| LibraryError::Unsupported(e.to_string()))?;
+        self.with_library(|library| lorebook_calibre::fts::index_text(library.conn(), book, &text))
+    }
+
+    pub fn text_status(&self) -> Result<lorebook_calibre::fts::TextStatus, LibraryError> {
+        self.with_library(|library| lorebook_calibre::fts::text_status(library.conn()))
+    }
+
+    pub fn text_search(
+        &self,
+        query: &str,
+        limit: i64,
+        offset: i64,
+    ) -> Result<lorebook_calibre::fts::TextPage, LibraryError> {
+        self.with_library(|library| {
+            lorebook_calibre::fts::search_text(library.conn(), query, limit, offset)
+        })
+    }
+
     pub fn facets(&self, facet: &str) -> Result<Vec<lorebook_calibre::FacetCount>, LibraryError> {
         self.with_library(|library| lorebook_calibre::facet_counts(library.conn(), facet))
     }
@@ -1393,6 +1435,66 @@ impl Plugin for LibraryPlugin {
                         .fts_reindex()
                         .map(|indexed| json!({"indexed": indexed}))
                         .map_err(command_error)
+                }
+            },
+        )?;
+
+        register(
+            ctx,
+            CommandSpec::new("fts.text_status", "Whether the book-text index is current"),
+            {
+                let library = library.clone();
+                move |_invocation| {
+                    library
+                        .text_status()
+                        .map(|status| json!(status))
+                        .map_err(command_error)
+                }
+            },
+        )?;
+
+        register(
+            ctx,
+            CommandSpec::new(
+                "fts.index_text",
+                "Extract one book's text into the FTS index",
+            )
+            .arg("book", true),
+            {
+                let library = library.clone();
+                move |invocation| {
+                    let book = arg_i64(&invocation, "book")?;
+                    library
+                        .index_text(book)
+                        .map(|chars| json!({"book": book, "chars": chars}))
+                        .map_err(command_error)
+                }
+            },
+        )?;
+
+        register(
+            ctx,
+            CommandSpec::new("fts.text_search", "Search book text with snippets")
+                .arg("query", true)
+                .arg("limit", false)
+                .arg("offset", false),
+            {
+                let library = library.clone();
+                move |invocation| {
+                    let query = arg_string(&invocation, "query")?;
+                    let limit = arg_i64_or(&invocation, "limit", 50)?;
+                    let offset = arg_i64_or(&invocation, "offset", 0)?;
+                    let page = library
+                        .text_search(&query, limit, offset)
+                        .map_err(command_error)?;
+                    let hits: Vec<Value> = page
+                        .hits
+                        .iter()
+                        .map(
+                            |hit| json!({"book": BookDto::from(&hit.book), "snippet": hit.snippet}),
+                        )
+                        .collect();
+                    Ok(json!({"hits": hits, "total": page.total}))
                 }
             },
         )?;

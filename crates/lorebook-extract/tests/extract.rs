@@ -391,3 +391,23 @@ fn epub_chapters_follow_spine_order() {
     assert_eq!(chapters[0].title, "Chapter 1");
     assert!(chapters[0].html.contains("text"));
 }
+
+#[test]
+fn plain_text_strips_markup_and_book_text_reads_the_spine() {
+    assert_eq!(
+        lorebook_extract::plain_text("<p>One &amp; two</p><p>three&nbsp;four</p>"),
+        "One & two three four"
+    );
+    let fx = Fixture::new("book-text");
+    let path = epub(&fx, "book.epub");
+    let text = lorebook_extract::book_text(&path).unwrap();
+    assert!(text.contains("Chapter 1"));
+    assert!(text.contains("text"));
+
+    let txt = fx.path("note.txt");
+    fs::write(&txt, "The spice must flow.").unwrap();
+    assert_eq!(
+        lorebook_extract::book_text(&txt).unwrap(),
+        "The spice must flow."
+    );
+}

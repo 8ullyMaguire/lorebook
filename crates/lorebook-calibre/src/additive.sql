@@ -326,3 +326,12 @@ CREATE TABLE IF NOT EXISTS command_chains (
     steps      TEXT NOT NULL,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 ) STRICT;
+
+-- Book-text full-text index (R2.2). Separate from `book_fts` because a text
+-- match and a metadata match are different result shapes: metadata snippets
+-- want the field, text snippets want surrounding prose. rowid = book id.
+CREATE VIRTUAL TABLE IF NOT EXISTS book_text_fts USING fts5(
+    book UNINDEXED,
+    text,
+    tokenize = 'unicode61'
+);

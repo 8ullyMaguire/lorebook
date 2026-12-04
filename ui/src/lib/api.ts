@@ -112,6 +112,18 @@ export function ftsSearch(query: string, limit: number, offset: number): Promise
   return invoke<FtsPage>('fts_search', { query, limit, offset });
 }
 
+export function ftsTextStatus(): Promise<FtsStatus> {
+  return invoke<FtsStatus>('fts_text_status');
+}
+
+export function ftsIndexText(book: number): Promise<{ book: number; chars: number }> {
+  return invoke<{ book: number; chars: number }>('fts_index_text', { book });
+}
+
+export function ftsTextSearch(query: string, limit: number, offset: number): Promise<FtsPage> {
+  return invoke<FtsPage>('fts_text_search', { query, limit, offset });
+}
+
 export interface ProfileView {
   name: string;
   query: string;

@@ -209,7 +209,9 @@
   });
   let virtuals = $state<api.VirtualLibrary[]>([]);
   let ftsMode = $state(false);
+  let textMode = $state(false);
   let ftsStatus = $state<api.FtsStatus | null>(null);
+  let textIndexMessage = $state('');
   let snippets = $state<Record<number, string>>({});
   let suggestions = $state<import('$lib/api').Suggestion[]>([]);
   let bulkOpen = $state(false);
@@ -659,7 +661,12 @@
       return;
     }
     try {
-      if (ftsMode) {
+      if (textMode) {
+        const page = await api.ftsTextSearch(query, 200, 0);
+        searchResults = page.hits.map((hit) => hit.book);
+        searchTotal = page.total;
+        snippets = Object.fromEntries(page.hits.map((hit) => [hit.book.id, hit.snippet]));
+      } else if (ftsMode) {
         const page = await api.ftsSearch(query, 200, 0);
         searchResults = page.hits.map((hit) => hit.book);
         searchTotal = page.total;
@@ -1047,7 +1054,10 @@
           />
           <button type="submit" disabled={library.loading}>search</button>
           <label class="check">
-            <input type="checkbox" bind:checked={ftsMode} /> full-text
+            <input type="checkbox" bind:checked={ftsMode} /> metadata
+          </label>
+          <label class="check">
+            <input type="checkbox" bind:checked={textMode} /> book text
           </label>
           {#if ftsMode && ftsStatus}
             <span class="meta">{ftsStatus.indexed}/{ftsStatus.books}</span>
@@ -1225,6 +1235,22 @@
             {/if}
             {#if detail.formats.some((format) => format.toLowerCase() === 'epub')}
               <button onclick={() => openReader(detail!)}>read</button>
+            {/if}
+            {#if !library.readOnly}
+              <button
+                class="secondary"
+                onclick={async () => {
+                  try {
+                    const indexed = await api.ftsIndexText(detail!.id);
+                    textIndexMessage = `indexed ${indexed.chars} characters`;
+                  } catch (e) {
+                    textIndexMessage = String(e);
+                  }
+                }}
+              >
+                index text
+              </button>
+              {#if textIndexMessage}<span class="meta">{textIndexMessage}</span>{/if}
             {/if}
             {#if !library.readOnly}
               <button onclick={() => startEdit(detail!)} disabled={library.loading}>edit metadata</button>
