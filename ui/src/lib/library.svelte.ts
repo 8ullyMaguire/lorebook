@@ -103,6 +103,38 @@ class LibraryStore {
     }
   }
 
+  /** Apply a metadata edit and keep the selected book in sync. */
+  async updateBook(id: number, edit: api.BookEdit) {
+    this.loading = true;
+    this.error = null;
+    try {
+      this.selected = await api.updateBook(id, edit);
+      await this.reload();
+      return this.selected;
+    } catch (e) {
+      this.fail(e);
+      return null;
+    } finally {
+      this.loading = false;
+    }
+  }
+
+  /** Copy an image next to the book as its cover. */
+  async setCover(book: number, path: string) {
+    this.loading = true;
+    this.error = null;
+    try {
+      this.selected = await api.setBookCover(book, path);
+      await this.reload();
+      return this.selected;
+    } catch (e) {
+      this.fail(e);
+      return null;
+    } finally {
+      this.loading = false;
+    }
+  }
+
   /** Copy a scanned book's files into the Calibre layout (managed by default). */
   async importBook(id: number, mode: api.ImportMode = 'managed') {
     this.loading = true;

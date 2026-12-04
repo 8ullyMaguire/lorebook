@@ -26,6 +26,25 @@ export interface Book {
   tags: string[];
   series: string | null;
   formats: string[];
+  publisher: string | null;
+  languages: string[];
+  identifiers: { scheme: string; value: string }[];
+  comments: string | null;
+  lastModified: string | null;
+}
+
+/** A partial edit, as `BookEdit` in `lorebook-calibre`. */
+export interface BookEdit {
+  title?: string;
+  authors?: string[];
+  series?: string;
+  seriesIndex?: number;
+  tags?: string[];
+  publisher?: string;
+  languages?: string[];
+  identifiers?: { scheme: string; value: string }[];
+  comments?: string;
+  expectedModified?: string;
 }
 
 /** One page of books, as `BookPage`. */
@@ -63,6 +82,14 @@ export function listBooks(limit: number, offset: number): Promise<BookPage> {
 
 export function getBook(id: number): Promise<Book | null> {
   return invoke<Book | null>('get_book', { id });
+}
+
+export function updateBook(id: number, edit: BookEdit): Promise<Book> {
+  return invoke<Book>('update_book', { id, edit });
+}
+
+export function setBookCover(book: number, path: string): Promise<Book> {
+  return invoke<Book>('set_book_cover', { book, path });
 }
 
 /** One scan's result, as `ScanReport` in `lorebook-scan`. */

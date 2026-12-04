@@ -16,6 +16,98 @@
   let detail = $state<Book | null>(null);
   let view = $state<'library' | 'inbox'>('library');
   let openReadOnly = $state(false);
+  let editing = $state(false);
+  let editError = $state<string | null>(null);
+  let form = $state({
+    title: '',
+    authors: '',
+    series: '',
+    seriesIndex: '1',
+    tags: '',
+    publisher: '',
+    languages: '',
+    identifiers: '',
+    comments: ''
+  });
+
+  function commaList(value: string): string[] {
+    return value
+      .split(',')
+      .map((v) => v.trim())
+      .filter(Boolean);
+  }
+
+  function startEdit(book: Book) {
+    form = {
+      title: book.title,
+      authors: book.authors.join(', '),
+      series: book.series ?? '',
+      seriesIndex: String(book.seriesIndex),
+      tags: book.tags.join(', '),
+      publisher: book.publisher ?? '',
+      languages: book.languages.join(', '),
+      identifiers: book.identifiers.map((i) => `${i.scheme}: ${i.value}`).join('\n'),
+      comments: book.comments ?? ''
+    };
+    editError = null;
+    editing = true;
+  }
+
+  async function saveEdit(event: SubmitEvent) {
+    event.preventDefault();
+    if (!detail) return;
+    const index = Number(form.seriesIndex);
+    if (form.series && (!Number.isFinite(index) || index < 0)) {
+      editError = 'Series index must be a non-negative number.';
+      return;
+    }
+    const identifiers: { scheme: string; value: string }[] = [];
+    for (const line of form.identifiers.split('\n')) {
+      if (!line.trim()) continue;
+      const colon = line.indexOf(':');
+      if (colon < 1 || !line.slice(colon + 1).trim()) {
+        editError = `Identifier "${line.trim()}" must be scheme: value.`;
+        return;
+      }
+      identifiers.push({
+        scheme: line.slice(0, colon).trim(),
+        value: line.slice(colon + 1).trim()
+      });
+    }
+
+    editError = null;
+    const updated = await library.updateBook(detail.id, {
+      title: form.title,
+      authors: commaList(form.authors),
+      series: form.series,
+      seriesIndex: form.series ? index : undefined,
+      tags: commaList(form.tags),
+      publisher: form.publisher,
+      languages: commaList(form.languages),
+      identifiers,
+      comments: form.comments,
+      expectedModified: detail.lastModified ?? undefined
+    });
+    if (updated) {
+      detail = updated;
+      editing = false;
+    } else {
+      editError = library.error ?? 'The edit was refused.';
+    }
+  }
+
+  /** Pick an image and copy it next to the book as its cover. */
+  async function pickCover(book: Book) {
+    const picked = await open({
+      directory: false,
+      multiple: false,
+      title: `Cover for ${book.title}`,
+      filters: [{ name: 'Images', extensions: ['jpg', 'jpeg', 'png', 'gif', 'webp'] }]
+    });
+    if (typeof picked !== 'string') return;
+    const updated = await library.setCover(book.id, picked);
+    if (updated) detail = updated;
+  }
 
   /** Pick a directory and hand it to the right action. */
   async function pick(mode: 'open' | 'create') {
@@ -81,6 +173,8 @@
   }
 
   async function select(id: number) {
+    editing = false;
+    editError = null;
     await library.select(id);
     detail = library.selected;
   }
@@ -272,16 +366,56 @@
       <aside class="detail">
         {#if detail}
           <h2>{detail.title}</h2>
-          <dl>
-            <dt>Authors</dt><dd>{detail.authors.join(', ') || '\u2014'}</dd>
-            <dt>Series</dt>
-            <dd>{detail.series ? `${detail.series} #${detail.seriesIndex}` : '\u2014'}</dd>
-            <dt>Formats</dt><dd>{detail.formats.join(', ') || '\u2014'}</dd>
-            <dt>Tags</dt><dd>{detail.tags.join(', ') || '\u2014'}</dd>
-            <dt>Added</dt><dd>{fmt(detail.timestampMs)}</dd>
-            <dt>Published</dt><dd>{fmt(detail.pubdateMs)}</dd>
-            <dt>Calibre id</dt><dd>{detail.id}</dd>
-          </dl>
+          {#if editing}
+            <form class="edit" onsubmit={saveEdit}>
+              <label>Title<input bind:value={form.title} required /></label>
+              <label>Authors (comma separated)<input bind:value={form.authors} /></label>
+              <div class="row">
+                <label>Series<input bind:value={form.series} /></label>
+                <label>Index<input bind:value={form.seriesIndex} type="number" step="0.1" min="0" /></label>
+              </div>
+              <label>Tags (comma separated)<input bind:value={form.tags} /></label>
+              <label>Publisher<input bind:value={form.publisher} /></label>
+              <label>Languages (comma separated)<input bind:value={form.languages} /></label>
+              <label>Identifiers (one per line, <code>scheme: value</code>)
+                <textarea bind:value={form.identifiers} rows="2"></textarea>
+              </label>
+              <label>Comments<textarea bind:value={form.comments} rows="3"></textarea></label>
+              {#if editError}<p class="error" role="alert">{editError}</p>{/if}
+              <div class="actions">
+                <button type="submit" disabled={library.loading}>save</button>
+                <button type="button" class="secondary" onclick={() => (editing = false)}>
+                  cancel
+                </button>
+              </div>
+            </form>
+          {:else}
+            <dl>
+              <dt>Authors</dt><dd>{detail.authors.join(', ') || '\u2014'}</dd>
+              <dt>Series</dt>
+              <dd>{detail.series ? `${detail.series} #${detail.seriesIndex}` : '\u2014'}</dd>
+              <dt>Formats</dt><dd>{detail.formats.join(', ') || '\u2014'}</dd>
+              <dt>Tags</dt><dd>{detail.tags.join(', ') || '\u2014'}</dd>
+              <dt>Publisher</dt><dd>{detail.publisher ?? '\u2014'}</dd>
+              <dt>Languages</dt><dd>{detail.languages.join(', ') || '\u2014'}</dd>
+              <dt>Identifiers</dt>
+              <dd>
+                {detail.identifiers.map((i) => `${i.scheme}: ${i.value}`).join(', ') || '\u2014'}
+              </dd>
+              <dt>Added</dt><dd>{fmt(detail.timestampMs)}</dd>
+              <dt>Published</dt><dd>{fmt(detail.pubdateMs)}</dd>
+              <dt>Calibre id</dt><dd>{detail.id}</dd>
+            </dl>
+            {#if detail.comments}
+              <p class="comments">{detail.comments}</p>
+            {/if}
+            {#if !library.readOnly}
+              <button onclick={() => startEdit(detail!)} disabled={library.loading}>edit metadata</button>
+              <button onclick={() => pickCover(detail!)} disabled={library.loading} class="secondary">
+                set cover\u2026
+              </button>
+            {/if}
+          {/if}
           {#if !library.readOnly}
             <button
               onclick={() => library.importBook(detail!.id)}
@@ -368,6 +502,17 @@
   dl { display: grid; grid-template-columns: 6rem 1fr; gap: 0.35rem var(--space-3); }
   dt { color: var(--text-muted); }
   dd { margin: 0; overflow-wrap: anywhere; }
+  .comments { color: var(--text-muted); font-size: var(--size-sm); }
+  .edit { display: flex; flex-direction: column; gap: var(--space-2); }
+  .edit label { display: flex; flex-direction: column; gap: var(--space-1); color: var(--text-muted); font-size: var(--size-sm); }
+  .edit input, .edit textarea {
+    font: inherit; color: var(--text); background: var(--surface);
+    border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
+    padding: var(--space-1) var(--space-2); width: 100%; box-sizing: border-box;
+  }
+  .edit .row { display: flex; gap: var(--space-2); }
+  .edit .row label:first-child { flex: 1; }
+  .edit .row label:last-child { width: 6rem; }
 
   .inbox { flex: 1; overflow: auto; padding: var(--space-4); max-width: 52rem; width: 100%; margin: 0 auto; }
   .inbox-head { display: flex; align-items: baseline; justify-content: space-between; margin: var(--space-3) 0 var(--space-2); }

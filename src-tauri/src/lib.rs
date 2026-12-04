@@ -129,6 +129,26 @@ fn get_book(id: i64, state: State<AppState>) -> IpcResult<Option<BookDto>> {
     invoke(&state, "library.get", serde_json::json!({ "id": id }))
 }
 
+/// Apply a partial metadata edit. The shape is `BookEdit` in `lorebook-calibre`.
+#[tauri::command]
+fn update_book(id: i64, edit: serde_json::Value, state: State<AppState>) -> IpcResult<BookDto> {
+    invoke(
+        &state,
+        "book.update",
+        serde_json::json!({ "id": id, "edit": edit }),
+    )
+}
+
+/// Replace a book's cover. The image is copied; the original is untouched.
+#[tauri::command]
+fn set_book_cover(book: i64, path: String, state: State<AppState>) -> IpcResult<BookDto> {
+    invoke(
+        &state,
+        "book.set_cover",
+        serde_json::json!({ "book": book, "path": path }),
+    )
+}
+
 /// Scan a folder into the open library. The report is the plugin's JSON shape.
 #[tauri::command]
 fn scan_directory(
@@ -276,6 +296,8 @@ pub fn run() {
             library_read_only,
             list_books,
             get_book,
+            update_book,
+            set_book_cover,
             scan_directory,
             list_inbox,
             resolve_inbox,

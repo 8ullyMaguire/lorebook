@@ -24,6 +24,10 @@ pub enum LibraryError {
     Calibre(#[from] lorebook_calibre::CalibreError),
     #[error("no library is open")]
     NoLibrary,
+    #[error("book {0} is not in the library")]
+    NoBook(i64),
+    #[error("the library is open read-only")]
+    ReadOnly,
     #[error("library lock poisoned")]
     Poisoned,
 }
@@ -115,10 +119,51 @@ impl LibraryService {
 
     pub fn get(&self, id: i64) -> Result<Option<BookDto>, LibraryError> {
         self.with_library(|library| {
-            Ok(lorebook_calibre::get_book(library.conn(), id)?
-                .as_ref()
-                .map(BookDto::from))
+            let book = lorebook_calibre::get_book(library.conn(), id)?;
+            let Some(book) = book else {
+                return Ok(None);
+            };
+            let meta = lorebook_calibre::get_book_metadata(library.conn(), id)?;
+            Ok(Some(BookDto::from_parts(&book, meta.as_ref())))
         })
+    }
+
+    /// Apply a metadata edit and return the book as it now reads.
+    ///
+    /// Read-only is refused before any SQL runs, so the UI gets a product
+    /// message rather than SQLite's "attempt to write a readonly database".
+    pub fn update(
+        &self,
+        id: i64,
+        edit: &lorebook_calibre::BookEdit,
+    ) -> Result<BookDto, LibraryError> {
+        if self.is_read_only()? {
+            return Err(LibraryError::ReadOnly);
+        }
+        self.with_library(|library| {
+            lorebook_calibre::update_book_metadata(library.conn(), id, edit)
+        })?;
+        self.get(id)?.ok_or(LibraryError::NoBook(id))
+    }
+
+    /// Replace a book's cover with an image file. The file is copied; the
+    /// original is never moved.
+    pub fn set_cover(&self, book: i64, image: &Path) -> Result<BookDto, LibraryError> {
+        if self.is_read_only()? {
+            return Err(LibraryError::ReadOnly);
+        }
+        let root = {
+            let guard = self.lock()?;
+            guard
+                .as_ref()
+                .ok_or(LibraryError::NoLibrary)?
+                .path()
+                .to_path_buf()
+        };
+        self.with_library(|library| {
+            lorebook_calibre::set_cover(library.conn(), &root, book, image)
+        })?;
+        self.get(book)?.ok_or(LibraryError::NoBook(book))
     }
 
     fn lock(&self) -> Result<std::sync::MutexGuard<'_, Option<Library>>, LibraryError> {
@@ -143,6 +188,12 @@ pub struct BookDto {
     pub tags: Vec<String>,
     pub series: Option<String>,
     pub formats: Vec<String>,
+    /// Extended fields; populated by `library.get`, empty in a list page.
+    pub publisher: Option<String>,
+    pub languages: Vec<String>,
+    pub identifiers: Vec<lorebook_calibre::MetadataIdentifier>,
+    pub comments: Option<String>,
+    pub last_modified: Option<String>,
 }
 
 fn ms(t: Option<std::time::SystemTime>) -> Option<i64> {
@@ -150,8 +201,8 @@ fn ms(t: Option<std::time::SystemTime>) -> Option<i64> {
         .and_then(|d| i64::try_from(d.as_millis()).ok())
 }
 
-impl From<&Book> for BookDto {
-    fn from(b: &Book) -> Self {
+impl BookDto {
+    fn from_parts(b: &Book, meta: Option<&lorebook_calibre::BookMetadata>) -> Self {
         Self {
             id: b.id,
             title: b.title.clone(),
@@ -165,7 +216,18 @@ impl From<&Book> for BookDto {
             tags: b.tags.clone(),
             series: b.series.clone(),
             formats: b.sources.iter().map(|s| s.format.clone()).collect(),
+            publisher: meta.and_then(|m| m.publisher.clone()),
+            languages: meta.map(|m| m.languages.clone()).unwrap_or_default(),
+            identifiers: meta.map(|m| m.identifiers.clone()).unwrap_or_default(),
+            comments: meta.and_then(|m| m.comments.clone()),
+            last_modified: meta.and_then(|m| m.last_modified.clone()),
         }
+    }
+}
+
+impl From<&Book> for BookDto {
+    fn from(b: &Book) -> Self {
+        Self::from_parts(b, None)
     }
 }
 
@@ -317,6 +379,46 @@ impl Plugin for LibraryPlugin {
                     let id = arg_i64(&invocation, "id")?;
                     library
                         .get(id)
+                        .map(|book| json!(book))
+                        .map_err(command_error)
+                }
+            },
+        )?;
+
+        register(
+            ctx,
+            CommandSpec::new("book.update", "Edit a book's metadata")
+                .arg("id", true)
+                .arg("edit", true),
+            {
+                let library = library.clone();
+                move |invocation| {
+                    let id = arg_i64(&invocation, "id")?;
+                    let edit: lorebook_calibre::BookEdit =
+                        serde_json::from_value(invocation.args.get("edit").cloned().ok_or_else(
+                            || CommandError::InvalidArgs("`edit` is required".into()),
+                        )?)
+                        .map_err(|e| CommandError::InvalidArgs(format!("`edit`: {e}")))?;
+                    library
+                        .update(id, &edit)
+                        .map(|book| json!(book))
+                        .map_err(command_error)
+                }
+            },
+        )?;
+
+        register(
+            ctx,
+            CommandSpec::new("book.set_cover", "Replace a book's cover image")
+                .arg("book", true)
+                .arg("path", true),
+            {
+                let library = library.clone();
+                move |invocation| {
+                    let book = arg_i64(&invocation, "book")?;
+                    let path = arg_string(&invocation, "path")?;
+                    library
+                        .set_cover(book, Path::new(&path))
                         .map(|book| json!(book))
                         .map_err(command_error)
                 }

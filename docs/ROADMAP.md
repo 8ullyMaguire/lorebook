@@ -2,8 +2,9 @@
 
 **Status:** direction, 2026-12-05. R0 is built except the live webview gate; the
 plugin kernel and the `lorebook.library` / `lorebook.scan` plugins are loaded by
-the Tauri shell. R1 is active: read-only libraries, busy-timeout handling, and
-embedded metadata/cover extraction are done; the book editor is next. This
+the Tauri shell. R1 is active: read-only libraries, busy-timeout handling,
+embedded metadata/cover extraction and the book editor are done; bulk
+operations are next. This
 file owns product direction and stage order. `SPECIFICATION.md` owns the data
 model and the Calibre compatibility contract; `PLAN.md` owns the per-milestone
 implementation detail. Where this roadmap and the spec disagree, this file
@@ -245,10 +246,19 @@ including embedded-beats-filename, filename fallback, and cover-on-import).
 Mutation check: forcing the filename author over the embedded one fails
 `left: "Wrong Author", right: "Embedded Author"`. Full suite: 168 passing.
 
+**R1.3 — Book metadata editor. DONE 2026-12-05.** `book.update` edits title,
+authors, series/index, tags, publisher, languages, identifiers and comments in
+one `BEGIN IMMEDIATE` transaction with `metadata_dirtied`; a stale
+`expectedModified` token is refused and changes nothing. `book.set_cover` copies
+an image next to the book under its magic-byte extension and sets
+`books.has_cover`. The detail pane has the edit form and a cover picker; both
+are hidden on a read-only library. **Proof:**
+`cargo test -p lorebook-library-plugin` (9 passing, including the stale-write
+refusal and cover copy). Mutation: disabling the conflict check fails the stale
+test, then restored. Full suite: 172 passing.
+
 **Remaining R1:**
 
-- **Book editor.** Title, authors, series and index, tags, publisher,
-  languages, identifiers, comments, cover; validation and conflict handling.
 - **Bulk operations.** Multi-select, bulk edit of series/tags/publisher/
   languages, delete to trash, restore, merge duplicates with preview.
 - **Custom columns.** All non-composite Calibre datatypes, including series and

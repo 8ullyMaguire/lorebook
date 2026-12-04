@@ -1,9 +1,9 @@
 # Lorebook — what is left
 
-**As of 2026-12-05.** Branch `m3-2-dedupe`, 168 workspace tests pass, clippy
+**As of 2026-12-05.** Branch `m3-2-dedupe`, 172 workspace tests pass, clippy
 clean, `svelte-check` clean, UI build succeeds. R0 is complete except the live
-webview gate; R1.1 (read-only libraries) and R1.2 (extraction and covers) are
-done.
+webview gate; R1.1 (read-only libraries), R1.2 (extraction and covers) and R1.3
+(the book editor) are done.
 
 This file is the execution checklist, not the design. `docs/ROADMAP.md` owns the
 direction and stage definitions; `docs/PLAN.md` owns the detail and evidence;
@@ -30,9 +30,11 @@ direction and stage definitions; `docs/PLAN.md` owns the detail and evidence;
       cover copied as `cover.jpg`; no half-written files.
       Done 2026-12-05: `lorebook-extract` 9 tests; scan integration 32;
       full suite 168; mutation check fails on filename-over-embedded author.
-- [ ] **Book editor.** Title, authors, series + index, tags, publisher,
+- [x] **Book editor.** Title, authors, series + index, tags, publisher,
       languages, identifiers, comments, cover. Validation, conflict handling,
       transactional write, `metadata_dirtied`. Every action a command.
+      Done 2026-12-05: `book.update` and `book.set_cover`; library plugin 9
+      tests; full suite 172; conflict-check mutation goes red.
 - [ ] **Bulk operations.** Multi-select, bulk edit series/tags/publisher/
       languages, delete to trash, restore, merge duplicates with preview.
 - [ ] **Custom columns.** All non-composite Calibre datatypes, including series

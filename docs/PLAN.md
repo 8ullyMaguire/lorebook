@@ -1,9 +1,9 @@
 # Lorebook — Implementation Plan
 
 **Status:** M1-M3 **backend**, the **P0 plugin kernel**, the **R0 custody
-wire**, and **R1.1-R1.2** are built and verified, except the live webview gate.
+wire**, and **R1.1-R1.3** are built and verified, except the live webview gate.
 **R1 is active**; extraction, read-only libraries and busy-timeout handling are
-done, and the book editor is next. This
+done, and the book editor has landed. This
 plan is the execution contract for P0, R0
 and M1-M3; later stages get a detail section before they start. The 2026-12-05
 direction is a general, configurable Calibre replacement; see
@@ -36,8 +36,8 @@ tree, not intentions.
 
 - Branch `m3-2-dedupe`. The R1.2 extraction slice is committed with this plan
   update (2026-12-05).
-- **168 tests pass** (`cargo test --workspace`): 168 passed, 0 failed, 0
-  ignored. Kernel 9; library plugin 5; scan plugin 8; scan unit 22 + integration
+- **172 tests pass** (`cargo test --workspace`): 172 passed, 0 failed, 0
+  ignored. Kernel 9; library plugin 9; scan plugin 8; scan unit 22 + integration
   32; extract 9; app wiring 3; calibre interop 29; the rest are the M1-M3
   suites.
 - `cargo clippy --workspace --all-targets` is warning-free; `svelte-check` is
@@ -50,9 +50,10 @@ tree, not intentions.
   `CorePlugin`), `lorebook-library-plugin` (`lorebook.library`),
   `lorebook-scan-plugin` (`lorebook.scan`), `lorebook-interop-check`.
 - The Tauri shell and SvelteKit UI exist: open/create a library, page books,
-  one book's detail, scan a folder, Inbox pairs with merge/keep-separate/defer,
-  missing files with a "locate file" action, and an explicit "import to Calibre"
-  action.
+  one book's detail, a metadata editor (title, authors, series/index, tags,
+  publisher, languages, identifiers, comments), a cover picker, scan a folder,
+  Inbox pairs with merge/keep-separate/defer, missing files with a "locate file"
+  action, and an explicit "import to Calibre" action.
 - **M1.4 is still environment-blocked:** the release binary launches and the
   window maps, but WebKitGTK does not paint under the current Hyprland session,
   so the webview → IPC hop is unverified. This is a display fact, not a code
@@ -83,7 +84,7 @@ can walk a folder, hash files, avoid duplicates by content, mark missing files
 and record sources. `lorebook-parse` can turn a filename into title/author/
 series/index. `lorebook-scan::inbox` can store and resolve an uncertain pair.
 
-**Not yet:** a metadata editor; bulk operations; search,
+**Not yet:** bulk operations; search,
 templates, custom columns, providers, readers. R0's
 custody path now runs from a file on disk to embedded-or-parsed metadata, a
 dedupe pair in the inbox, and a managed copy with a cover Calibre can open.
@@ -273,6 +274,43 @@ managed import with the title and author intact. Locate closed the same day:
 `locate_source` refuses a format change and, without `force`, a content-hash
 change; the UI's "locate file" action retries only after the user confirms the
 mismatch.
+
+---
+
+## R1.3 — Book metadata editor (DONE 2026-12-05)
+
+**Goal:** every field Calibre shows can be edited in Lorebook, in one
+transaction, through a kernel command.
+
+**Command `book.update`** (in `lorebook.library`): arguments `id` and `edit`
+(`BookEdit`). `None` leaves a field alone; an empty string or list clears it.
+The fields are title, authors, series + index, tags, publisher, languages,
+identifiers and comments. Validation runs before any SQL: a blank title, a
+negative/non-finite series index, an empty list entry, or a duplicate identifier
+scheme is refused with a product message. All writes run inside
+`BEGIN IMMEDIATE`, so the optimistic `expectedModified` check and the writes are
+one serialised step; a stale token is refused and nothing changes. Authors,
+tags, languages and identifiers are replaced as sets, because a partial merge
+would leave duplicates Calibre cannot reconcile. `metadata_dirtied` is set on
+every successful edit.
+
+**Command `book.set_cover`**: copies a JPEG/PNG/GIF/WebP next to the book as
+`cover.<magic-byte extension>`, removes a stale cover in another format, and sets
+`books.has_cover = 1`. The image's magic bytes decide the extension. A book that
+has not been imported (empty `books.path`) is refused rather than writing into
+the library root.
+
+**UI:** the detail pane has an "edit metadata" form with comma-separated lists,
+one identifier per line (`scheme: value`), a comments textarea, and a "set
+cover" file picker. Read-only libraries hide both actions. A refused stale edit
+shows the backend message and keeps the form open.
+
+**Verification:** `cargo test -p lorebook-library-plugin` (9 passing) covers the
+round trip, clearing optional fields, an empty title, a stale write, a cover
+copy and the read-only open. Mutation: forcing the conflict check off makes
+`a_book_edit_round_trips_through_commands_and_refuses_a_stale_write` fail, then
+restored. Full suite: 172 passing; clippy clean; `svelte-check` clean; UI build
+succeeds.
 
 ---
 

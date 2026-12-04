@@ -22,7 +22,10 @@
 //!   fight the trigger.
 
 use lorebook_core::{Author, Book, BookSource, Identifier, SourceKind, SourceState, Tag};
-use rusqlite::{params, Connection, OpenFlags, OptionalExtension, Row};
+use rusqlite::{
+    params, Connection, OpenFlags, OptionalExtension, Row, Transaction, TransactionBehavior,
+};
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
@@ -332,6 +335,464 @@ pub fn get_book(conn: &Connection, id: i64) -> Result<Option<Book>> {
     book.tags = tag_names_for(conn, id)?;
     book.series = series_for(conn, id)?;
     Ok(Some(book))
+}
+
+/// A book's extended metadata, in the shape the editor reads and writes.
+///
+/// Kept separate from [`Book`] because these fields live in Calibre's link
+/// tables rather than on `books`, and a list view should not pay for them.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BookMetadata {
+    pub publisher: Option<String>,
+    pub languages: Vec<String>,
+    pub identifiers: Vec<MetadataIdentifier>,
+    pub comments: Option<String>,
+    /// Calibre's own `books.last_modified` text, used for optimistic
+    /// concurrency: an edit carries the value it read, and a mismatch is
+    /// refused rather than overwriting a concurrent change.
+    pub last_modified: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MetadataIdentifier {
+    pub scheme: String,
+    pub value: String,
+}
+
+/// A partial edit. `None` leaves a field alone; an empty string or an empty
+/// list clears it. This is the one place that distinction is defined.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BookEdit {
+    pub title: Option<String>,
+    /// `Some(vec![])` clears every author.
+    pub authors: Option<Vec<String>>,
+    /// `Some("")` clears the series.
+    pub series: Option<String>,
+    pub series_index: Option<f64>,
+    /// `Some(vec![])` clears every tag.
+    pub tags: Option<Vec<String>>,
+    /// `Some("")` clears the publisher.
+    pub publisher: Option<String>,
+    /// `Some(vec![])` clears every language.
+    pub languages: Option<Vec<String>>,
+    /// The complete identifier set; `Some(vec![])` clears it.
+    pub identifiers: Option<Vec<MetadataIdentifier>>,
+    /// `Some("")` clears the description.
+    pub comments: Option<String>,
+    /// The `lastModified` value the editor read. A mismatch refuses the write.
+    pub expected_modified: Option<String>,
+}
+
+/// Read the extended metadata for one book, or `None` if the book is gone.
+pub fn get_book_metadata(conn: &Connection, id: i64) -> Result<Option<BookMetadata>> {
+    let last_modified: Option<String> = conn
+        .query_row(
+            "SELECT last_modified FROM books WHERE id = ?1",
+            params![id],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(|e| CalibreError::Sql(format!("book {id} last_modified: {e}")))?;
+    let Some(last_modified) = last_modified else {
+        return Ok(None);
+    };
+
+    let publisher: Option<String> = conn
+        .query_row(
+            "SELECT p.name FROM books_publishers_link l
+             JOIN publishers p ON p.id = l.publisher WHERE l.book = ?1",
+            params![id],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(|e| CalibreError::Sql(format!("book {id} publisher: {e}")))?;
+
+    let comments: Option<String> = conn
+        .query_row(
+            "SELECT text FROM comments WHERE book = ?1",
+            params![id],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(|e| CalibreError::Sql(format!("book {id} comments: {e}")))?;
+
+    let languages = {
+        let mut stmt = conn
+            .prepare(
+                "SELECT l.lang_code FROM books_languages_link bl
+                 JOIN languages l ON l.id = bl.lang_code
+                 WHERE bl.book = ?1 ORDER BY bl.item_order, l.lang_code",
+            )
+            .map_err(|e| CalibreError::Sql(format!("prepare languages: {e}")))?;
+        let rows = stmt
+            .query_map(params![id], |r| r.get::<_, String>(0))
+            .map_err(|e| CalibreError::Sql(format!("book {id} languages: {e}")))?;
+        collect_strings(rows)?
+    };
+
+    let identifiers = {
+        let mut stmt = conn
+            .prepare("SELECT type, val FROM identifiers WHERE book = ?1 ORDER BY type")
+            .map_err(|e| CalibreError::Sql(format!("prepare identifiers: {e}")))?;
+        let rows = stmt
+            .query_map(params![id], |r| {
+                Ok(MetadataIdentifier {
+                    scheme: r.get(0)?,
+                    value: r.get(1)?,
+                })
+            })
+            .map_err(|e| CalibreError::Sql(format!("book {id} identifiers: {e}")))?;
+        rows.collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(|e| CalibreError::Sql(format!("read identifiers: {e}")))?
+    };
+
+    Ok(Some(BookMetadata {
+        publisher,
+        languages,
+        identifiers,
+        comments,
+        last_modified: Some(last_modified),
+    }))
+}
+
+/// Apply a partial edit in one transaction.
+///
+/// Every field is validated before the transaction opens, so a bad series index
+/// cannot leave the authors changed. The expected `last_modified` is checked
+/// inside the same transaction as the write, which closes the window between
+/// "read current" and "write" that a separate check would leave open.
+pub fn update_book_metadata(conn: &Connection, id: i64, edit: &BookEdit) -> Result<BookMetadata> {
+    let title = edit.title.as_deref().map(str::trim).map(str::to_string);
+    if let Some(title) = title.as_deref() {
+        if title.is_empty() {
+            return Err(CalibreError::Invalid("title must not be empty".into()));
+        }
+    }
+    if let Some(index) = edit.series_index {
+        if !index.is_finite() || index < 0.0 {
+            return Err(CalibreError::Invalid(
+                "series index must be a finite non-negative number".into(),
+            ));
+        }
+    }
+    let authors = edit.authors.as_deref().map(clean_list).transpose()?;
+    let tags = edit.tags.as_deref().map(clean_list).transpose()?;
+    let languages = edit.languages.as_deref().map(clean_list).transpose()?;
+    let publisher = edit
+        .publisher
+        .as_deref()
+        .map(str::trim)
+        .filter(|p| !p.is_empty());
+    let comments = edit
+        .comments
+        .as_deref()
+        .map(str::trim)
+        .filter(|c| !c.is_empty());
+    let identifiers = match edit.identifiers.as_deref() {
+        Some(values) => Some(clean_identifiers(values)?),
+        None => None,
+    };
+
+    // `BEGIN IMMEDIATE` takes the write lock before the conflict check, so a
+    // competing writer cannot commit between the check and the first write.
+    let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)
+        .map_err(|e| CalibreError::Sql(format!("begin edit: {e}")))?;
+
+    let current: Option<String> = tx
+        .query_row(
+            "SELECT last_modified FROM books WHERE id = ?1",
+            params![id],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(|e| CalibreError::Sql(format!("book {id} last_modified: {e}")))?;
+    let Some(current) = current else {
+        return Err(CalibreError::Invalid(format!("book {id} does not exist")));
+    };
+    if let Some(expected) = edit.expected_modified.as_deref() {
+        if expected != current {
+            return Err(CalibreError::Invalid(format!(
+                "book {id} changed since it was loaded (expected {expected}, found {current})"
+            )));
+        }
+    }
+
+    if let Some(title) = title.as_deref() {
+        tx.execute(
+            "UPDATE books SET title = ?2 WHERE id = ?1",
+            params![id, title],
+        )
+        .map_err(|e| CalibreError::Sql(format!("update title: {e}")))?;
+    }
+    if let Some(index) = edit.series_index {
+        tx.execute(
+            "UPDATE books SET series_index = ?2 WHERE id = ?1",
+            params![id, index],
+        )
+        .map_err(|e| CalibreError::Sql(format!("update series index: {e}")))?;
+    }
+
+    if let Some(series) = edit.series.as_deref() {
+        if series.trim().is_empty() {
+            tx.execute("DELETE FROM books_series_link WHERE book = ?1", params![id])
+                .map_err(|e| CalibreError::Sql(format!("clear series: {e}")))?;
+            tx.execute(
+                "UPDATE books SET series_index = 1.0 WHERE id = ?1",
+                params![id],
+            )
+            .map_err(|e| CalibreError::Sql(format!("reset series index: {e}")))?;
+        } else {
+            let series = series.trim();
+            let series_id = ensure_series(&tx, series)?;
+            tx.execute("DELETE FROM books_series_link WHERE book = ?1", params![id])
+                .map_err(|e| CalibreError::Sql(format!("replace series: {e}")))?;
+            tx.execute(
+                "INSERT INTO books_series_link (book, series) VALUES (?1, ?2)",
+                params![id, series_id],
+            )
+            .map_err(|e| CalibreError::Sql(format!("link series: {e}")))?;
+        }
+    }
+
+    if let Some(authors) = authors.as_deref() {
+        tx.execute(
+            "DELETE FROM books_authors_link WHERE book = ?1",
+            params![id],
+        )
+        .map_err(|e| CalibreError::Sql(format!("clear authors: {e}")))?;
+        for author in authors {
+            let author_id = ensure_author(&tx, author)?;
+            link_author(&tx, id, author_id)?;
+        }
+    }
+
+    if let Some(tags) = tags.as_deref() {
+        tx.execute("DELETE FROM books_tags_link WHERE book = ?1", params![id])
+            .map_err(|e| CalibreError::Sql(format!("clear tags: {e}")))?;
+        for tag in tags {
+            let tag_id = ensure_tag(&tx, tag)?;
+            link_tag(&tx, id, tag_id)?;
+        }
+    }
+
+    if edit.publisher.is_some() {
+        tx.execute(
+            "DELETE FROM books_publishers_link WHERE book = ?1",
+            params![id],
+        )
+        .map_err(|e| CalibreError::Sql(format!("clear publisher: {e}")))?;
+        if let Some(publisher_name) = publisher {
+            let publisher_id = ensure_publisher(&tx, publisher_name)?;
+            tx.execute(
+                "INSERT INTO books_publishers_link (book, publisher) VALUES (?1, ?2)",
+                params![id, publisher_id],
+            )
+            .map_err(|e| CalibreError::Sql(format!("link publisher: {e}")))?;
+        }
+    }
+
+    if let Some(languages) = languages.as_deref() {
+        tx.execute(
+            "DELETE FROM books_languages_link WHERE book = ?1",
+            params![id],
+        )
+        .map_err(|e| CalibreError::Sql(format!("clear languages: {e}")))?;
+        for (order, language) in languages.iter().enumerate() {
+            let language_id = ensure_language(&tx, language)?;
+            tx.execute(
+                "INSERT INTO books_languages_link (book, lang_code, item_order)
+                 VALUES (?1, ?2, ?3)",
+                params![id, language_id, order as i64],
+            )
+            .map_err(|e| CalibreError::Sql(format!("link language: {e}")))?;
+        }
+    }
+
+    if let Some(identifiers) = identifiers.as_deref() {
+        tx.execute("DELETE FROM identifiers WHERE book = ?1", params![id])
+            .map_err(|e| CalibreError::Sql(format!("clear identifiers: {e}")))?;
+        for identifier in identifiers {
+            add_identifier(&tx, id, &identifier.scheme, &identifier.value)?;
+        }
+    }
+
+    if let Some(raw_comments) = edit.comments.as_deref() {
+        if let Some(comments) = comments {
+            set_comment(&tx, id, comments)?;
+        } else if raw_comments.trim().is_empty() {
+            tx.execute("DELETE FROM comments WHERE book = ?1", params![id])
+                .map_err(|e| CalibreError::Sql(format!("clear comments: {e}")))?;
+        }
+    }
+
+    tx.execute(
+        "UPDATE books SET last_modified = strftime('%Y-%m-%d %H:%M:%f','now') WHERE id = ?1",
+        params![id],
+    )
+    .map_err(|e| CalibreError::Sql(format!("touch book: {e}")))?;
+    mark_dirty(&tx, id)?;
+    tx.commit()
+        .map_err(|e| CalibreError::Sql(format!("commit edit: {e}")))?;
+
+    get_book_metadata(conn, id)?
+        .ok_or_else(|| CalibreError::Invalid(format!("book {id} vanished during the edit")))
+}
+
+fn clean_list(values: &[String]) -> Result<Vec<String>> {
+    let mut out = Vec::new();
+    for value in values {
+        let value = value.trim();
+        if value.is_empty() {
+            return Err(CalibreError::Invalid(
+                "empty values are not allowed in a list field".into(),
+            ));
+        }
+        if !out.iter().any(|v| v == value) {
+            out.push(value.to_string());
+        }
+    }
+    Ok(out)
+}
+
+fn clean_identifiers(values: &[MetadataIdentifier]) -> Result<Vec<MetadataIdentifier>> {
+    let mut out: Vec<MetadataIdentifier> = Vec::new();
+    for value in values {
+        let scheme = value.scheme.trim().to_lowercase();
+        let value = value.value.trim();
+        if scheme.is_empty() || value.is_empty() {
+            return Err(CalibreError::Invalid(
+                "identifier scheme and value must be non-empty".into(),
+            ));
+        }
+        // Calibre keys identifiers by (book, type), so a second value for one
+        // scheme would silently replace the first. Rejecting the duplicate is
+        // the only outcome that does not lose one of them.
+        if out.iter().any(|i| i.scheme == scheme) {
+            return Err(CalibreError::Invalid(format!(
+                "duplicate identifier scheme {scheme:?}"
+            )));
+        }
+        out.push(MetadataIdentifier {
+            scheme,
+            value: value.to_string(),
+        });
+    }
+    Ok(out)
+}
+
+/// Replace a book's cover from an image file.
+///
+/// The image's own magic bytes decide the extension, so a JPEG named `.png`
+/// does not produce a `cover.png` that no viewer can open. The file is written
+/// next to the book because that is where Calibre looks, and `has_cover` is set
+/// only after the rename succeeds.
+pub fn set_cover(conn: &Connection, library_root: &Path, book: i64, source: &Path) -> Result<()> {
+    let bytes = std::fs::read(source)
+        .map_err(|e| CalibreError::Io(format!("read {}: {e}", source.display())))?;
+    let extension = match cover_extension(&bytes) {
+        Some(extension) => extension,
+        None => {
+            return Err(CalibreError::Invalid(format!(
+                "{} is not a JPEG, PNG, GIF or WebP image",
+                source.display()
+            )))
+        }
+    };
+
+    let book_path: String = conn
+        .query_row("SELECT path FROM books WHERE id = ?1", params![book], |r| {
+            r.get(0)
+        })
+        .optional()
+        .map_err(|e| CalibreError::Sql(format!("book {book} path: {e}")))?
+        .ok_or_else(|| CalibreError::Invalid(format!("book {book} does not exist")))?;
+    if book_path.trim().is_empty() {
+        return Err(CalibreError::Invalid(
+            "import the book before setting a cover".into(),
+        ));
+    }
+    if Path::new(&book_path).is_absolute()
+        || Path::new(&book_path)
+            .components()
+            .any(|c| matches!(c, std::path::Component::ParentDir))
+    {
+        return Err(CalibreError::Invalid(format!(
+            "book {book} has an unsafe path {book_path:?}"
+        )));
+    }
+
+    let book_dir = library_root.join(&book_path);
+    std::fs::create_dir_all(&book_dir)
+        .map_err(|e| CalibreError::Io(format!("create {}: {e}", book_dir.display())))?;
+    let dest = book_dir.join(format!("cover.{extension}"));
+    let tmp = book_dir.join(format!("cover.{extension}.tmp"));
+    std::fs::write(&tmp, &bytes)
+        .map_err(|e| CalibreError::Io(format!("write {}: {e}", tmp.display())))?;
+    std::fs::rename(&tmp, &dest).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        CalibreError::Io(format!("rename {}: {e}", dest.display()))
+    })?;
+
+    // A stale cover in another format would leave Calibre showing the old
+    // image on some paths. One cover per book is Calibre's own model.
+    for other in ["jpg", "png", "gif", "webp"] {
+        if other == extension {
+            continue;
+        }
+        let _ = std::fs::remove_file(book_dir.join(format!("cover.{other}")));
+    }
+
+    conn.execute(
+        "UPDATE books SET has_cover = 1,
+                          last_modified = strftime('%Y-%m-%d %H:%M:%f','now')
+         WHERE id = ?1",
+        params![book],
+    )
+    .map_err(|e| CalibreError::Sql(format!("set has_cover: {e}")))?;
+    mark_dirty(conn, book)?;
+    Ok(())
+}
+
+fn cover_extension(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.starts_with(b"\xFF\xD8\xFF") {
+        Some("jpg")
+    } else if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        Some("png")
+    } else if bytes.starts_with(b"GIF8") {
+        Some("gif")
+    } else if bytes.len() > 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        Some("webp")
+    } else {
+        None
+    }
+}
+
+/// Find or create a series. Calibre keys it on `name`, case-insensitively.
+pub fn ensure_series(conn: &Connection, name: &str) -> Result<i64> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(CalibreError::Invalid("series name is empty".into()));
+    }
+    if let Some(id) = conn
+        .query_row(
+            "SELECT id FROM series WHERE name = ?1",
+            params![name],
+            |r| r.get::<_, i64>(0),
+        )
+        .optional()
+        .map_err(|e| CalibreError::Sql(format!("find series: {e}")))?
+    {
+        return Ok(id);
+    }
+    conn.execute(
+        "INSERT INTO series (name, sort, link) VALUES (?1, ?2, '')",
+        params![name, name],
+    )
+    .map_err(|e| CalibreError::Sql(format!("insert series: {e}")))?;
+    Ok(conn.last_insert_rowid())
 }
 
 /// Formats recorded for a book, from Calibre's `data` table plus our

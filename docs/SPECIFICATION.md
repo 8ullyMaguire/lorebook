@@ -1,7 +1,10 @@
 # Tauri Ebook Library — Spec
 
-**Status:** proposed, not adopted. No code, no repo, no schema written. This is
-the spec to review before anything is built.
+**Status:** adopted 2026-10-01 and built. The repo exists, the Calibre schema is
+read and written under transactions, and the custody wire (scan → inbox →
+import), read-only libraries, embedded extraction and the metadata editor are
+implemented. `docs/REMAINING.md` is the live checklist; where this spec and the
+code disagree, the spec is corrected in the same commit as the code.
 **Owner:** Alvaro
 **Date:** 2026-09-25
 **Reference implementation:** Calibre, read from a shallow clone at
