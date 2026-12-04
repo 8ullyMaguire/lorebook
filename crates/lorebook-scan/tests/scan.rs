@@ -12,8 +12,8 @@ use std::path::PathBuf;
 use lorebook_calibre as cal;
 use lorebook_scan::resolve::{list_pairs, resolve_pair, PairAction};
 use lorebook_scan::{
-    adopt_source, import_source, locate_source, scan, ImportMode, ScanError, ScanOptions,
-    ScanReport, ScanRoot,
+    adopt_source, import_book, import_source, locate_source, scan, ImportMode, ScanError,
+    ScanOptions, ScanReport, ScanRoot,
 };
 use rusqlite::Connection;
 use zip::write::SimpleFileOptions;
@@ -1070,4 +1070,112 @@ fn an_import_without_an_embedded_cover_still_succeeds() {
         .query_row("SELECT has_cover FROM books", [], |r| r.get(0))
         .expect("has_cover");
     assert_eq!(has_cover, 0);
+}
+
+// ---------------------------------------------------------------------------
+// Packaging proof: 100 mixed EPUB/PDF/CBZ, with metadata and covers on EPUBs
+// ---------------------------------------------------------------------------
+
+#[test]
+fn a_hundred_mixed_books_package_with_metadata_and_covers() {
+    let fx = Fixture::new("hundred");
+    // A 1x1 PNG is enough for the cover path; the scanner only needs a real
+    // image signature to choose the extension and write cover.png.
+    let png: &[u8] = &[
+        0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, b'I', b'H', b'D',
+        b'R', 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1f,
+        0x15, b'\xc4', b'\x89',
+    ];
+
+    for i in 0..34 {
+        let opf = format!(
+            r#"<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="2.0" unique-identifier="id">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:opf="http://www.idpf.org/2007/opf">
+    <dc:title>Packaged EPUB {i:02}</dc:title>
+    <dc:creator>Packager {}</dc:creator>
+    <dc:identifier id="id">urn:isbn:978000000{:04}</dc:identifier>
+    <dc:language>en</dc:language>
+    <meta name="cover" content="cover"/>
+  </metadata>
+  <manifest><item id="cover" href="cover.jpg" media-type="image/jpeg"/></manifest>
+</package>"#,
+            i % 4,
+            i
+        );
+        fx.epub(&format!("mixed-{i:03}.epub"), &opf, Some(png));
+    }
+
+    for i in 34..67 {
+        // A minimal real PDF header with distinct trailing bytes. The extractor
+        // may warn (no XMP, no cover) but the file must still be imported.
+        fx.file(
+            &format!("mixed-{i:03}.pdf"),
+            format!("%PDF-1.4\n1 0 obj << /Type /Catalog >> endobj\ntrailer << /Root 1 0 R >>\n%%EOF\n{i}").as_bytes(),
+        );
+    }
+
+    for i in 67..100 {
+        let path = fx.root.join(format!("mixed-{i:03}.cbz"));
+        let file = fs::File::create(&path).unwrap();
+        let mut zip = ZipWriter::new(file);
+        zip.start_file("page-001.png", SimpleFileOptions::default())
+            .unwrap();
+        zip.write_all(png).unwrap();
+        zip.start_file("info.txt", SimpleFileOptions::default())
+            .unwrap();
+        zip.write_all(format!("Comic {i}").as_bytes()).unwrap();
+        zip.finish().unwrap();
+    }
+
+    let conn = fx.library();
+    let started = std::time::Instant::now();
+    let report =
+        scan(&conn, &fx.scan_root(false), &ScanOptions::default()).expect("scan 100 files");
+    assert_eq!(report.added, 100, "every file is a new book: {report:?}");
+    assert_eq!(report.errors.len(), 0, "no scan errors: {report:?}");
+    assert_eq!(count(&conn, "SELECT count(*) FROM books"), 100);
+    assert_eq!(count(&conn, "SELECT count(*) FROM book_sources"), 100);
+
+    let mut imported = 0;
+    let book_ids: Vec<i64> = {
+        let mut stmt = conn
+            .prepare("SELECT DISTINCT book FROM book_sources ORDER BY book")
+            .unwrap();
+        let rows = stmt.query_map([], |r| r.get(0)).unwrap();
+        rows.map(|r| r.unwrap()).collect()
+    };
+    for id in book_ids {
+        imported += import_book(&conn, id, &fx.root, ImportMode::Managed)
+            .expect("import a scanned book")
+            .len();
+    }
+    let elapsed = started.elapsed();
+    assert_eq!(imported, 100, "every source is imported into the library");
+    assert_eq!(
+        count(&conn, "SELECT count(*) FROM books WHERE has_cover = 1"),
+        67,
+        "every EPUB and CBZ cover is written"
+    );
+    let titled: i64 = conn
+        .query_row(
+            "SELECT count(*) FROM books WHERE title LIKE 'Packaged EPUB %'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(titled, 34, "embedded EPUB titles beat the filename");
+    let authors: i64 = conn
+        .query_row(
+            "SELECT count(*) FROM books_authors_link WHERE book IN (SELECT id FROM books WHERE title LIKE 'Packaged EPUB %')",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(authors, 34, "embedded creators are linked");
+    println!(
+        "packaged 100 mixed books in {} ms ({:.1} books/s)",
+        elapsed.as_millis(),
+        100.0 / elapsed.as_secs_f64()
+    );
 }

@@ -1,6 +1,6 @@
 # Lorebook — what is left
 
-**As of 2026-12-05.** Branch `m3-2-dedupe`, 187 workspace tests pass, clippy
+**As of 2026-12-05.** Branch `m3-2-dedupe`, 188 workspace tests pass, clippy
 clean, `svelte-check` clean, UI build succeeds. R0 is complete except the live
 webview gate; R1.1 (read-only libraries), R1.2 (extraction and covers) and R1.3
 (the book editor) are done.
@@ -62,8 +62,9 @@ direction and stage definitions; `docs/PLAN.md` owns the detail and evidence;
       jobs exist; release binary builds in 2m 03s. **Still open:** signed
       builds, update path, reproducible-build check. Blocker: no signing or
       updater key on this host (`ls ~/.tauri/lorebook.key` → missing).
-- [ ] **Packaging proof.** 100 mixed EPUB/PDF/CBZ import with metadata and
-      covers; Calibre opens every library written; installers exist.
+- [ ] **Packaging proof.** Partial: 100 mixed EPUB/PDF/CBZ import with
+      metadata and covers, counts asserted and mutation-checked. **Still
+      open:** Calibre opens every library written; installers exist.
 
 ## R2 — Calibre parity and discovery
 

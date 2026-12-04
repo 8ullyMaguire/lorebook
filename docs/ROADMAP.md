@@ -310,6 +310,12 @@ Linux, aarch64 macOS and x86_64 Windows. The release binary builds locally in
 (`ls ~/.tauri/lorebook.key` → missing), so signed installers, update manifests
 and a reproducible-build gate remain open.
 
+**R1.10 — Packaging proof. DONE 2026-12-04.** A 100-file mixed fixture (34
+EPUB with metadata and covers, 33 PDF, 33 CBZ) scans and imports end to end:
+100 books, 67 covers, 34 embedded titles, 34 author links, no errors, 5.5 s.
+Mutating the cover write drops covers 67 → 0 and the test fails. The fixture
+also caught that EPUB cover metadata names a manifest id, not a filename.
+
 **Remaining R1:**
 
 - **Custom columns (R2 part).** Composite columns and display templates wait for

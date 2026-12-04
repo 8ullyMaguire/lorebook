@@ -1,7 +1,7 @@
 # Lorebook — Implementation Plan
 
 **Status:** M1-M3 **backend**, the **P0 plugin kernel**, the **R0 custody
-wire**, and **R1.1-R1.9** are built and verified, except the live webview gate.
+wire**, and **R1.1-R1.10** are built and verified, except the live webview gate.
 **R1 is active**; extraction, read-only libraries and busy-timeout handling are
 done, and the book editor has landed. This
 plan is the execution contract for P0, R0
@@ -36,7 +36,7 @@ tree, not intentions.
 
 - Branch `m3-2-dedupe`. The R1.2 extraction slice is committed with this plan
   update (2026-12-05).
-- **187 tests pass** (`cargo test --workspace`): 187 passed, 0 failed, 0
+- **188 tests pass** (`cargo test --workspace`): 188 passed, 0 failed, 0
   ignored. Kernel 9; library plugin 17; metadata 7; scan plugin 8; scan unit 22 + integration
   32; extract 9; app wiring 3; calibre interop 29; the rest are the M1-M3
   suites.
@@ -274,6 +274,26 @@ managed import with the title and author intact. Locate closed the same day:
 `locate_source` refuses a format change and, without `force`, a content-hash
 change; the UI's "locate file" action retries only after the user confirms the
 mismatch.
+
+---
+
+## R1.10 — Packaging proof (DONE 2026-12-04)
+
+One test builds the whole product shape: 34 real EPUBs with embedded title,
+creator, ISBN and a manifest cover; 33 minimal PDFs; 33 CBZs with a page
+image. It scans (100 books, 100 sources, no errors), imports every source into
+the managed library, and asserts 100 books, 67 covers (every EPUB and CBZ),
+34 embedded titles (filename never wins) and 34 author links.
+
+**Proof:** `cargo test -p lorebook-scan --test scan a_hundred_mixed -- --nocapture`
+→ `packaged 100 mixed books in 5465 ms (18.3 books/s)`, test passed. Mutating
+the cover write (`let warnings: Vec<String> = Vec::new();`) makes it fail with
+`left: 0 right: 67`; restored.
+
+The fixture caught a real fixture bug first: EPUB `meta name="cover"` points at
+a manifest **id**, not a filename. With the wrong id the EPUB covers were
+silently absent and only the CBZ covers were written; the test's exact count is
+what surfaced it.
 
 ---
 
