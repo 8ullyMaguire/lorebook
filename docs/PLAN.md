@@ -36,8 +36,8 @@ tree, not intentions.
 
 - Branch `m3-2-dedupe`. The R1.2 extraction slice is committed with this plan
   update (2026-12-05).
-- **198 tests pass** (`cargo test --workspace`): 198 passed, 0 failed, 0
-  ignored. Kernel 9; library plugin 19; metadata 7; scan plugin 8; scan unit 22 + integration
+- **201 tests pass** (`cargo test --workspace`): 201 passed, 0 failed, 0
+  ignored. Kernel 9; library plugin 20; metadata 7; scan plugin 8; scan unit 22 + integration
   32; extract 9; app wiring 3; calibre interop 29; the rest are the M1-M3
   suites.
 - `cargo clippy --workspace --all-targets` is warning-free; `svelte-check` is
@@ -274,6 +274,30 @@ managed import with the title and author intact. Locate closed the same day:
 `locate_source` refuses a format change and, without `force`, a content-hash
 change; the UI's "locate file" action retries only after the user confirms the
 mismatch.
+
+---
+
+## R2.3 — Tag browser and virtual libraries (PARTIAL 2026-12-05)
+
+`facet_counts` returns name, book count and dot-depth for authors, tags,
+series, publishers, languages and formats; `browse.facets` exposes one facet
+at a time and the UI renders a six-section browser, indenting names by their
+dot depth, with each value running an exact field search. Counts are exact
+(distinct books per value), not sums of child nodes.
+
+`virtual_libraries` runs every saved search and reports its current match
+count; the saved-search chips show that count. `library.virtuals` is the
+kernel command.
+
+**Proof:** `cargo test -p lorebook-calibre --test search` → 7 passed;
+`cargo test -p lorebook-library-plugin --test library facets_and` → 1
+passed; full workspace 201 passed, clippy clean, svelte-check 0/0, UI build
+ok. Mutation: forcing facet `depth` to 0 makes the nested tag assertion fail
+(`left: 0 right: 1`); restored.
+
+**Still open:** parent-node aggregation in the hierarchy (a tag whose children
+match should count once per book), count/tag combine modes, column colouring,
+and virtual libraries as a column/layout preset rather than a saved query.
 
 ---
 

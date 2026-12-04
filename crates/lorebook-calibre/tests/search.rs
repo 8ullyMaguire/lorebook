@@ -165,3 +165,43 @@ fn saved_searches_round_trip_and_opening_writable_migrates() {
     assert!(lorebook_calibre::delete_saved_search(library.conn(), "Herbert").unwrap());
     assert!(!lorebook_calibre::delete_saved_search(library.conn(), "Herbert").unwrap());
 }
+
+#[test]
+fn facet_counts_cover_the_browser_and_hierarchy_depth() {
+    let (_dir, conn) = setup();
+    let authors = lorebook_calibre::facet_counts(&conn, "authors").unwrap();
+    assert_eq!(authors[0].name, "Frank Herbert");
+    assert_eq!(authors[0].count, 2);
+    let tags = lorebook_calibre::facet_counts(&conn, "tags").unwrap();
+    assert_eq!(tags[0].count, 2);
+    assert_eq!(tags[0].depth, 0);
+
+    let epic = ensure_tag(&conn, "Fantasy.Epic").unwrap();
+    let book = insert_book(&conn, "Hierarchy", None, None, None).unwrap();
+    link_tag(&conn, book, epic).unwrap();
+    let tags = lorebook_calibre::facet_counts(&conn, "tags").unwrap();
+    let nested = tags.iter().find(|t| t.name == "Fantasy.Epic").unwrap();
+    assert_eq!(nested.depth, 1);
+
+    let formats = lorebook_calibre::facet_counts(&conn, "formats").unwrap();
+    let epub = formats.iter().find(|f| f.name == "EPUB").unwrap();
+    assert_eq!(epub.count, 2);
+    assert_eq!(
+        lorebook_calibre::facet_counts(&conn, "publishers").unwrap()[0].count,
+        3
+    );
+    assert!(lorebook_calibre::facet_counts(&conn, "nope").is_err());
+}
+
+#[test]
+fn saved_searches_become_virtual_libraries_with_live_counts() {
+    let (_dir, conn) = setup();
+    lorebook_calibre::save_search(&conn, "Herbert", "author:herbert").unwrap();
+    lorebook_calibre::save_search(&conn, "Unread sci-fi", "tag:sci-fi and rating:>=8").unwrap();
+    let virtuals = lorebook_calibre::virtual_libraries(&conn).unwrap();
+    assert_eq!(virtuals.len(), 2);
+    let herbert = virtuals.iter().find(|v| v.name == "Herbert").unwrap();
+    assert_eq!(herbert.count, 2);
+    let scifi = virtuals.iter().find(|v| v.name == "Unread sci-fi").unwrap();
+    assert_eq!(scifi.count, 2);
+}

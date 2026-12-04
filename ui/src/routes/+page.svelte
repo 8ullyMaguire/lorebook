@@ -35,6 +35,11 @@
   let savedSearches = $state<api.SavedSearch[]>([]);
   let savedName = $state('');
   let savedMessage = $state('');
+  let browserOpen = $state(false);
+  let facets = $state<Record<api.FacetName, api.FacetCount[]>>({
+    authors: [], tags: [], series: [], publishers: [], languages: [], formats: []
+  });
+  let virtuals = $state<api.VirtualLibrary[]>([]);
   let suggestions = $state<import('$lib/api').Suggestion[]>([]);
   let bulkOpen = $state(false);
   let bulkMessage = $state<string | null>(null);
@@ -80,9 +85,36 @@
   async function loadSaved() {
     try {
       savedSearches = (await api.savedSearches()).searches;
+      virtuals = (await api.virtualLibraries()).libraries;
     } catch {
       savedSearches = [];
+      virtuals = [];
     }
+  }
+
+  const facetSections: [api.FacetName, string, string][] = [
+    ['authors', 'Authors', 'author'],
+    ['tags', 'Tags', 'tag'],
+    ['series', 'Series', 'series'],
+    ['publishers', 'Publishers', 'publisher'],
+    ['languages', 'Languages', 'language'],
+    ['formats', 'Formats', 'format']
+  ];
+
+  async function toggleBrowser() {
+    browserOpen = !browserOpen;
+    if (!browserOpen) return;
+    const loaded = await Promise.all(
+      facetSections.map(async ([name]) => [name, (await api.facets(name)).items] as const)
+    );
+    const next = { ...facets };
+    for (const [name, items] of loaded) next[name] = items;
+    facets = next;
+  }
+
+  function searchFacet(field: string, value: string) {
+    const quoted = value.replace(/"/g, '\\"');
+    executeSearch(`${field}:"${quoted}"`);
   }
 
   function commaList(value: string): string[] {
@@ -458,6 +490,10 @@
     await loadSaved();
   }
 
+  function virtualCount(name: string) {
+    return virtuals.find((v) => v.name === name)?.count ?? 0;
+  }
+
   function clearSearch() {
     searchQuery = '';
     searchResults = null;
@@ -500,6 +536,7 @@
       <span class="path" title={library.path ?? ''}>{library.path}</span>
       <span class="count">{library.total} books</span>
       {#if library.readOnly}<span class="badge">read-only</span>{/if}
+      <button onclick={toggleBrowser} class="secondary" disabled={library.loading}>browse</button>
       {#if !library.readOnly}
         <button onclick={scan} disabled={inbox.loading} class="secondary">scan\u2026</button>
       {/if}
@@ -741,6 +778,26 @@
           {/if}
         {/if}
         {#if bulkMessage}<p class="ok">{bulkMessage}</p>{/if}
+        {#if browserOpen}
+          <div class="browser">
+            {#each facetSections as [key, label, field] (key)}
+              <section>
+                <h3>{label}</h3>
+                {#each facets[key] as item (item.name)}
+                  <button
+                    class="facet"
+                    style={`padding-left: ${8 + item.depth * 12}px`}
+                    onclick={() => searchFacet(field, item.name)}
+                  >
+                    <span>{item.name}</span><span class="n">{item.count}</span>
+                  </button>
+                {:else}
+                  <p class="meta">none</p>
+                {/each}
+              </section>
+            {/each}
+          </div>
+        {/if}
         <form class="search" onsubmit={runSearch}>
           <input
             bind:value={searchQuery}
@@ -762,7 +819,9 @@
           <div class="saved">
             {#each savedSearches as saved (saved.id)}
               <span class="chip">
-                <button class="link" onclick={() => executeSearch(saved.query)}>{saved.name}</button>
+                <button class="link" onclick={() => executeSearch(saved.query)}>
+                  {saved.name} ({virtualCount(saved.name)})
+                </button>
                 <button class="chip-x" onclick={() => removeSaved(saved.name)} aria-label={`Delete ${saved.name}`}>
                   ×
                 </button>
@@ -1042,6 +1101,11 @@
   .search input { flex: 1; max-width: 34rem; }
   .search .meta { color: var(--text-muted); font-size: var(--size-sm); }
   .search .saved-name { max-width: 12rem; }
+  .browser { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: var(--space-3); padding: var(--space-3); border-bottom: 1px solid var(--border); }
+  .browser section h3 { font-size: var(--size-sm); color: var(--text-muted); margin: 0 0 var(--space-1); }
+  .facet { display: flex; justify-content: space-between; gap: var(--space-2); width: 100%; border: 0; background: none; font-size: var(--size-sm); padding-top: 2px; padding-bottom: 2px; }
+  .facet:hover { background: var(--surface-hover); }
+  .facet .n { color: var(--text-muted); }
   .saved { display: flex; flex-wrap: wrap; gap: var(--space-2); padding: 0 var(--space-3) var(--space-2); }
   .chip { display: inline-flex; align-items: center; border: 1px solid var(--border); border-radius: var(--radius-pill); overflow: hidden; }
   .chip .link { border: 0; }

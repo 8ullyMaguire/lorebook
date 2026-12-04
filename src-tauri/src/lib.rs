@@ -162,6 +162,20 @@ fn delete_search(name: String, state: State<AppState>) -> IpcResult<serde_json::
     invoke(&state, "search.delete", serde_json::json!({ "name": name }))
 }
 
+#[tauri::command]
+fn facet_counts(facet: String, state: State<AppState>) -> IpcResult<serde_json::Value> {
+    invoke(
+        &state,
+        "browse.facets",
+        serde_json::json!({ "facet": facet }),
+    )
+}
+
+#[tauri::command]
+fn virtual_libraries(state: State<AppState>) -> IpcResult<serde_json::Value> {
+    invoke(&state, "library.virtuals", serde_json::json!({}))
+}
+
 /// One book in full, including its formats and file sources.
 #[tauri::command]
 fn get_book(id: i64, state: State<AppState>) -> IpcResult<Option<BookDto>> {
@@ -476,6 +490,8 @@ pub fn run() {
             saved_searches,
             save_search,
             delete_search,
+            facet_counts,
+            virtual_libraries,
             get_book,
             update_book,
             bulk_update_books,

@@ -240,6 +240,14 @@ impl LibraryService {
         self.with_library(|library| lorebook_calibre::save_search(library.conn(), name, query))
     }
 
+    pub fn facets(&self, facet: &str) -> Result<Vec<lorebook_calibre::FacetCount>, LibraryError> {
+        self.with_library(|library| lorebook_calibre::facet_counts(library.conn(), facet))
+    }
+
+    pub fn virtual_libraries(&self) -> Result<Vec<lorebook_calibre::VirtualLibrary>, LibraryError> {
+        self.with_library(|library| lorebook_calibre::virtual_libraries(library.conn()))
+    }
+
     pub fn delete_search(&self, name: &str) -> Result<bool, LibraryError> {
         self.with_library(|library| lorebook_calibre::delete_saved_search(library.conn(), name))
     }
@@ -746,6 +754,38 @@ impl Plugin for LibraryPlugin {
                     library
                         .delete_search(&name)
                         .map(|deleted| json!({"deleted": deleted}))
+                        .map_err(command_error)
+                }
+            },
+        )?;
+
+        register(
+            ctx,
+            CommandSpec::new("browse.facets", "Counts for the tag browser").arg("facet", true),
+            {
+                let library = library.clone();
+                move |invocation| {
+                    let facet = arg_string(&invocation, "facet")?;
+                    library
+                        .facets(&facet)
+                        .map(|items| json!({"facet": facet, "items": items}))
+                        .map_err(command_error)
+                }
+            },
+        )?;
+
+        register(
+            ctx,
+            CommandSpec::new(
+                "library.virtuals",
+                "Saved searches as virtual libraries with counts",
+            ),
+            {
+                let library = library.clone();
+                move |_invocation| {
+                    library
+                        .virtual_libraries()
+                        .map(|libraries| json!({"libraries": libraries}))
                         .map_err(command_error)
                 }
             },

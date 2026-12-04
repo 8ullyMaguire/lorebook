@@ -37,6 +37,8 @@ fn the_library_plugin_registers_its_commands_and_service() {
         "search.saved",
         "search.save",
         "search.delete",
+        "browse.facets",
+        "library.virtuals",
         "library.get",
         "book.update",
         "book.set_cover",
@@ -1045,4 +1047,42 @@ fn saved_searches_are_kernel_commands() {
             .len(),
         0
     );
+}
+
+#[test]
+fn facets_and_virtual_libraries_are_kernel_commands() {
+    let dir = tempfile::tempdir().unwrap();
+    let kernel = kernel_with_library();
+    let commands = kernel
+        .require_service::<CommandRegistry>("commands")
+        .unwrap();
+    let path = dir.path().join("Browser");
+    commands
+        .invoke("library.create", json!({"path": path.to_string_lossy()}))
+        .unwrap();
+
+    let authors = commands
+        .invoke("browse.facets", json!({"facet": "authors"}))
+        .unwrap();
+    assert_eq!(authors["facet"], "authors");
+    assert!(authors["items"].as_array().unwrap().is_empty());
+    assert!(commands
+        .invoke("browse.facets", json!({"facet": "nope"}))
+        .is_err());
+
+    assert!(
+        commands.invoke("library.virtuals", json!({})).unwrap()["libraries"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    commands
+        .invoke(
+            "search.save",
+            json!({"name": "Empty", "query": "title:nothing"}),
+        )
+        .unwrap();
+    let virtuals = commands.invoke("library.virtuals", json!({})).unwrap();
+    assert_eq!(virtuals["libraries"][0]["name"], "Empty");
+    assert_eq!(virtuals["libraries"][0]["count"], 0);
 }

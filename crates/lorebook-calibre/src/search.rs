@@ -763,3 +763,83 @@ pub fn delete_saved_search(conn: &Connection, name: &str) -> Result<bool> {
     )?;
     Ok(changed > 0)
 }
+
+/// One value in the tag browser, with the number of books carrying it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FacetCount {
+    pub name: String,
+    pub count: i64,
+    /// Dot-separated hierarchy depth: `Fantasy` is 0, `Fantasy.Epic` is 1.
+    pub depth: i64,
+}
+
+/// Counts for one browser facet. The facet name is a closed set, not SQL.
+pub fn facet_counts(conn: &Connection, facet: &str) -> Result<Vec<FacetCount>> {
+    let sql = match facet {
+        "authors" => {
+            "SELECT a.name, count(DISTINCT l.book) AS n
+             FROM authors a JOIN books_authors_link l ON l.author = a.id
+             GROUP BY a.id ORDER BY n DESC, a.name COLLATE NOCASE"
+        }
+        "tags" => {
+            "SELECT t.name, count(DISTINCT l.book) AS n
+             FROM tags t JOIN books_tags_link l ON l.tag = t.id
+             GROUP BY t.id ORDER BY n DESC, t.name COLLATE NOCASE"
+        }
+        "series" => {
+            "SELECT s.name, count(DISTINCT l.book) AS n
+             FROM series s JOIN books_series_link l ON l.series = s.id
+             GROUP BY s.id ORDER BY n DESC, s.name COLLATE NOCASE"
+        }
+        "publishers" => {
+            "SELECT p.name, count(DISTINCT l.book) AS n
+             FROM publishers p JOIN books_publishers_link l ON l.publisher = p.id
+             GROUP BY p.id ORDER BY n DESC, p.name COLLATE NOCASE"
+        }
+        "languages" => {
+            "SELECT g.lang_code, count(DISTINCT l.book) AS n
+             FROM languages g JOIN books_languages_link l ON l.lang_code = g.id
+             GROUP BY g.id ORDER BY n DESC, g.lang_code COLLATE NOCASE"
+        }
+        "formats" => {
+            "SELECT d.format, count(DISTINCT d.book) AS n
+             FROM data d GROUP BY d.format ORDER BY n DESC, d.format COLLATE NOCASE"
+        }
+        other => {
+            return Err(CalibreError::Invalid(format!(
+                "unknown facet {other:?}; expected authors, tags, series, publishers, languages or formats"
+            )))
+        }
+    };
+    let mut stmt = conn.prepare(sql)?;
+    let rows = stmt.query_map([], |r| {
+        let name: String = r.get(0)?;
+        Ok(FacetCount {
+            depth: name.matches('.').count() as i64,
+            name,
+            count: r.get(1)?,
+        })
+    })?;
+    Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
+}
+
+/// A saved search with its current match count: a virtual library.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VirtualLibrary {
+    pub name: String,
+    pub query: String,
+    pub count: i64,
+}
+
+pub fn virtual_libraries(conn: &Connection) -> Result<Vec<VirtualLibrary>> {
+    let mut out = Vec::new();
+    for saved in list_saved_searches(conn)? {
+        let count = search_books(conn, &saved.query, 1, 0)?.total;
+        out.push(VirtualLibrary {
+            name: saved.name,
+            query: saved.query,
+            count,
+        });
+    }
+    Ok(out)
+}

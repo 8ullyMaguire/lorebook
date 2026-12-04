@@ -38,7 +38,8 @@ pub mod search;
 pub use additive::{apply as migrate, is_applied};
 pub use error::{CalibreError, Result};
 pub use search::{
-    delete_saved_search, list_saved_searches, save_search, search_books, SavedSearch, SearchPage,
+    delete_saved_search, facet_counts, list_saved_searches, save_search, search_books,
+    virtual_libraries, FacetCount, SavedSearch, SearchPage, VirtualLibrary,
 };
 
 /// Open an existing Calibre library, read-write.

@@ -103,6 +103,28 @@ export function deleteSearch(name: string): Promise<{ deleted: boolean }> {
   return invoke<{ deleted: boolean }>('delete_search', { name });
 }
 
+export interface FacetCount {
+  name: string;
+  count: number;
+  depth: number;
+}
+
+export type FacetName = 'authors' | 'tags' | 'series' | 'publishers' | 'languages' | 'formats';
+
+export function facets(facet: FacetName): Promise<{ facet: FacetName; items: FacetCount[] }> {
+  return invoke<{ facet: FacetName; items: FacetCount[] }>('facet_counts', { facet });
+}
+
+export interface VirtualLibrary {
+  name: string;
+  query: string;
+  count: number;
+}
+
+export function virtualLibraries(): Promise<{ libraries: VirtualLibrary[] }> {
+  return invoke<{ libraries: VirtualLibrary[] }>('virtual_libraries');
+}
+
 export function getBook(id: number): Promise<Book | null> {
   return invoke<Book | null>('get_book', { id });
 }
