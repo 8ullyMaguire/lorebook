@@ -469,3 +469,28 @@ export interface ImportOutcome {
 export function importBook(book: number, mode: ImportMode = 'managed'): Promise<ImportOutcome[]> {
   return invoke<ImportOutcome[]>('import_book', { book, mode });
 }
+
+export interface CommandArg {
+  name: string;
+  required: boolean;
+  description: string;
+}
+
+export interface CommandInfo {
+  name: string;
+  description: string;
+  args: CommandArg[];
+  undoable: boolean;
+  permissions: string[];
+}
+
+export function kernelCommands(): Promise<CommandInfo[]> {
+  return invoke<CommandInfo[]>('kernel_commands');
+}
+
+export function invokeCommand(
+  name: string,
+  args: Record<string, unknown> = {}
+): Promise<unknown> {
+  return invoke<unknown>('kernel_invoke', { name, args });
+}

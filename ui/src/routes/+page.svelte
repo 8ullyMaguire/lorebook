@@ -7,7 +7,7 @@
   a navigation model for a two-state switch.
 -->
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import { open } from '@tauri-apps/plugin-dialog';
   import * as api from '$lib/api';
   import { library, PAGE_SIZE } from '$lib/library.svelte';
@@ -33,6 +33,95 @@
   let searchTotal = $state(0);
   let searchError = $state('');
   let savedSearches = $state<api.SavedSearch[]>([]);
+  let paletteOpen = $state(false);
+  let paletteFilter = $state('');
+  let paletteCommands = $state<api.CommandInfo[]>([]);
+  let paletteSelected = $state<api.CommandInfo | null>(null);
+  let paletteArgs = $state<Record<string, string>>({});
+  let paletteMessage = $state('');
+  let paletteError = $state('');
+  let paletteInput = $state<HTMLInputElement | null>(null);
+
+  const paletteMatches = $derived(
+    paletteCommands.filter((command) => {
+      const needle = paletteFilter.trim().toLowerCase();
+      return !needle || command.name.toLowerCase().includes(needle) || command.description.toLowerCase().includes(needle);
+    })
+  );
+
+  async function showPalette() {
+    paletteOpen = true;
+    paletteFilter = '';
+    paletteSelected = null;
+    paletteArgs = {};
+    paletteMessage = '';
+    paletteError = '';
+    try {
+      paletteCommands = await api.kernelCommands();
+      await tick();
+      paletteInput?.focus();
+    } catch (e) {
+      paletteError = String(e);
+    }
+  }
+
+  function chooseCommand(command: api.CommandInfo) {
+    paletteSelected = command;
+    paletteArgs = Object.fromEntries(command.args.map((arg) => [arg.name, '']));
+    paletteMessage = '';
+    paletteError = '';
+  }
+
+  async function runPaletteCommand() {
+    if (!paletteSelected) return;
+    const args: Record<string, unknown> = {};
+    for (const arg of paletteSelected.args) {
+      const value = paletteArgs[arg.name]?.trim();
+      if (!value) {
+        if (arg.required) {
+          paletteError = `${arg.name} is required`;
+          return;
+        }
+        continue;
+      }
+      try {
+        args[arg.name] = JSON.parse(value);
+      } catch {
+        args[arg.name] = value;
+      }
+    }
+    try {
+      const result = await api.invokeCommand(paletteSelected.name, args);
+      paletteMessage = result === null ? 'done' : JSON.stringify(result);
+      paletteError = '';
+      if (library.isOpen) {
+        await library.reload();
+      }
+    } catch (e) {
+      paletteError = String(e);
+      paletteMessage = '';
+    }
+  }
+
+  function onKeydown(event: KeyboardEvent) {
+    const target = event.target as HTMLElement | null;
+    const typing = target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName);
+    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+      event.preventDefault();
+      void showPalette();
+      return;
+    }
+    if (event.key === 'Escape' && paletteOpen) {
+      paletteOpen = false;
+      return;
+    }
+    if (typing || paletteOpen || !library.profile) return;
+    const command = library.profile.keys[event.key];
+    if (command) {
+      event.preventDefault();
+      void api.invokeCommand(command, {}).catch((e) => console.error(e));
+    }
+  }
 
   $effect(() => {
     const profile = library.profile;
@@ -1088,6 +1177,47 @@
   </main>
 {/if}
 
+<svelte:window onkeydown={onKeydown} />
+
+{#if paletteOpen}
+  <div class="palette-backdrop">
+    <dialog open class="palette" aria-label="Command palette">
+      <input
+        bind:this={paletteInput}
+        bind:value={paletteFilter}
+        placeholder="command"
+        aria-label="Filter commands"
+      />
+      <button class="secondary" onclick={() => (paletteOpen = false)}>close</button>
+      {#if paletteSelected === null}
+        <ul>
+          {#each paletteMatches as command (command.name)}
+            <li>
+              <button class="link" onclick={() => chooseCommand(command)}>
+                {command.name} <span class="meta">{command.description}</span>
+              </button>
+            </li>
+          {/each}
+        </ul>
+        {#if paletteMatches.length === 0}<p class="meta">no matching command</p>{/if}
+      {:else}
+        <h3>{paletteSelected.name}</h3>
+        <p class="meta">{paletteSelected.description}</p>
+        {#each paletteSelected.args as arg (arg.name)}
+          <label>
+            {arg.name}{#if arg.required} *{/if}
+            <input bind:value={paletteArgs[arg.name]} placeholder={arg.description || 'JSON or text'} />
+          </label>
+        {/each}
+        <button onclick={runPaletteCommand}>run</button>
+        <button class="secondary" onclick={() => (paletteSelected = null)}>back</button>
+        {#if paletteMessage}<p class="ok">{paletteMessage}</p>{/if}
+        {#if paletteError}<p class="error" role="alert">{paletteError}</p>{/if}
+      {/if}
+    </dialog>
+  </div>
+{/if}
+
 <style>
   /* Estate design tokens (rust/commons/ui/tokens). Values only: every colour and length here is a token,
      so this page cannot drift from the rest of the estate. See the estate master prompt, rule 4. */
@@ -1231,4 +1361,16 @@
   .evidence { margin: 0 0 var(--space-1); }
   .meta { margin: 0 0 var(--space-2); color: var(--text-muted); font-size: var(--size-sm); }
   .pair .actions { display: flex; gap: var(--space-2); }
+  .palette-backdrop {
+    position: fixed; inset: 0; background: color-mix(in srgb, var(--bg) 70%, transparent);
+    display: flex; align-items: flex-start; justify-content: center; padding-top: 12vh; z-index: 50;
+  }
+  .palette {
+    width: min(640px, 92vw); max-height: 70vh; overflow: auto; padding: var(--space-4);
+    background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--radius-md);
+  }
+  .palette ul { list-style: none; margin: var(--space-2) 0 0; padding: 0; }
+  .palette li { border-top: 1px solid var(--border); padding: var(--space-2) 0; }
+  .palette label { display: block; margin: var(--space-2) 0; }
+  .palette label input { display: block; width: 100%; margin-top: var(--space-1); }
 </style>

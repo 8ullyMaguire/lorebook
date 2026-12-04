@@ -99,7 +99,8 @@ direction and stage definitions; `docs/PLAN.md` owns the detail and evidence;
 - [ ] Command palette, keymaps and TOML profiles (global + per-library,
       exportable, documented precedence). **Profiles done** (loader,
       precedence test, `profile.load`/`export`, UI views); palette and keydown
-      execution still open.
+      execution still open. **Palette done:** Ctrl/Cmd+K over
+      `core.commands`, dynamic args, single-key dispatch; chords open.
 - [ ] User-defined views and layouts: query, columns, sort, grouping, pane
       layout, density; themes. **Partial:** profile views carry query/columns/
       sort/groupBy and act as chips; pane layout and an editor are open.

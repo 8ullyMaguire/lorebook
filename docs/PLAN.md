@@ -1290,8 +1290,18 @@ layouts are data in a profile, never compiled conditionals. Implementation
 starts with the loader and its precedence test, then the palette consuming the
 same command metadata.
 
-## R3.2 — Command palette (PLAN)
+## R3.2 — Command palette and keymap dispatch (PARTIAL 2026-12-05)
 
-The palette reads `core.commands`, so a plugin's command appears without a
-frontend list to update. It builds argument fields from `CommandSpec.args` and
-invokes through the kernel.
+Ctrl/Cmd+K opens a palette fed by `kernel_commands` (`core.commands`), so a
+plugin's command appears with no frontend list to update. Selecting a command
+builds one field per `CommandSpec.args` entry, parses JSON where possible, and
+invokes through `kernel_invoke`. Single-key bindings from the merged profile
+call the same registry; Escape closes the palette and form fields never consume
+a binding.
+
+**Proof:** `npx svelte-check` → 0 errors, 0 warnings; `npm run build` → ok.
+The palette cannot be exercised in a Tauri window on this host (WebKitGTK paints
+nothing under Hyprland, M1.4), so this is build-verified, not click-verified.
+
+**Still open:** multi-key sequences (`g g`), chord timeouts, keymap conflict
+detection, and palette fuzzy scoring.

@@ -364,7 +364,13 @@ search grammar cases match the spec; a 10k-book FTS query returns snippets
 within the baseline; a composite column recalculates when a dependency changes;
 Calibre still opens the library.
 
-#**R3.3 — Profiles. PARTIAL 2026-12-05.** New `lorebook-profile` crate layers
+#**R3.2 — Palette and keymap dispatch. PARTIAL 2026-12-05.** Ctrl/Cmd+K palette
+fed by `core.commands`, dynamic argument fields, `kernel_invoke`; profile
+single-key bindings use the same registry. svelte-check 0/0 and build ok; the
+Tauri window remains unverifiable on this host. Chords and conflict detection
+open.
+
+**R3.3 — Profiles. PARTIAL 2026-12-05.** New `lorebook-profile` crate layers
 global and library TOML, merges keys and views, preserves plugin sections;
 `profile.load`/`profile.export` commands and UI chips. 5 profile tests + 1
 kernel test; mutation breaks view merge. Keymap execution, pane layouts and a
