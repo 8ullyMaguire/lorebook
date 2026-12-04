@@ -9,6 +9,10 @@
 //! - host import `log(ptr, len)`
 //! - host import `emit(name_ptr, name_len, payload_ptr, payload_len) -> i32`
 //!   (only with the `events.emit` capability)
+//! - host import `state_set(key_ptr, key_len, value_ptr, value_len) -> i32`
+//!   and `state_get(key_ptr, key_len, out_ptr, out_cap) -> i32`
+//!   (only with the `state.persist` capability; `state_get` writes
+//!   `[u32 length][UTF-8 value]` and returns 0, -1 missing, -2 too small)
 //! - export `lorebook_register() -> i32`
 //! - export `lorebook_run(name_ptr, name_len, args_ptr, args_len) -> i32`
 //!
@@ -48,8 +52,11 @@ struct HostState {
     registrations: Vec<Registration>,
     logs: Vec<String>,
     events: Vec<(String, Value)>,
+    state: std::collections::HashMap<String, String>,
+    state_path: Option<PathBuf>,
     can_register: bool,
     can_emit: bool,
+    can_persist: bool,
 }
 
 #[derive(Debug)]
@@ -57,6 +64,7 @@ pub struct WasmPlugin {
     manifest: Manifest,
     wasm: Arc<Vec<u8>>,
     plugin_name: &'static str,
+    state_path: Option<PathBuf>,
 }
 
 impl WasmPlugin {
@@ -68,7 +76,9 @@ impl WasmPlugin {
             .map_err(|e| WasmError::Manifest(format!("{}: {e}", manifest_path.display())))?;
         let wasm = std::fs::read(wasm_path)
             .map_err(|e| WasmError::Wasm(format!("{}: {e}", wasm_path.display())))?;
-        Self::from_bytes(manifest, wasm)
+        let mut plugin = Self::from_bytes(manifest, wasm)?;
+        plugin.state_path = Some(wasm_path.with_extension("state.json"));
+        Ok(plugin)
     }
 
     pub fn from_bytes(manifest: Manifest, wasm: Vec<u8>) -> Result<Self, WasmError> {
@@ -98,11 +108,20 @@ impl WasmPlugin {
             manifest,
             wasm: Arc::new(wasm),
             plugin_name,
+            state_path: None,
         })
     }
 
     pub fn manifest(&self) -> &Manifest {
         &self.manifest
+    }
+
+    /// Store persistent plugin state at `path`. The default file plugin gets a
+    /// sibling `*.state.json`; this builder exists for embedded plugins and
+    /// tests that do not live in the plugin directory.
+    pub fn with_state_path(mut self, path: impl Into<PathBuf>) -> Self {
+        self.state_path = Some(path.into());
+        self
     }
 }
 
@@ -140,11 +159,19 @@ impl Plugin for WasmPlugin {
             let manifest = self.manifest.clone();
             let command = registration.name.clone();
             let events = events.clone();
+            let state_path = self.state_path.clone();
             commands
                 .register(
                     CommandSpec::new(registration.name, registration.description),
                     move |invocation: CommandInvocation| {
-                        run(&wasm, &manifest, &command, &invocation.args, &events)
+                        run(
+                            &wasm,
+                            &manifest,
+                            &command,
+                            &invocation.args,
+                            &events,
+                            state_path.as_deref(),
+                        )
                     },
                 )
                 .map_err(|e| KernelError::PluginFailed {
@@ -267,6 +294,22 @@ fn instantiate(
             },
         )
         .map_err(|e| WasmError::Wasm(e.to_string()))?;
+    // Registration runs before a plugin owns state; the imports must resolve
+    // but a plugin that tries to persist during registration gets -1.
+    linker
+        .func_wrap(
+            "lorebook",
+            "state_set",
+            |_: Caller<HostState>, _: i32, _: i32, _: i32, _: i32| -1_i32,
+        )
+        .map_err(|e| WasmError::Wasm(e.to_string()))?;
+    linker
+        .func_wrap(
+            "lorebook",
+            "state_get",
+            |_: Caller<HostState>, _: i32, _: i32, _: i32, _: i32| -1_i32,
+        )
+        .map_err(|e| WasmError::Wasm(e.to_string()))?;
     let instance = linker
         .instantiate_and_start(&mut store, &module)
         .map_err(|e| WasmError::Wasm(e.to_string()))?;
@@ -291,18 +334,31 @@ fn run(
     command: &str,
     args: &Value,
     events: &EventBus,
+    state_path: Option<&Path>,
 ) -> Result<Value, CommandError> {
     let engine = engine();
     let module =
         Module::new(&engine, wasm).map_err(|e| CommandError::Handler(format!("wasm: {e}")))?;
+    let can_persist = manifest
+        .capabilities
+        .iter()
+        .any(|capability| capability == "state.persist");
+    let state = if can_persist {
+        load_state(state_path)
+    } else {
+        std::collections::HashMap::new()
+    };
     let mut store = Store::new(
         &engine,
         HostState {
+            state,
+            state_path: state_path.map(Path::to_path_buf),
             can_register: false,
             can_emit: manifest
                 .capabilities
                 .iter()
                 .any(|capability| capability == "events.emit"),
+            can_persist,
             ..HostState::default()
         },
     );
@@ -361,6 +417,78 @@ fn run(
             },
         )
         .map_err(|e| CommandError::Handler(format!("wasm linker: {e}")))?;
+    linker
+        .func_wrap(
+            "lorebook",
+            "state_set",
+            |mut caller: Caller<HostState>,
+             key_ptr: i32,
+             key_len: i32,
+             value_ptr: i32,
+             value_len: i32|
+             -> i32 {
+                if !caller.data().can_persist || caller.data().state_path.is_none() {
+                    return -1;
+                }
+                if !(0..=256).contains(&key_len) || !(0..=65_536).contains(&value_len) {
+                    return -2;
+                }
+                let Some(memory) = memory(&mut caller) else {
+                    return -3;
+                };
+                let Some(key) = read_string(&memory, &caller, key_ptr, key_len) else {
+                    return -4;
+                };
+                let Some(value) = read_string(&memory, &caller, value_ptr, value_len) else {
+                    return -5;
+                };
+                caller.data_mut().state.insert(key, value);
+                0
+            },
+        )
+        .map_err(|e| CommandError::Handler(format!("wasm linker: {e}")))?;
+    linker
+        .func_wrap(
+            "lorebook",
+            "state_get",
+            |mut caller: Caller<HostState>,
+             key_ptr: i32,
+             key_len: i32,
+             out_ptr: i32,
+             out_cap: i32|
+             -> i32 {
+                if !caller.data().can_persist {
+                    return -1;
+                }
+                if !(0..=256).contains(&key_len) || out_ptr < 0 || out_cap < 0 {
+                    return -2;
+                }
+                let Some(memory) = memory(&mut caller) else {
+                    return -3;
+                };
+                let Some(key) = read_string(&memory, &caller, key_ptr, key_len) else {
+                    return -4;
+                };
+                let Some(value) = caller.data().state.get(&key).cloned() else {
+                    return -1;
+                };
+                let needed = 4 + value.len() as i32;
+                if needed > out_cap {
+                    return -2;
+                }
+                let mut packed = Vec::with_capacity(needed as usize);
+                packed.extend_from_slice(&(value.len() as u32).to_le_bytes());
+                packed.extend_from_slice(value.as_bytes());
+                if memory
+                    .write(&mut caller, out_ptr as usize, &packed)
+                    .is_err()
+                {
+                    return -3;
+                }
+                0
+            },
+        )
+        .map_err(|e| CommandError::Handler(format!("wasm linker: {e}")))?;
     let instance = linker
         .instantiate_and_start(&mut store, &module)
         .map_err(|e| CommandError::Handler(format!("wasm instantiate: {e}")))?;
@@ -388,6 +516,14 @@ fn run(
             ),
         )
         .map_err(|e| CommandError::Handler(format!("wasm run ({command}): {e}")))?;
+    let state_snapshot = if can_persist {
+        Some(store.data().state.clone())
+    } else {
+        None
+    };
+    if let Some(state) = state_snapshot {
+        save_state(state_path, &state);
+    }
     for (name, payload) in std::mem::take(&mut store.data_mut().events) {
         events.emit(&name, payload);
     }
@@ -440,6 +576,28 @@ fn read_packed(
         .read(store, ptr + 4, &mut bytes)
         .map_err(|e| CommandError::Handler(format!("wasm result: {e}")))?;
     Ok(bytes)
+}
+
+fn load_state(path: Option<&Path>) -> std::collections::HashMap<String, String> {
+    let Some(path) = path else {
+        return std::collections::HashMap::new();
+    };
+    std::fs::read_to_string(path)
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default()
+}
+
+fn save_state(path: Option<&Path>, state: &std::collections::HashMap<String, String>) {
+    let Some(path) = path else {
+        return;
+    };
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    if let Ok(text) = serde_json::to_string_pretty(state) {
+        let _ = std::fs::write(path, text);
+    }
 }
 
 fn memory(caller: &mut Caller<HostState>) -> Option<Memory> {

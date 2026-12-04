@@ -453,9 +453,10 @@ after the command returns. 1 test covers grant and denial; mutation removes
 the runtime check.
 
 **R5.4 — WASM host. PARTIAL 2026-12-05.** New `lorebook-wasm`: manifest
-capabilities, `commands.register` only, namespace enforcement, fuel metering,
-JSON ABI, startup scan of the plugin directory. 5 tests; mutation disables the
-capability gate. Persistent state and richer capabilities remain open.
+capabilities, namespace enforcement, fuel metering, JSON ABI, startup scan of
+the plugin directory. 7 tests; mutations disable the capability gate and the
+state reload. `state.persist` keeps a bounded key/value map in a sibling
+`*.state.json`; richer capabilities and a settings UI remain open.
 
 **R5.3 — Chains and macros. PARTIAL 2026-12-05.** `chain.run` plus persisted
 `chain.save/list/delete/run_saved` over additive `command_chains`; failures name

@@ -1,6 +1,6 @@
 # Lorebook — what is left
 
-**As of 2026-12-05.** Branch `m3-2-dedupe`, 252 workspace tests pass, clippy
+**As of 2026-12-05.** Branch `m3-2-dedupe`, 253 workspace tests pass, clippy
 clean, `svelte-check` clean, UI build succeeds. R0 is complete except the live
 webview gate; R1.1 (read-only libraries), R1.2 (extraction and covers) and R1.3
 (the book editor) are done.
@@ -124,9 +124,10 @@ direction and stage definitions; `docs/PLAN.md` owns the detail and evidence;
 
 ## R5 — Automation and plugins
 
-- [ ] WASM plugin host, deny-by-default capabilities, event bus. **Host done**
-      (`lorebook-wasm`, 6 tests); **event bus done** (`events.emit`);
-      persistent plugin state open.
+- [x] WASM plugin host, deny-by-default capabilities, event bus, persistent
+      state. `lorebook-wasm` has 7 tests; `commands.register`, `events.emit`
+      and `state.persist` are granted explicitly; state lives in a sibling
+      `*.state.json`. Richer capabilities and a settings UI remain open.
 - [ ] Action chains, undo/redo, command history, macros. **Undo/redo done**
       (SQLite sessions); **chains/macros done** (`chain.*` + `command_chains`);
       persistent history and a chain editor open.

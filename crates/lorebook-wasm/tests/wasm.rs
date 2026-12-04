@@ -154,3 +154,73 @@ fn a_plugin_with_events_emit_publishes_after_the_command() {
     commands.invoke("demo.hello", json!({})).unwrap();
     assert!(seen.lock().unwrap().is_empty(), "emit must be denied");
 }
+
+const STATE_SET_WAT: &str = r#"
+(module
+  (import "lorebook" "register" (func $register (param i32 i32 i32 i32) (result i32)))
+  (import "lorebook" "state_set" (func $set (param i32 i32 i32 i32) (result i32)))
+  (memory (export "memory") 1)
+  (data (i32.const 0) "counter")
+  (data (i32.const 16) "\"1\"")
+  (data (i32.const 32) "demo.set")
+  (data (i32.const 48) "set")
+  (data (i32.const 64) "\0b\00\00\00{\"ok\":true}")
+  (func (export "lorebook_register") (result i32)
+    i32.const 32 i32.const 8 i32.const 48 i32.const 3 call $register)
+  (func (export "lorebook_run") (param i32 i32 i32 i32) (result i32)
+    i32.const 0 i32.const 7 i32.const 16 i32.const 3 call $set drop
+    i32.const 64)
+)
+"#;
+
+const STATE_GET_WAT: &str = r#"
+(module
+  (import "lorebook" "register" (func $register (param i32 i32 i32 i32) (result i32)))
+  (import "lorebook" "state_get" (func $get (param i32 i32 i32 i32) (result i32)))
+  (memory (export "memory") 1)
+  (data (i32.const 0) "counter")
+  (data (i32.const 32) "demo.get")
+  (data (i32.const 48) "get")
+  (func (export "lorebook_register") (result i32)
+    i32.const 32 i32.const 8 i32.const 48 i32.const 3 call $register)
+  (func (export "lorebook_run") (param i32 i32 i32 i32) (result i32)
+    i32.const 0 i32.const 7 i32.const 256 i32.const 64 call $get drop
+    i32.const 256)
+)
+"#;
+
+#[test]
+fn plugin_state_survives_a_reload() {
+    let dir = tempfile::tempdir().unwrap();
+    let state_path = dir.path().join("demo.state.json");
+    let mut persist = manifest(true);
+    persist.capabilities.push("state.persist".into());
+
+    let setter = WasmPlugin::from_bytes(persist.clone(), STATE_SET_WAT.as_bytes().to_vec())
+        .unwrap()
+        .with_state_path(&state_path);
+    let kernel = Kernel::new();
+    kernel.load(Arc::new(CorePlugin)).unwrap();
+    kernel.load(Arc::new(setter)).unwrap();
+    let commands = kernel
+        .require_service::<CommandRegistry>("commands")
+        .unwrap();
+    assert_eq!(
+        commands.invoke("demo.set", json!({})).unwrap(),
+        json!({"ok": true})
+    );
+    let saved = std::fs::read_to_string(&state_path).unwrap();
+    assert!(saved.contains("counter"), "{saved}");
+
+    drop(kernel);
+    let getter = WasmPlugin::from_bytes(persist, STATE_GET_WAT.as_bytes().to_vec())
+        .unwrap()
+        .with_state_path(&state_path);
+    let kernel = Kernel::new();
+    kernel.load(Arc::new(CorePlugin)).unwrap();
+    kernel.load(Arc::new(getter)).unwrap();
+    let commands = kernel
+        .require_service::<CommandRegistry>("commands")
+        .unwrap();
+    assert_eq!(commands.invoke("demo.get", json!({})).unwrap(), json!("1"));
+}

@@ -36,8 +36,8 @@ tree, not intentions.
 
 - Branch `m3-2-dedupe`. The R1.2 extraction slice is committed with this plan
   update (2026-12-05).
-- **252 tests pass** (`cargo test --workspace`): 213 passed, 0 failed, 0
-  ignored. Kernel 9; library plugin 23; CLI 2; profile 5; OPDS 3; builtins 2; reading 1; chapters 1; conversion 1; undo 1; chains 1; WASM 5; metadata exchange 1; EPUB split/merge 1; backfill 1; book text 2; save-to-disk 1; metadata 7; scan plugin 8; template 6; scan unit 22 + integration
+- **253 tests pass** (`cargo test --workspace`): 214 passed, 0 failed, 0
+  ignored. Kernel 9; library plugin 23; CLI 2; profile 5; OPDS 3; builtins 2; reading 1; chapters 1; conversion 1; undo 1; chains 1; WASM 7; metadata exchange 1; EPUB split/merge 1; backfill 1; book text 2; save-to-disk 1; metadata 7; scan plugin 8; template 6; scan unit 22 + integration
   32; extract 9; app wiring 3; calibre interop 29; the rest are the M1-M3
   suites.
 - `cargo clippy --workspace --all-targets` is warning-free; `svelte-check` is
@@ -1465,8 +1465,21 @@ granted plugin delivers `{"n":1}`; the same module without `events.emit`
 delivers nothing. Workspace 247 passed, clippy clean. Mutation removes the
 runtime capability check and the denial assertion fails.
 
-**Still open:** persistent plugin state, a file/network capability set (none is
-granted today), plugin settings UI, and signing/untrusted-plugin policy.
+**Persistent state (2026-12-05):** `state.persist` is a third grantable
+capability. `state_set(key, value)` is bounded (256-byte key, 64 KiB value);
+`state_get(key, out, cap)` writes `[u32 length][UTF-8 value]` and returns -1
+for a missing key or -2 for a short buffer. The map is loaded from the
+plugin's sibling `*.state.json` before each invocation and written back after
+it, so a plugin can keep a counter across commands and across a reload. A
+module without the grant still links but every call returns -1.
+
+**Proof:** `cargo test -p lorebook-wasm plugin_state` → 1 passed: `demo.set`
+writes `"1"`, the plugin is dropped, a fresh `demo.get` plugin reads `"1"` from
+the same file. Workspace 253 passed, clippy clean. Mutation makes `load_state`
+return an empty map and the reload assertion fails.
+
+**Still open:** a file/network capability set (none is granted today), plugin
+settings UI, and signing/untrusted-plugin policy.
 
 ## R5.3 — EPUB merge and split (DONE 2026-12-05)
 
