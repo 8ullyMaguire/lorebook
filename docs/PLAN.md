@@ -1,8 +1,9 @@
 # Lorebook — Implementation Plan
 
-**Status:** M1-M3 **backend**, the **P0 plugin kernel**, and the **R0 custody
-wire** are built and verified, except the live webview gate. **R1 is active**;
-its read-only-library slice is done. This
+**Status:** M1-M3 **backend**, the **P0 plugin kernel**, the **R0 custody
+wire**, and **R1.1-R1.2** are built and verified, except the live webview gate.
+**R1 is active**; extraction, read-only libraries and busy-timeout handling are
+done, and the book editor is next. This
 plan is the execution contract for P0, R0
 and M1-M3; later stages get a detail section before they start. The 2026-12-05
 direction is a general, configurable Calibre replacement; see
@@ -33,16 +34,18 @@ Calibre does not have lives in additive, namespaced tables
 Verified by inspection and a test run on 2026-12-05. These are facts about the
 tree, not intentions.
 
-- Branch `m3-2-dedupe`, working tree clean after the R1.1 read-only commits
-  (2026-12-05).
-- **155 tests pass** (`cargo test --workspace`): 155 passed, 0 failed, 0
+- Branch `m3-2-dedupe`. The R1.2 extraction slice is committed with this plan
+  update (2026-12-05).
+- **168 tests pass** (`cargo test --workspace`): 168 passed, 0 failed, 0
   ignored. Kernel 9; library plugin 5; scan plugin 8; scan unit 22 + integration
-  28; app wiring 3; calibre interop 29; the rest are the M1-M3 suites.
+  32; extract 9; app wiring 3; calibre interop 29; the rest are the M1-M3
+  suites.
 - `cargo clippy --workspace --all-targets` is warning-free; `svelte-check` is
   clean and the UI production build succeeds.
 - Crates existing: `lorebook-core` (types, BLAKE3 hashing),
   `lorebook-calibre` (Calibre interop, SQL functions, additive schema),
-  `lorebook-parse` (filename parser, 33 cases), `lorebook-scan` (scan,
+  `lorebook-parse` (filename parser, 33 cases), `lorebook-extract` (embedded
+  metadata and covers), `lorebook-scan` (scan,
   dedupe, inbox, resolve, import), `lorebook-kernel` (plugin runtime, services,
   `CorePlugin`), `lorebook-library-plugin` (`lorebook.library`),
   `lorebook-scan-plugin` (`lorebook.scan`), `lorebook-interop-check`.
@@ -80,11 +83,11 @@ can walk a folder, hash files, avoid duplicates by content, mark missing files
 and record sources. `lorebook-parse` can turn a filename into title/author/
 series/index. `lorebook-scan::inbox` can store and resolve an uncertain pair.
 
-**Not yet:** embedded metadata and cover extraction; a metadata editor; search,
-templates, custom columns, providers, readers; a locate-file action. R0's
-custody path now runs from a file on disk to parsed metadata, a dedupe pair in
-the inbox, and a managed copy Calibre can open. R1-R6 in `docs/ROADMAP.md`
-cover the rest.
+**Not yet:** a metadata editor; bulk operations; search,
+templates, custom columns, providers, readers. R0's
+custody path now runs from a file on disk to embedded-or-parsed metadata, a
+dedupe pair in the inbox, and a managed copy with a cover Calibre can open.
+R1-R6 in `docs/ROADMAP.md` cover the rest.
 
 ### Verified Calibre facts this plan depends on
 
@@ -270,6 +273,70 @@ managed import with the title and author intact. Locate closed the same day:
 `locate_source` refuses a format change and, without `force`, a content-hash
 change; the UI's "locate file" action retries only after the user confirms the
 mismatch.
+
+---
+
+## R1.2 — Embedded metadata and covers (DONE 2026-12-05)
+
+**Goal:** a scanned file carries the metadata and cover inside it, not just its
+filename, and a managed import leaves a Calibre-readable cover next to the
+book.
+
+**New crate `lorebook-extract`:**
+
+- `Format` (EPUB, MOBI, AZW3, PDF, TXT, CBZ, CBR, DJVU, unknown), `sniff(path)`
+  by magic bytes with an extension tie-breaker (TXT has no magic and is
+  extension-only), and a `CAPABILITIES` table with `metadata`, `cover`, `read`
+  and `write` per format. CBR/DJVU are scan-only; EPUB/PDF/MOBI/AZW3/CBZ/TXT
+  are readable; EPUB/CBZ/TXT are writable; MOBI/AZW3/PDF metadata is read-only.
+- `ExtractedMetadata` with title, authors, series, series index, tags,
+  language, publisher, description, identifiers and an optional cover.
+- EPUB: container.xml → OPF, `dc:*`, Calibre `calibre:series` metas and EPUB3
+  `belongs-to-collection`, manifest cover (`cover-image`, `meta name=cover`,
+  guide fallback). ZIP entries via the `zip` crate, XML via `roxmltree`.
+- CBZ: `ComicInfo.xml` (title, series, number, writer, genre, publisher,
+  summary, language) and the first image as the cover.
+- MOBI/AZW3: PalmDB header, MOBI header, full name, EXTH records (100 author,
+  101 publisher, 105 subject, 201 cover offset) and the image record the cover
+  offset names.
+- PDF: `pdfinfo` for Info fields; `pdftoppm -f 1 -l 1 -singlefile -jpeg` for the
+  cover. Missing tools are warnings, not scan failures.
+- TXT: format only; the filename parser supplies the metadata.
+
+**Precedence:** embedded field wins when non-empty; the filename parser is the
+per-field fallback; the stem is the title of last resort. A scan records the
+result and never invents an author. Import writes `cover.jpg` (JPEG) or
+`cover.png` into the Calibre book directory and sets `books.has_cover = 1`;
+cover failure is reported but does not fail the import.
+
+**Verification:** crate tests build real ZIP/EPUB/CBZ/MOBI fixtures and assert
+metadata, cover bytes, sniffing and the capability matrix. Scan tests assert
+embedded metadata wins over a wrong filename; import tests assert the cover
+lands next to the managed book. Targeted commands:
+
+```
+cargo test -p lorebook-extract
+cargo test -p lorebook-scan --test scan embedded_metadata
+cargo test -p lorebook-scan --test scan cover
+```
+
+**Built and measured 2026-12-05.** `lorebook-extract` has 9 tests: EPUB
+metadata/cover, EPUB3 `belongs-to-collection`, CBZ `ComicInfo.xml` + first-image
+cover, MOBI EXTH + cover, magic-byte sniffing for PDF/CBR/DJVU, TXT's honest
+absence of a cover, the capability matrix, and a corrupt ZIP returning an error
+rather than panicking. `lorebook-scan` now has 32 integration tests, including
+embedded metadata beating a deliberately wrong filename, filename fallback when
+the OPF is empty, a managed import writing `cover.jpg` and setting
+`has_cover = 1`, and an import without a cover succeeding. Mutation check:
+forcing the filename author over the embedded one makes
+`embedded_metadata_wins_over_the_filename` fail with
+`left: "Wrong Author", right: "Embedded Author"`, then restored. Full suite:
+168 passing; clippy clean; `svelte-check` clean; UI build succeeds.
+
+Cover files are written with the extension of the embedded image
+(`cover.jpg`, `cover.png`, …), not renamed to JPEG. The extraction crate reports
+what the file contains; a conversion to a canonical `cover.jpg` is a separate,
+later decision.
 
 ---
 

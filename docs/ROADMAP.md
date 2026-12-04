@@ -2,8 +2,8 @@
 
 **Status:** direction, 2026-12-05. R0 is built except the live webview gate; the
 plugin kernel and the `lorebook.library` / `lorebook.scan` plugins are loaded by
-the Tauri shell. R1 is active: read-only libraries and busy-timeout handling are
-done. This
+the Tauri shell. R1 is active: read-only libraries, busy-timeout handling, and
+embedded metadata/cover extraction are done; the book editor is next. This
 file owns product direction and stage order. `SPECIFICATION.md` owns the data
 model and the Calibre compatibility contract; `PLAN.md` owns the per-milestone
 implementation detail. Where this roadmap and the spec disagree, this file
@@ -230,13 +230,23 @@ read-only write refusal and the busy timeout); `cargo test -p
 lorebook-library-plugin` (5) and `cargo test -p lorebook-scan-plugin` (8)
 cover the command surface.
 
+**R1.2 — Embedded metadata and covers. DONE 2026-12-05.** New crate
+`lorebook-extract`: EPUB OPF metadata and cover (Calibre `calibre:series` and
+EPUB3 `belongs-to-collection`), MOBI/AZW3 EXTH metadata and cover, PDF Info
+metadata plus a `pdftoppm` first-page cover, CBZ `ComicInfo.xml` plus first-image
+cover, and TXT filename-only. Format sniffing is by magic bytes with the
+extension as a tie-breaker; the capability matrix says CBR/DJVU are scan-only.
+Scan precedence is embedded field → filename parser → stem, with no invented
+author. A managed import writes the cover next to the book and sets
+`books.has_cover`; a missing cover or missing poppler is a warning, never a
+failed import. **Proof:** `cargo test -p lorebook-extract` (9 passing, real
+ZIP/MOBI fixtures); `cargo test -p lorebook-scan --test scan` (32 passing,
+including embedded-beats-filename, filename fallback, and cover-on-import).
+Mutation check: forcing the filename author over the embedded one fails
+`left: "Wrong Author", right: "Embedded Author"`. Full suite: 168 passing.
+
 **Remaining R1:**
 
-- **Extraction crate.** New `lorebook-extract`: embedded metadata and covers
-  for EPUB, MOBI/AZW3, PDF, CBZ (ComicInfo.xml) and TXT; format sniffing by
-  content, not only extension. A capability matrix covers EPUB, MOBI/AZW3, PDF,
-  TXT, CBZ/CBR and DJVU with extract/cover/read/write state; CBR and DJVU are
-  scan-only until a reader lands.
 - **Book editor.** Title, authors, series and index, tags, publisher,
   languages, identifiers, comments, cover; validation and conflict handling.
 - **Bulk operations.** Multi-select, bulk edit of series/tags/publisher/

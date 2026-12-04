@@ -1,0 +1,16 @@
+[package]
+name = "lorebook-extract"
+description = "Embedded metadata and cover extraction for ebook files"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+roxmltree.workspace = true
+thiserror.workspace = true
+zip.workspace = true
+
+[dev-dependencies]
+tempfile = "3"

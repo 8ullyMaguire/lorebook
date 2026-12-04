@@ -1,8 +1,9 @@
 # Lorebook — what is left
 
-**As of 2026-12-05.** Branch `m3-2-dedupe`, 155 workspace tests pass, clippy
+**As of 2026-12-05.** Branch `m3-2-dedupe`, 168 workspace tests pass, clippy
 clean, `svelte-check` clean, UI build succeeds. R0 is complete except the live
-webview gate; R1.1 (read-only libraries) is done.
+webview gate; R1.1 (read-only libraries) and R1.2 (extraction and covers) are
+done.
 
 This file is the execution checklist, not the design. `docs/ROADMAP.md` owns the
 direction and stage definitions; `docs/PLAN.md` owns the detail and evidence;
@@ -20,13 +21,15 @@ direction and stage definitions; `docs/PLAN.md` owns the detail and evidence;
 
 ## R1 — General library foundation (active)
 
-- [ ] **Extraction crate (`lorebook-extract`).** EPUB OPF metadata and cover;
+- [x] **Extraction crate (`lorebook-extract`).** EPUB OPF metadata and cover;
       MOBI/AZW3 EXTH metadata and cover; PDF Info metadata and a poppler
       (`pdftoppm`) cover; CBZ `ComicInfo.xml` and first-image cover; TXT
       filename-only. Content sniffing by magic bytes, not only extension.
       Capability matrix for EPUB, MOBI/AZW3, PDF, TXT, CBZ/CBR, DJVU.
       Wire into scan/import: embedded metadata first, filename fallback;
       cover copied as `cover.jpg`; no half-written files.
+      Done 2026-12-05: `lorebook-extract` 9 tests; scan integration 32;
+      full suite 168; mutation check fails on filename-over-embedded author.
 - [ ] **Book editor.** Title, authors, series + index, tags, publisher,
       languages, identifiers, comments, cover. Validation, conflict handling,
       transactional write, `metadata_dirtied`. Every action a command.

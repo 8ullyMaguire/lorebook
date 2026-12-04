@@ -609,6 +609,107 @@ pub fn link_author(conn: &Connection, book: i64, author: i64) -> Result<()> {
     Ok(())
 }
 
+/// Find or create a publisher, returning its id.
+///
+/// Calibre's `books_publishers_link` is `UNIQUE(book)`: one publisher per book.
+/// This finds or creates the row and leaves the replacement decision to the
+/// caller, which can delete the old link first.
+pub fn ensure_publisher(conn: &Connection, name: &str) -> Result<i64> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(CalibreError::Invalid("publisher name is empty".into()));
+    }
+    if let Some(id) = conn
+        .query_row(
+            "SELECT id FROM publishers WHERE name = ?1",
+            params![name],
+            |r| r.get::<_, i64>(0),
+        )
+        .optional()
+        .map_err(|e| CalibreError::Sql(format!("find publisher: {e}")))?
+    {
+        return Ok(id);
+    }
+    conn.execute(
+        "INSERT INTO publishers (name, sort, link) VALUES (?1, ?2, '')",
+        params![name, name],
+    )
+    .map_err(|e| CalibreError::Sql(format!("insert publisher: {e}")))?;
+    Ok(conn.last_insert_rowid())
+}
+
+/// Set a book's publisher, replacing any existing one.
+pub fn link_publisher(conn: &Connection, book: i64, publisher: i64) -> Result<()> {
+    conn.execute(
+        "DELETE FROM books_publishers_link WHERE book = ?1",
+        params![book],
+    )
+    .map_err(|e| CalibreError::Sql(format!("clear publisher: {e}")))?;
+    conn.execute(
+        "INSERT INTO books_publishers_link (book, publisher) VALUES (?1, ?2)",
+        params![book, publisher],
+    )
+    .map_err(|e| CalibreError::Sql(format!("link publisher: {e}")))?;
+    Ok(())
+}
+
+/// Find or create a language, returning its id. Calibre stores the code in
+/// `languages.lang_code` (`en`, `fr`, `en-US`) and keys it with `UNIQUE`.
+pub fn ensure_language(conn: &Connection, code: &str) -> Result<i64> {
+    let code = code.trim();
+    if code.is_empty() {
+        return Err(CalibreError::Invalid("language code is empty".into()));
+    }
+    if let Some(id) = conn
+        .query_row(
+            "SELECT id FROM languages WHERE lang_code = ?1",
+            params![code],
+            |r| r.get::<_, i64>(0),
+        )
+        .optional()
+        .map_err(|e| CalibreError::Sql(format!("find language: {e}")))?
+    {
+        return Ok(id);
+    }
+    conn.execute(
+        "INSERT INTO languages (lang_code, link) VALUES (?1, '')",
+        params![code],
+    )
+    .map_err(|e| CalibreError::Sql(format!("insert language: {e}")))?;
+    Ok(conn.last_insert_rowid())
+}
+
+/// Link a book to a language. `item_order` keeps a book's languages ordered;
+/// the first language is 0, a second is 1.
+pub fn link_language(conn: &Connection, book: i64, language: i64) -> Result<()> {
+    let order: i64 = conn
+        .query_row(
+            "SELECT COALESCE(MAX(item_order) + 1, 0) FROM books_languages_link WHERE book = ?1",
+            params![book],
+            |r| r.get(0),
+        )
+        .map_err(|e| CalibreError::Sql(format!("language order: {e}")))?;
+    conn.execute(
+        "INSERT OR IGNORE INTO books_languages_link (book, lang_code, item_order)
+         VALUES (?1, ?2, ?3)",
+        params![book, language, order],
+    )
+    .map_err(|e| CalibreError::Sql(format!("link language: {e}")))?;
+    Ok(())
+}
+
+/// Set a book's description. Calibre keeps one comment per book
+/// (`comments.book` is `UNIQUE`), so this replaces rather than appends.
+pub fn set_comment(conn: &Connection, book: i64, text: &str) -> Result<()> {
+    conn.execute(
+        "INSERT INTO comments (book, text) VALUES (?1, ?2)
+         ON CONFLICT(book) DO UPDATE SET text = excluded.text",
+        params![book, text],
+    )
+    .map_err(|e| CalibreError::Sql(format!("set comment: {e}")))?;
+    Ok(())
+}
+
 /// Find or create a tag.
 pub fn ensure_tag(conn: &Connection, name: &str) -> Result<i64> {
     let name = name.trim();

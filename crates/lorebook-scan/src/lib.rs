@@ -140,6 +140,9 @@ pub struct ScanReport {
     /// New duplicate pairs sent to the inbox this scan. A pair already in the
     /// inbox, or already answered, is not proposed again.
     pub inbox_proposed: usize,
+    /// Files that were recorded but whose embedded metadata or cover could not
+    /// be read. A warning never fails the scan.
+    pub warnings: Vec<(PathBuf, String)>,
 }
 
 /// Scans `root` and records what it finds.
@@ -348,21 +351,24 @@ fn record_file(conn: &Connection, path: &Path, report: &mut ScanReport) -> Resul
         return Ok(());
     }
 
-    // A genuinely new book. The filename is the only metadata a scan has, so
-    // parse it with the same parser Calibre's save template is measured
-    // against. A title the parser cannot improve on is the stem; an author or
-    // series it does find is attached below.
+    // A genuinely new book. The file is the first source: read what it says,
+    // then fall back to the filename parser, then the stem. An embedded field
+    // wins as a whole field; a missing title is not filled by a filename that
+    // disagrees with an embedded author.
     let parsed = lorebook_parse::parse(&path.to_string_lossy());
+    let embedded = embedded_metadata(path, report);
     let fallback = path
         .file_stem()
         .and_then(|s| s.to_str())
         .unwrap_or("Untitled")
         .to_string();
-    let title = if parsed.title.is_empty() {
-        fallback
-    } else {
-        parsed.title.clone()
-    };
+    let title = embedded
+        .title
+        .clone()
+        .filter(|t| !t.trim().is_empty())
+        .or_else(|| Some(parsed.title.clone()).filter(|t| !t.trim().is_empty()))
+        .unwrap_or(fallback);
+    let effective = EffectiveMetadata::choose(&embedded, &parsed);
 
     let book: i64 = conn
         .query_row(
@@ -374,7 +380,7 @@ fn record_file(conn: &Connection, path: &Path, report: &mut ScanReport) -> Resul
         )
         .map_err(|e| ScanError::Sql(e.to_string()))?;
 
-    apply_parsed_metadata(conn, book, &parsed)?;
+    apply_metadata(conn, book, &embedded, &effective)?;
 
     conn.execute(
         "INSERT INTO data (book, format, uncompressed_size, name)
@@ -405,31 +411,97 @@ fn record_file(conn: &Connection, path: &Path, report: &mut ScanReport) -> Resul
     Ok(())
 }
 
-/// Attach the author, series and tags a filename parser found.
+/// The fields where a filename may fill in for a file that says nothing.
 ///
-/// A scan adds a book before this runs. Each field is independent: an author
-/// that fails to insert must not prevent a series from being recorded, and a
-/// missing series must not roll back the book. The caller already has a book
-/// row and a source row by then, so the book remains usable if one optional
-/// field is unavailable.
-fn apply_parsed_metadata(
+/// Kept separate from the embedded record so a missing field can fall back
+/// without mixing a filename's author into a file's own series, or vice versa.
+struct EffectiveMetadata {
+    authors: Vec<String>,
+    series: Option<String>,
+    series_index: Option<f64>,
+    tags: Vec<String>,
+}
+
+impl EffectiveMetadata {
+    fn choose(
+        embedded: &lorebook_extract::ExtractedMetadata,
+        parsed: &lorebook_parse::ParsedName,
+    ) -> Self {
+        let authors = if embedded.authors.is_empty() {
+            parsed.author.iter().cloned().collect()
+        } else {
+            embedded.authors.clone()
+        };
+        let (series, series_index) = if embedded.series.is_some() {
+            (embedded.series.clone(), embedded.series_index)
+        } else {
+            (parsed.series.clone(), parsed.series_index)
+        };
+        let tags = if embedded.tags.is_empty() {
+            parsed.tags.clone()
+        } else {
+            embedded.tags.clone()
+        };
+        EffectiveMetadata {
+            authors,
+            series,
+            series_index,
+            tags,
+        }
+    }
+}
+
+/// Read embedded metadata without ever failing the scan.
+///
+/// CBR, DJVU and unknown files have no reader yet; that is expected and not a
+/// warning. TXT's "nothing is embedded" notice is also not repeated per file,
+/// because a library of plain text would otherwise produce one warning per book.
+fn embedded_metadata(path: &Path, report: &mut ScanReport) -> lorebook_extract::ExtractedMetadata {
+    match lorebook_extract::extract(path) {
+        Ok(found) => {
+            if found.format != lorebook_extract::Format::Txt {
+                for warning in found.warnings {
+                    report.warnings.push((path.to_path_buf(), warning));
+                }
+            }
+            found.metadata
+        }
+        Err(lorebook_extract::ExtractError::Unsupported(_)) => {
+            lorebook_extract::ExtractedMetadata::default()
+        }
+        Err(error) => {
+            report
+                .warnings
+                .push((path.to_path_buf(), format!("embedded metadata: {error}")));
+            lorebook_extract::ExtractedMetadata::default()
+        }
+    }
+}
+
+/// Attach the author, series, tags and extended fields chosen for a book.
+///
+/// Each field is independent: an author that fails to insert must not prevent
+/// a series from being recorded, and a missing series must not roll back the
+/// book. The caller already has a book row and a source row by then, so the
+/// book remains usable if one optional field is unavailable.
+fn apply_metadata(
     conn: &Connection,
     book: i64,
-    parsed: &lorebook_parse::ParsedName,
+    embedded: &lorebook_extract::ExtractedMetadata,
+    effective: &EffectiveMetadata,
 ) -> Result<()> {
-    if let Some(author) = parsed
-        .author
-        .as_deref()
-        .map(str::trim)
-        .filter(|a| !a.is_empty())
-    {
+    for author in &effective.authors {
+        let author = author.trim();
+        if author.is_empty() {
+            continue;
+        }
         let author_id = lorebook_calibre::ensure_author(conn, author)
             .map_err(|e| ScanError::Sql(e.to_string()))?;
         lorebook_calibre::link_author(conn, book, author_id)
             .map_err(|e| ScanError::Sql(e.to_string()))?;
     }
 
-    if let Some(series) = parsed
+    if let Some(series) = effective
         .series
         .as_deref()
         .map(str::trim)
@@ -441,7 +513,7 @@ fn apply_parsed_metadata(
             params![book, series_id],
         )
         .map_err(|e| ScanError::Sql(e.to_string()))?;
-        if let Some(index) = parsed.series_index {
+        if let Some(index) = effective.series_index {
             conn.execute(
                 "UPDATE books SET series_index = ?2 WHERE id = ?1",
                 params![book, index],
@@ -450,10 +522,53 @@ fn apply_parsed_metadata(
         }
     }
 
-    for tag in &parsed.tags {
+    for tag in &effective.tags {
+        let tag = tag.trim();
+        if tag.is_empty() {
+            continue;
+        }
         let tag_id =
             lorebook_calibre::ensure_tag(conn, tag).map_err(|e| ScanError::Sql(e.to_string()))?;
         lorebook_calibre::link_tag(conn, book, tag_id)
+            .map_err(|e| ScanError::Sql(e.to_string()))?;
+    }
+
+    if let Some(language) = embedded
+        .language
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        let id = lorebook_calibre::ensure_language(conn, language)
+            .map_err(|e| ScanError::Sql(e.to_string()))?;
+        lorebook_calibre::link_language(conn, book, id)
+            .map_err(|e| ScanError::Sql(e.to_string()))?;
+    }
+
+    if let Some(publisher) = embedded
+        .publisher
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        let id = lorebook_calibre::ensure_publisher(conn, publisher)
+            .map_err(|e| ScanError::Sql(e.to_string()))?;
+        lorebook_calibre::link_publisher(conn, book, id)
+            .map_err(|e| ScanError::Sql(e.to_string()))?;
+    }
+
+    if let Some(description) = embedded
+        .description
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        lorebook_calibre::set_comment(conn, book, description)
+            .map_err(|e| ScanError::Sql(e.to_string()))?;
+    }
+
+    for (scheme, value) in &embedded.identifiers {
+        lorebook_calibre::add_identifier(conn, book, scheme, value)
             .map_err(|e| ScanError::Sql(e.to_string()))?;
     }
 
@@ -809,6 +924,8 @@ pub struct ImportOutcome {
     pub path: PathBuf,
     /// `books.path`, relative to the library root.
     pub book_path: Option<String>,
+    /// Non-fatal problems, e.g. a cover that could not be written.
+    pub warnings: Vec<String>,
 }
 
 /// Import one scanned source into the library, choosing how the file is held.
@@ -867,6 +984,7 @@ pub fn import_source(
                 })
                 .optional()
                 .map_err(|e| ScanError::Sql(e.to_string()))?,
+            warnings: Vec::new(),
         });
     }
 
@@ -945,6 +1063,7 @@ pub fn import_source(
     )
     .map_err(|e| ScanError::Sql(e.to_string()))?;
     lorebook_calibre::mark_dirty(conn, book).map_err(|e| ScanError::Sql(e.to_string()))?;
+    let warnings = write_cover(conn, book, &book_dir, &src, &dest);
 
     Ok(ImportOutcome {
         book,
@@ -952,7 +1071,51 @@ pub fn import_source(
         kind: kind.to_string(),
         path: dest,
         book_path: Some(book_path),
+        warnings,
     })
+}
+
+/// Write the cover next to the imported book and mark `books.has_cover`.
+///
+/// A cover is a convenience, not the book. A file that has no cover, or a
+/// cover that cannot be written, leaves the import successful and returns a
+/// warning; failing the import would strand a perfectly good book file.
+fn write_cover(
+    conn: &Connection,
+    book: i64,
+    book_dir: &Path,
+    source: &Path,
+    dest: &Path,
+) -> Vec<String> {
+    let extraction = lorebook_extract::extract(source).or_else(|_| lorebook_extract::extract(dest));
+    let cover = match extraction {
+        Ok(found) => found.metadata.cover,
+        Err(lorebook_extract::ExtractError::Unsupported(_)) => None,
+        Err(error) => return vec![format!("cover: {error}")],
+    };
+    let Some(cover) = cover else {
+        return Vec::new();
+    };
+
+    let cover_path = book_dir.join(format!("cover.{}", cover.extension));
+    let tmp = cover_path.with_extension(format!("{}.tmp", cover.extension));
+    if let Err(error) = fs::write(&tmp, &cover.bytes) {
+        return vec![format!("write {}: {error}", tmp.display())];
+    }
+    if let Err(error) = fs::rename(&tmp, &cover_path) {
+        let _ = fs::remove_file(&tmp);
+        return vec![format!("rename {}: {error}", cover_path.display())];
+    }
+    if let Err(error) = conn.execute(
+        "UPDATE books SET has_cover = 1, last_modified = CURRENT_TIMESTAMP WHERE id = ?1",
+        params![book],
+    ) {
+        return vec![format!("has_cover: {error}")];
+    }
+    if let Err(error) = lorebook_calibre::mark_dirty(conn, book) {
+        return vec![format!("mark dirty: {error}")];
+    }
+    Vec::new()
 }
 
 /// Import every usable source of one book. A book with two formats imports

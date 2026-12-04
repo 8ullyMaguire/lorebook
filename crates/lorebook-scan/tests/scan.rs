@@ -6,6 +6,7 @@
 //! would pass against a schema the app never actually writes to.
 
 use std::fs;
+use std::io::Write;
 use std::path::PathBuf;
 
 use lorebook_calibre as cal;
@@ -15,6 +16,8 @@ use lorebook_scan::{
     ScanReport, ScanRoot,
 };
 use rusqlite::Connection;
+use zip::write::SimpleFileOptions;
+use zip::ZipWriter;
 
 /// A uniquely named temp directory, created once and never removed.
 ///
@@ -60,6 +63,33 @@ impl Fixture {
             path: self.root.clone(),
             recursive,
         }
+    }
+
+    /// A real EPUB: ZIP container, container.xml, OPF, optional cover image.
+    fn epub(&self, name: &str, opf: &str, cover: Option<&[u8]>) -> PathBuf {
+        let path = self.root.join(name);
+        let file = fs::File::create(&path).expect("create epub");
+        let mut zip = ZipWriter::new(file);
+        let write = |zip: &mut ZipWriter<fs::File>, entry: &str, bytes: &[u8]| {
+            zip.start_file(entry, SimpleFileOptions::default())
+                .expect("start entry");
+            zip.write_all(bytes).expect("write entry");
+        };
+        write(&mut zip, "mimetype", b"application/epub+zip");
+        write(
+            &mut zip,
+            "META-INF/container.xml",
+            br#"<?xml version="1.0"?>
+<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+  <rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles>
+</container>"#,
+        );
+        write(&mut zip, "OEBPS/content.opf", opf.as_bytes());
+        if let Some(bytes) = cover {
+            write(&mut zip, "OEBPS/cover.jpg", bytes);
+        }
+        zip.finish().expect("finish epub");
+        path
     }
 }
 
@@ -882,4 +912,162 @@ fn locating_a_different_format_is_refused() {
     let pdf = fx.file("shelf/Author - Missing.pdf", b"%PDF-1.7 not an epub");
     let err = locate_source(&conn, source, &pdf, true).expect_err("must refuse");
     assert!(matches!(err, ScanError::FormatMismatch { .. }), "{err:?}");
+}
+
+// ---------------------------------------------------------------------------
+// R1.2: the file is the first source of metadata, and import writes the cover
+// ---------------------------------------------------------------------------
+
+const COVER_JPEG: &[u8] =
+    b"\xFF\xD8\xFF\xE0\x00\x10JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00\xFF\xD9";
+
+fn embedded_opf(title: &str, author: &str, series: &str) -> String {
+    format!(
+        r#"<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" xmlns:opf="http://www.idpf.org/2007/opf" version="3.0">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:title>{title}</dc:title>
+    <dc:creator>{author}</dc:creator>
+    <dc:language>fr</dc:language>
+    <dc:publisher>Embedded Press</dc:publisher>
+    <dc:description>Embedded description.</dc:description>
+    <dc:subject>Embedded Tag</dc:subject>
+    <dc:identifier opf:scheme="ISBN">9781234567890</dc:identifier>
+    <meta name="calibre:series" content="{series}"/>
+    <meta name="calibre:series_index" content="7"/>
+    <meta name="cover" content="cover-img"/>
+  </metadata>
+  <manifest><item id="cover-img" href="cover.jpg" media-type="image/jpeg" properties="cover-image"/></manifest>
+</package>"#
+    )
+}
+
+#[test]
+fn embedded_metadata_wins_over_the_filename() {
+    let fx = Fixture::new("embedded-wins");
+    let opf = embedded_opf("Embedded Title", "Embedded Author", "Embedded Series");
+    fx.epub("Wrong Author - Wrong Title.epub", &opf, Some(COVER_JPEG));
+    let conn = fx.library();
+
+    scan(&conn, &fx.scan_root(true), &ScanOptions::default()).expect("scan");
+
+    let (title, author, series, index): (String, String, String, f64) = conn
+        .query_row(
+            "SELECT b.title, a.name, s.name, b.series_index
+             FROM books b
+             JOIN books_authors_link l ON l.book = b.id
+             JOIN authors a ON a.id = l.author
+             JOIN books_series_link sl ON sl.book = b.id
+             JOIN series s ON s.id = sl.series",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )
+        .expect("embedded metadata");
+    assert_eq!(title, "Embedded Title");
+    assert_eq!(author, "Embedded Author");
+    assert_eq!(series, "Embedded Series");
+    assert_eq!(index, 7.0);
+
+    let (publisher, language, comment, identifier): (String, String, String, String) = conn
+        .query_row(
+            "SELECT p.name, la.lang_code, c.text, i.val
+             FROM books b
+             JOIN books_publishers_link pl ON pl.book = b.id
+             JOIN publishers p ON p.id = pl.publisher
+             JOIN books_languages_link ll ON ll.book = b.id
+             JOIN languages la ON la.id = ll.lang_code
+             JOIN comments c ON c.book = b.id
+             JOIN identifiers i ON i.book = b.id AND i.type = 'isbn'",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )
+        .expect("extended embedded metadata");
+    assert_eq!(publisher, "Embedded Press");
+    assert_eq!(language, "fr");
+    assert_eq!(comment, "Embedded description.");
+    assert_eq!(identifier, "9781234567890");
+
+    let tags: Vec<String> = {
+        let mut stmt = conn
+            .prepare("SELECT t.name FROM books_tags_link l JOIN tags t ON t.id = l.tag")
+            .expect("prepare tags");
+        let rows = stmt.query_map([], |r| r.get(0)).expect("query tags");
+        rows.map(|r| r.expect("tag")).collect()
+    };
+    assert_eq!(tags, vec!["Embedded Tag".to_string()]);
+}
+
+#[test]
+fn an_epub_without_embedded_fields_falls_back_to_the_filename() {
+    let fx = Fixture::new("embedded-fallback");
+    let opf = r#"<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/"/>
+  <manifest/>
+</package>"#;
+    fx.epub("File Author - File Title.epub", opf, None);
+    let conn = fx.library();
+
+    scan(&conn, &fx.scan_root(true), &ScanOptions::default()).expect("scan");
+
+    let (title, author): (String, String) = conn
+        .query_row(
+            "SELECT b.title, a.name FROM books b
+             JOIN books_authors_link l ON l.book = b.id
+             JOIN authors a ON a.id = l.author",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .expect("filename fallback");
+    assert_eq!(title, "File Title");
+    assert_eq!(author, "File Author");
+}
+
+#[test]
+fn a_managed_import_writes_the_cover_into_the_book_directory() {
+    let fx = Fixture::new("import-cover");
+    let opf = embedded_opf("Covered Title", "Covered Author", "Covered Series");
+    fx.epub("Covered.epub", &opf, Some(COVER_JPEG));
+    let conn = fx.library();
+    scan(&conn, &fx.scan_root(true), &ScanOptions::default()).expect("scan");
+    let source: i64 = conn
+        .query_row("SELECT id FROM book_sources", [], |r| r.get(0))
+        .expect("source");
+
+    let outcome = import_source(&conn, source, &fx.root, ImportMode::Managed).expect("import");
+    let book_dir = outcome.path.parent().expect("book dir");
+    let cover_path = book_dir.join("cover.jpg");
+    assert!(cover_path.exists(), "cover.jpg is next to the book");
+    assert_eq!(fs::read(&cover_path).expect("read cover"), COVER_JPEG);
+
+    let (has_cover, path): (i64, String) = conn
+        .query_row("SELECT has_cover, path FROM books", [], |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })
+        .expect("books row");
+    assert_eq!(has_cover, 1);
+    assert_eq!(path, "Covered Author/Covered Title (1)");
+}
+
+#[test]
+fn an_import_without_an_embedded_cover_still_succeeds() {
+    let fx = Fixture::new("import-no-cover");
+    let opf = r#"<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Bare</dc:title></metadata>
+  <manifest/>
+</package>"#;
+    fx.epub("Bare.epub", opf, None);
+    let conn = fx.library();
+    scan(&conn, &fx.scan_root(true), &ScanOptions::default()).expect("scan");
+    let source: i64 = conn
+        .query_row("SELECT id FROM book_sources", [], |r| r.get(0))
+        .expect("source");
+
+    let outcome = import_source(&conn, source, &fx.root, ImportMode::Managed).expect("import");
+    assert!(!outcome.path.parent().unwrap().join("cover.jpg").exists());
+    let has_cover: i64 = conn
+        .query_row("SELECT has_cover FROM books", [], |r| r.get(0))
+        .expect("has_cover");
+    assert_eq!(has_cover, 0);
 }

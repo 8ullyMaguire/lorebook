@@ -160,6 +160,9 @@
           <p class="report">
             Last scan: {inbox.report.added} added, {inbox.report.updated} updated,
             {inbox.report.missing} missing, {inbox.report.inboxProposed} proposed.
+            {#if inbox.report.warnings.length > 0}
+              <span class="badge">{inbox.report.warnings.length} metadata warnings</span>
+            {/if}
           </p>
         {/if}
 

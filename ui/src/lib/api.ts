@@ -73,6 +73,7 @@ export interface ScanReport {
   errors: [string, string][];
   skippedSymlinks: string[];
   inboxProposed: number;
+  warnings: [string, string][];
 }
 
 /** A pair the scan believes may be one work. */
@@ -172,6 +173,7 @@ export interface ImportOutcome {
   kind: string;
   path: string;
   bookPath: string | null;
+  warnings: string[];
 }
 
 export function importBook(book: number, mode: ImportMode = 'managed'): Promise<ImportOutcome[]> {
