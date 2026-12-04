@@ -2123,6 +2123,7 @@ name = "lorebook-extract"
 version = "0.1.0"
 dependencies = [
  "roxmltree",
+ "serde",
  "tempfile",
  "thiserror 2.0.21",
  "zip",
@@ -2154,6 +2155,7 @@ dependencies = [
  "dirs",
  "lorebook-calibre",
  "lorebook-core",
+ "lorebook-extract",
  "lorebook-kernel",
  "lorebook-metadata",
  "lorebook-profile",

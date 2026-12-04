@@ -234,6 +234,50 @@ fn bulk_update_books(
     )
 }
 
+/// Read an EPUB's spine documents.
+#[tauri::command]
+fn book_chapters(book: i64, state: State<AppState>) -> IpcResult<serde_json::Value> {
+    invoke(&state, "book.chapters", serde_json::json!({ "book": book }))
+}
+
+/// A reading position for one book/format/device.
+#[tauri::command]
+fn get_reading_state(
+    book: i64,
+    format: String,
+    device: String,
+    state: State<AppState>,
+) -> IpcResult<serde_json::Value> {
+    invoke(
+        &state,
+        "reading.get",
+        serde_json::json!({ "book": book, "format": format, "device": device }),
+    )
+}
+
+/// Record a reading position.
+#[tauri::command]
+fn set_reading_state(
+    book: i64,
+    format: String,
+    device: String,
+    cfi: Option<String>,
+    pos_frac: f64,
+    state: State<AppState>,
+) -> IpcResult<serde_json::Value> {
+    invoke(
+        &state,
+        "reading.set",
+        serde_json::json!({
+            "book": book,
+            "format": format,
+            "device": device,
+            "cfi": cfi.unwrap_or_default(),
+            "posFrac": pos_frac,
+        }),
+    )
+}
+
 /// The merged global and library profile.
 #[tauri::command]
 fn load_profile(state: State<AppState>) -> IpcResult<serde_json::Value> {
@@ -570,6 +614,9 @@ pub fn run() {
             update_book,
             bulk_update_books,
             set_book_cover,
+            book_chapters,
+            get_reading_state,
+            set_reading_state,
             load_profile,
             export_profile,
             recent_libraries,

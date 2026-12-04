@@ -379,3 +379,15 @@ fn page_counts_come_from_the_spine_and_the_comic_container() {
         Err(ExtractError::Unsupported(Format::Txt))
     ));
 }
+
+#[test]
+fn epub_chapters_follow_spine_order() {
+    let fx = Fixture::new("chapters");
+    let path = epub(&fx, "book.epub");
+    let chapters = lorebook_extract::epub_chapters(&path).unwrap();
+    assert_eq!(chapters.len(), 1);
+    assert_eq!(chapters[0].index, 0);
+    assert_eq!(chapters[0].href, "OEBPS/chapter.xhtml");
+    assert_eq!(chapters[0].title, "Chapter 1");
+    assert!(chapters[0].html.contains("text"));
+}

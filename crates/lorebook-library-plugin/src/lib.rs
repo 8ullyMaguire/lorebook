@@ -129,6 +129,8 @@ pub enum LibraryError {
     Poisoned,
     #[error("profile: {0}")]
     Profile(String),
+    #[error("{0}")]
+    Unsupported(String),
 }
 
 /// The open library, owned by the plugin. A caller gets the service and runs a
@@ -393,6 +395,44 @@ impl LibraryService {
         })
     }
 
+    pub fn chapters(&self, book: i64) -> Result<Vec<lorebook_extract::Chapter>, LibraryError> {
+        let sources =
+            self.with_library(|library| lorebook_calibre::list_sources(library.conn(), book))?;
+        let source = sources
+            .iter()
+            .find(|source| source.format.eq_ignore_ascii_case("epub") && source.state.is_usable())
+            .ok_or_else(|| LibraryError::Unsupported("book has no readable EPUB".into()))?;
+        lorebook_extract::epub_chapters(Path::new(&source.path))
+            .map_err(|e| LibraryError::Unsupported(e.to_string()))
+    }
+
+    pub fn reading_state(
+        &self,
+        book: i64,
+        format: &str,
+        device: &str,
+    ) -> Result<Option<lorebook_calibre::ReadingState>, LibraryError> {
+        self.with_library(|library| {
+            lorebook_calibre::get_reading_state(library.conn(), book, format, device)
+        })
+    }
+
+    pub fn set_reading_state(
+        &self,
+        book: i64,
+        format: &str,
+        device: &str,
+        cfi: &str,
+        pos_frac: f64,
+    ) -> Result<lorebook_calibre::ReadingState, LibraryError> {
+        if self.is_read_only()? {
+            return Err(LibraryError::ReadOnly);
+        }
+        self.with_library(|library| {
+            lorebook_calibre::set_reading_state(library.conn(), book, format, device, cfi, pos_frac)
+        })
+    }
+
     pub fn profile(&self) -> Result<lorebook_profile::Profile, LibraryError> {
         let path = self.path()?.ok_or(LibraryError::NoLibrary)?;
         lorebook_profile::load_for(Path::new(&path))
@@ -606,6 +646,83 @@ impl Plugin for LibraryPlugin {
         let library = ctx.require::<LibraryService>("library")?;
         let metadata = ctx.require::<MetadataService>("metadata")?;
         let events = ctx.require::<EventBus>("events")?;
+
+        register(
+            ctx,
+            CommandSpec::new("book.chapters", "Read an EPUB's spine documents").arg("book", true),
+            {
+                let library = library.clone();
+                move |invocation| {
+                    let book = arg_i64(&invocation, "book")?;
+                    let chapters = library.chapters(book).map_err(command_error)?;
+                    serde_json::to_value(chapters)
+                        .map_err(|e| CommandError::Handler(format!("chapters: {e}")))
+                }
+            },
+        )?;
+
+        register(
+            ctx,
+            CommandSpec::new(
+                "reading.get",
+                "Read the position for a book, format and device",
+            )
+            .arg("book", true)
+            .arg("format", true)
+            .arg("device", true),
+            {
+                let library = library.clone();
+                move |invocation| {
+                    let book = arg_i64(&invocation, "book")?;
+                    let format = arg_string(&invocation, "format")?;
+                    let device = arg_string(&invocation, "device")?;
+                    let state = library
+                        .reading_state(book, &format, &device)
+                        .map_err(command_error)?;
+                    serde_json::to_value(state)
+                        .map_err(|e| CommandError::Handler(format!("reading state: {e}")))
+                }
+            },
+        )?;
+
+        register(
+            ctx,
+            CommandSpec::new(
+                "reading.set",
+                "Record a position for a book, format and device",
+            )
+            .arg("book", true)
+            .arg("format", true)
+            .arg("device", true)
+            .arg("cfi", false)
+            .arg("posFrac", true),
+            {
+                let library = library.clone();
+                move |invocation| {
+                    let book = arg_i64(&invocation, "book")?;
+                    let format = arg_string(&invocation, "format")?;
+                    let device = arg_string(&invocation, "device")?;
+                    let cfi = invocation
+                        .args
+                        .get("cfi")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_string();
+                    let pos_frac = invocation
+                        .args
+                        .get("posFrac")
+                        .and_then(Value::as_f64)
+                        .ok_or_else(|| {
+                            CommandError::InvalidArgs("posFrac must be a number".into())
+                        })?;
+                    let state = library
+                        .set_reading_state(book, &format, &device, &cfi, pos_frac)
+                        .map_err(command_error)?;
+                    serde_json::to_value(state)
+                        .map_err(|e| CommandError::Handler(format!("reading state: {e}")))
+                }
+            },
+        )?;
 
         register(
             ctx,

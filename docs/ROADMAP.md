@@ -457,7 +457,12 @@ waiting for a release.
 without consent; a chain runs on a selection and on an event; undo restores the
 pre-change metadata; the run log explains a half-failed chain.
 
-### R6 — Reading and ecosystem
+#**R6.1 — Reader and progress. PARTIAL 2026-12-05.** `reading_state` read/write
+functions + commands; `epub_chapters` + `book.chapters`; sandboxed reader modal
+with per-device fraction. 3 tests + 1 extended assertion; mutation removes the
+upsert. CFI positions, assets, AZW3/MOBI and list progress remain open.
+
+## R6 — Reading and ecosystem
 
 **Outcome:** reading and sharing are possible without leaving the ecosystem,
 and the optional network features are opt-in.

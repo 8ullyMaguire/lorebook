@@ -36,8 +36,8 @@ tree, not intentions.
 
 - Branch `m3-2-dedupe`. The R1.2 extraction slice is committed with this plan
   update (2026-12-05).
-- **228 tests pass** (`cargo test --workspace`): 213 passed, 0 failed, 0
-  ignored. Kernel 9; library plugin 23; CLI 2; profile 5; OPDS 3; builtins 2; metadata 7; scan plugin 8; template 6; scan unit 22 + integration
+- **231 tests pass** (`cargo test --workspace`): 213 passed, 0 failed, 0
+  ignored. Kernel 9; library plugin 23; CLI 2; profile 5; OPDS 3; builtins 2; reading 1; chapters 1; metadata 7; scan plugin 8; template 6; scan unit 22 + integration
   32; extract 9; app wiring 3; calibre interop 29; the rest are the M1-M3
   suites.
 - `cargo clippy --workspace --all-targets` is warning-free; `svelte-check` is
@@ -1352,3 +1352,27 @@ restored.
 
 **Still open:** Metadata Backfill (network-backed, needs a provider key),
 EpubMerge/EpubSplit, and plugin-level undo for these writes.
+
+## R6.1 — Reading progress and an EPUB reader (PARTIAL 2026-12-05)
+
+`reading_state` (already additive) now has `get_reading_state` /
+`set_reading_state`: one row per book+format+device, validated fraction, upsert,
+and a database CHECK as the second line of defence. `reading.get`/`reading.set`
+are kernel commands.
+
+`epub_chapters` reads the spine in order, resolves each manifest href through
+the same normaliser as covers, and returns the XHTML plus a title. `book.chapters`
+is a command; the reader modal shows a sandboxed iframe (`sandbox=""`, no
+scripts), restores the saved fraction for a per-install device id, and writes
+the fraction when the chapter changes.
+
+**Proof:** `cargo test -p lorebook-calibre --test reading` → 1 passed;
+`cargo test -p lorebook-library-plugin --test library reading_positions` → 1
+passed; `cargo test -p lorebook-extract epub_chapters` → 1 passed; extension
+of the builtins test asserts `book.chapters` returns 3 spine documents.
+Workspace 231 passed, clippy clean, svelte-check 0/0, UI build ok. Mutation
+removes the `ON CONFLICT` clause and the "two devices, then update" assertion
+fails; restored.
+
+**Still open:** CFI-level (not chapter-level) positions, images/CSS inside the
+reader, AZW3/MOBI readers, and reading progress in the book list.

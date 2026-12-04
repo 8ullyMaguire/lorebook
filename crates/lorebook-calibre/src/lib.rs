@@ -1889,6 +1889,100 @@ pub fn rename_custom_column(conn: &Connection, label: &str, name: &str) -> Resul
     Ok(())
 }
 
+/// One reading position, keyed by book+format+device.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReadingState {
+    pub book: i64,
+    pub format: String,
+    pub device: String,
+    /// EPUB CFI or another format-specific locator; empty means "start".
+    pub cfi: String,
+    pub pos_frac: f64,
+    pub epoch: String,
+}
+
+/// Read a book's position for one format and device.
+pub fn get_reading_state(
+    conn: &Connection,
+    book: i64,
+    format: &str,
+    device: &str,
+) -> Result<Option<ReadingState>> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT book, format, device, cfi, pos_frac, epoch
+             FROM reading_state WHERE book = ?1 AND format = ?2 AND device = ?3",
+        )
+        .map_err(|e| CalibreError::Sql(format!("prepare reading_state: {e}")))?;
+    let mut rows = stmt
+        .query_map(params![book, format, device], |r| {
+            Ok(ReadingState {
+                book: r.get(0)?,
+                format: r.get(1)?,
+                device: r.get(2)?,
+                cfi: r.get(3)?,
+                pos_frac: r.get(4)?,
+                epoch: r.get(5)?,
+            })
+        })
+        .map_err(|e| CalibreError::Sql(format!("query reading_state: {e}")))?;
+    match rows.next() {
+        Some(row) => {
+            Ok(Some(row.map_err(|e| {
+                CalibreError::Sql(format!("read reading_state: {e}"))
+            })?))
+        }
+        None => Ok(None),
+    }
+}
+
+/// Record a reading position. The database's CHECK is the second line of
+/// defence; this validates first so callers get a message, not a constraint.
+pub fn set_reading_state(
+    conn: &Connection,
+    book: i64,
+    format: &str,
+    device: &str,
+    cfi: &str,
+    pos_frac: f64,
+) -> Result<ReadingState> {
+    if device.trim().is_empty() {
+        return Err(CalibreError::Invalid("device is empty".into()));
+    }
+    if !pos_frac.is_finite() || !(0.0..=1.0).contains(&pos_frac) {
+        return Err(CalibreError::Invalid(format!(
+            "pos_frac must be between 0 and 1, got {pos_frac}"
+        )));
+    }
+    let format = format.trim();
+    if format.is_empty() {
+        return Err(CalibreError::Invalid("format is empty".into()));
+    }
+    let exists: bool = conn
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM books WHERE id = ?1)",
+            params![book],
+            |r| r.get(0),
+        )
+        .map_err(|e| CalibreError::Sql(format!("book {book}: {e}")))?;
+    if !exists {
+        return Err(CalibreError::Invalid(format!("book {book} does not exist")));
+    }
+    conn.execute(
+        "INSERT INTO reading_state (book, format, device, cfi, pos_frac, epoch)
+         VALUES (?1, ?2, ?3, ?4, ?5, CURRENT_TIMESTAMP)
+         ON CONFLICT(book, format, device) DO UPDATE SET
+             cfi = excluded.cfi,
+             pos_frac = excluded.pos_frac,
+             epoch = CURRENT_TIMESTAMP",
+        params![book, format, device, cfi, pos_frac],
+    )
+    .map_err(|e| CalibreError::Sql(format!("write reading_state: {e}")))?;
+    get_reading_state(conn, book, format, device)?
+        .ok_or_else(|| CalibreError::Sql("reading_state disappeared after write".into()))
+}
+
 /// Calibre removes custom-column tables on the next metadata-db upgrade; doing
 /// it here would leave rows and views behind if the app stopped halfway.
 pub fn delete_custom_column(conn: &Connection, label: &str) -> Result<bool> {

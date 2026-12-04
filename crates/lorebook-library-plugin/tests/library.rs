@@ -53,6 +53,8 @@ fn the_library_plugin_registers_its_commands_and_service() {
         "column.create",
         "column.delete",
         "column.arrange",
+        "reading.get",
+        "reading.set",
         "profile.load",
         "profile.export",
         "column.rename",
@@ -1257,4 +1259,53 @@ fn a_library_profile_is_a_kernel_command_and_exports_merged_toml() {
     let reloaded = lorebook_profile::load(&exported, &dir.path().join("absent.toml")).unwrap();
     assert_eq!(reloaded.ui.theme, "sepia");
     assert_eq!(reloaded.keys.get("j").unwrap(), "book.next");
+}
+
+#[test]
+fn reading_positions_round_trip_through_commands() {
+    let dir = tempfile::tempdir().unwrap();
+    let kernel = kernel_with_library();
+    let commands = kernel
+        .require_service::<CommandRegistry>("commands")
+        .unwrap();
+    let path = dir.path().join("Reading");
+    commands
+        .invoke("library.create", json!({"path": path.to_string_lossy()}))
+        .unwrap();
+    // The library has no book; insert one through a fresh connection.
+    let opened = lorebook_calibre::Library::open(&path).unwrap();
+    opened
+        .conn()
+        .execute("INSERT INTO books (title) VALUES ('Dune')", [])
+        .unwrap();
+    drop(opened);
+
+    let missing = commands
+        .invoke(
+            "reading.get",
+            json!({"book": 1, "format": "EPUB", "device": "laptop"}),
+        )
+        .unwrap();
+    assert!(missing.is_null());
+
+    let written = commands
+        .invoke(
+            "reading.set",
+            json!({"book": 1, "format": "EPUB", "device": "laptop", "cfi": "epubcfi(/6/2)", "posFrac": 0.25}),
+        )
+        .unwrap();
+    assert_eq!(written["posFrac"], 0.25);
+    let read_back = commands
+        .invoke(
+            "reading.get",
+            json!({"book": 1, "format": "EPUB", "device": "laptop"}),
+        )
+        .unwrap();
+    assert_eq!(read_back["cfi"], "epubcfi(/6/2)");
+    assert!(commands
+        .invoke(
+            "reading.set",
+            json!({"book": 1, "format": "EPUB", "device": "laptop", "posFrac": 2.0}),
+        )
+        .is_err());
 }

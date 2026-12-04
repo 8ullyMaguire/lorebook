@@ -34,6 +34,10 @@ fn epub_with_three_spine_items(path: &std::path::Path) {
         br#"<?xml version="1.0"?><package><metadata><dc:title xmlns:dc="http://purl.org/dc/elements/1.1/">Three</dc:title></metadata><manifest><item id="a" href="a.xhtml"/><item id="b" href="b.xhtml"/><item id="c" href="c.xhtml"/></manifest><spine><itemref idref="a"/><itemref idref="b"/><itemref idref="c"/></spine></package>"#,
     )
     .unwrap();
+    for name in ["a.xhtml", "b.xhtml", "c.xhtml"] {
+        zip.start_file(name, deflated).unwrap();
+        zip.write_all(b"<html><body>chapter</body></html>").unwrap();
+    }
     zip.finish().unwrap();
 }
 
@@ -123,6 +127,12 @@ fn count_pages_reads_the_container_and_stores_the_column() {
         .invoke("column.values", json!({"book": book}))
         .unwrap();
     assert_eq!(values["values"]["pages"], 3);
+
+    let chapters = commands
+        .invoke("book.chapters", json!({"book": book}))
+        .unwrap();
+    assert_eq!(chapters.as_array().unwrap().len(), 3);
+    assert_eq!(chapters[1]["index"], 1);
 
     let parsed = commands
         .invoke("builtin.filename_metadata", json!({"book": book}))

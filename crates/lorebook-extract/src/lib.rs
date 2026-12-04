@@ -173,6 +173,16 @@ pub struct Extraction {
     pub warnings: Vec<String>,
 }
 
+/// One spine document of an EPUB, in reading order.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Chapter {
+    pub index: usize,
+    pub href: String,
+    /// The document's `<title>`/first heading, or "Chapter N".
+    pub title: String,
+    pub html: String,
+}
+
 #[derive(Debug, Error)]
 pub enum ExtractError {
     #[error("cannot read {path}: {message}")]
@@ -376,6 +386,96 @@ fn parse_pdf_pages(output: &str) -> Option<u32> {
         let value = line.strip_prefix("Pages:")?.trim();
         value.parse().ok()
     })
+}
+
+/// Read every spine document of an EPUB in order. A manifest item that names a
+/// missing ZIP entry is skipped; a book with no readable spine is an error.
+pub fn epub_chapters(path: &Path) -> Result<Vec<Chapter>, ExtractError> {
+    let file = File::open(path).map_err(|e| io_error(path, e))?;
+    let mut zip = ZipArchive::new(file).map_err(|e| ExtractError::Zip(e.to_string()))?;
+    let container = read_zip_text(&mut zip, "META-INF/container.xml")?;
+    let container_doc =
+        Document::parse(&container).map_err(|e| ExtractError::Xml(e.to_string()))?;
+    let opf_path = container_doc
+        .descendants()
+        .find(|n| n.is_element() && n.tag_name().name() == "rootfile")
+        .and_then(|n| n.attribute("full-path"))
+        .ok_or(ExtractError::NoContainer)?;
+    let opf = read_zip_text(&mut zip, opf_path)?;
+    let opf_doc = Document::parse(&opf).map_err(|e| ExtractError::Xml(e.to_string()))?;
+    let opf_dir = Path::new(opf_path)
+        .parent()
+        .map(|p| p.to_path_buf())
+        .unwrap_or_default();
+
+    let mut manifest = std::collections::BTreeMap::new();
+    for item in opf_doc
+        .descendants()
+        .filter(|n| n.is_element() && n.tag_name().name() == "item")
+    {
+        if let (Some(id), Some(href)) = (item.attribute("id"), item.attribute("href")) {
+            manifest.insert(id.to_string(), href.to_string());
+        }
+    }
+
+    let mut chapters = Vec::new();
+    for itemref in opf_doc
+        .descendants()
+        .filter(|n| n.is_element() && n.tag_name().name() == "itemref")
+    {
+        let Some(idref) = itemref.attribute("idref") else {
+            continue;
+        };
+        let Some(href) = manifest.get(idref) else {
+            continue;
+        };
+        let zip_name = join_zip_path(&opf_dir, href);
+        let Ok(html) = read_zip_text(&mut zip, &zip_name) else {
+            continue;
+        };
+        let index = chapters.len();
+        chapters.push(Chapter {
+            index,
+            href: zip_name,
+            title: chapter_title(&html, index),
+            html,
+        });
+    }
+    if chapters.is_empty() {
+        return Err(ExtractError::Unsupported(Format::Epub));
+    }
+    Ok(chapters)
+}
+
+fn chapter_title(html: &str, index: usize) -> String {
+    for tag in ["title", "h1", "h2"] {
+        let open = format!("<{tag}>");
+        let close = format!("</{tag}>");
+        let lower = html.to_ascii_lowercase();
+        if let Some(start) = lower.find(&open) {
+            if let Some(end) = lower[start + open.len()..].find(&close) {
+                let text = html[start + open.len()..start + open.len() + end].trim();
+                if !text.is_empty() {
+                    return strip_tags(text);
+                }
+            }
+        }
+    }
+    format!("Chapter {}", index + 1)
+}
+
+fn strip_tags(text: &str) -> String {
+    let mut out = String::new();
+    let mut inside = false;
+    for ch in text.chars() {
+        match ch {
+            '<' => inside = true,
+            '>' => inside = false,
+            _ if !inside => out.push(ch),
+            _ => {}
+        }
+    }
+    out.trim().to_string()
 }
 
 fn extract_epub(path: &Path) -> Result<Extraction, ExtractError> {

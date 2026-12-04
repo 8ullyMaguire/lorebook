@@ -41,6 +41,69 @@
   let paletteMessage = $state('');
   let paletteError = $state('');
   let paletteInput = $state<HTMLInputElement | null>(null);
+  let readerOpen = $state(false);
+  let readerBook = $state<Book | null>(null);
+  let chapters = $state<api.Chapter[]>([]);
+  let readerIndex = $state(0);
+  let readerError = $state('');
+
+  function readingDevice(): string {
+    const stored = localStorage.getItem('lorebook.readingDevice');
+    if (stored) return stored;
+    const device = `lorebook-${crypto.randomUUID()}`;
+    localStorage.setItem('lorebook.readingDevice', device);
+    return device;
+  }
+
+  async function openReader(book: Book) {
+    readerBook = book;
+    readerOpen = true;
+    readerIndex = 0;
+    readerError = '';
+    try {
+      chapters = await api.bookChapters(book.id);
+      const saved = await api.getReadingState(book.id, 'EPUB', readingDevice());
+      if (saved && chapters.length > 0) {
+        readerIndex = Math.min(
+          chapters.length - 1,
+          Math.max(0, Math.round(saved.posFrac * chapters.length) - 1)
+        );
+      }
+    } catch (e) {
+      readerError = String(e);
+      chapters = [];
+    }
+  }
+
+  async function saveProgress() {
+    if (!readerBook || chapters.length === 0) return;
+    try {
+      await api.setReadingState(
+        readerBook.id,
+        'EPUB',
+        readingDevice(),
+        (readerIndex + 1) / chapters.length
+      );
+    } catch (e) {
+      readerError = String(e);
+    }
+  }
+
+  async function goChapter(delta: number) {
+    const next = Math.min(chapters.length - 1, Math.max(0, readerIndex + delta));
+    if (next === readerIndex) {
+      await saveProgress();
+      return;
+    }
+    readerIndex = next;
+    await saveProgress();
+  }
+
+  function closeReader() {
+    readerOpen = false;
+    chapters = [];
+    readerBook = null;
+  }
 
   const paletteMatches = $derived(
     paletteCommands.filter((command) => {
@@ -1151,6 +1214,9 @@
                 </ul>
               {/if}
             {/if}
+            {#if detail.formats.some((format) => format.toLowerCase() === 'epub')}
+              <button onclick={() => openReader(detail!)}>read</button>
+            {/if}
             {#if !library.readOnly}
               <button onclick={() => startEdit(detail!)} disabled={library.loading}>edit metadata</button>
               <button onclick={() => pickCover(detail!)} disabled={library.loading} class="secondary">
@@ -1178,6 +1244,40 @@
 {/if}
 
 <svelte:window onkeydown={onKeydown} />
+
+{#if readerOpen && readerBook}
+  <div class="palette-backdrop">
+    <dialog open class="reader" aria-label={`Read ${readerBook.title}`}>
+      <header class="reader-bar">
+        <strong>{readerBook.title}</strong>
+        <span class="meta">{readerIndex + 1}/{chapters.length}</span>
+        <button class="secondary" onclick={closeReader}>close</button>
+      </header>
+      {#if readerError}<p class="error" role="alert">{readerError}</p>{/if}
+      {#if chapters.length > 0}
+        <select bind:value={readerIndex} onchange={saveProgress} aria-label="Chapter">
+          {#each chapters as chapter (chapter.index)}
+            <option value={chapter.index}>{chapter.title}</option>
+          {/each}
+        </select>
+        <iframe
+          title={chapters[readerIndex]?.title ?? 'Chapter'}
+          sandbox=""
+          srcdoc={chapters[readerIndex]?.html ?? ''}
+        ></iframe>
+        <div class="reader-bar">
+          <button class="secondary" onclick={() => goChapter(-1)} disabled={readerIndex === 0}>previous</button>
+          <button
+            class="secondary"
+            onclick={() => goChapter(1)}
+            disabled={readerIndex + 1 >= chapters.length}>next</button>
+        </div>
+      {:else if !readerError}
+        <p class="meta">loading…</p>
+      {/if}
+    </dialog>
+  </div>
+{/if}
 
 {#if paletteOpen}
   <div class="palette-backdrop">
@@ -1373,4 +1473,7 @@
   .palette li { border-top: 1px solid var(--border); padding: var(--space-2) 0; }
   .palette label { display: block; margin: var(--space-2) 0; }
   .palette label input { display: block; width: 100%; margin-top: var(--space-1); }
+  .reader { width: min(900px, 94vw); height: 86vh; display: flex; flex-direction: column; gap: var(--space-2); }
+  .reader iframe { flex: 1; width: 100%; border: 1px solid var(--border); background: var(--surface); }
+  .reader-bar { display: flex; gap: var(--space-2); align-items: center; justify-content: space-between; }
 </style>

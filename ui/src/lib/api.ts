@@ -494,3 +494,42 @@ export function invokeCommand(
 ): Promise<unknown> {
   return invoke<unknown>('kernel_invoke', { name, args });
 }
+
+
+export interface Chapter {
+  index: number;
+  href: string;
+  title: string;
+  html: string;
+}
+
+export interface ReadingState {
+  book: number;
+  format: string;
+  device: string;
+  cfi: string;
+  posFrac: number;
+  epoch: string;
+}
+
+export function bookChapters(book: number): Promise<Chapter[]> {
+  return invoke<Chapter[]>('book_chapters', { book });
+}
+
+export function getReadingState(
+  book: number,
+  format: string,
+  device: string
+): Promise<ReadingState | null> {
+  return invoke<ReadingState | null>('get_reading_state', { book, format, device });
+}
+
+export function setReadingState(
+  book: number,
+  format: string,
+  device: string,
+  posFrac: number,
+  cfi = ''
+): Promise<ReadingState> {
+  return invoke<ReadingState>('set_reading_state', { book, format, device, cfi, posFrac });
+}
