@@ -1,6 +1,6 @@
 # Lorebook — what is left
 
-**As of 2026-12-05.** Branch `m3-2-dedupe`, 172 workspace tests pass, clippy
+**As of 2026-12-05.** Branch `m3-2-dedupe`, 175 workspace tests pass, clippy
 clean, `svelte-check` clean, UI build succeeds. R0 is complete except the live
 webview gate; R1.1 (read-only libraries), R1.2 (extraction and covers) and R1.3
 (the book editor) are done.
@@ -35,8 +35,9 @@ direction and stage definitions; `docs/PLAN.md` owns the detail and evidence;
       transactional write, `metadata_dirtied`. Every action a command.
       Done 2026-12-05: `book.update` and `book.set_cover`; library plugin 9
       tests; full suite 172; conflict-check mutation goes red.
-- [ ] **Bulk operations.** Multi-select, bulk edit series/tags/publisher/
-      languages, delete to trash, restore, merge duplicates with preview.
+- [ ] **Bulk operations.** Partial: multi-select, bulk edit tags/publisher/
+      series/languages, trash and restore are done (library plugin 12 tests;
+      full suite 175). **Still open: merge duplicates with preview.**
 - [ ] **Custom columns.** All non-composite Calibre datatypes, including series
       and rating. A real column editor that creates the Calibre column and link
       tables. Composite columns and display templates stay R2.

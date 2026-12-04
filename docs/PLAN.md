@@ -1,7 +1,7 @@
 # Lorebook — Implementation Plan
 
 **Status:** M1-M3 **backend**, the **P0 plugin kernel**, the **R0 custody
-wire**, and **R1.1-R1.3** are built and verified, except the live webview gate.
+wire**, and **R1.1-R1.4** are built and verified, except the live webview gate.
 **R1 is active**; extraction, read-only libraries and busy-timeout handling are
 done, and the book editor has landed. This
 plan is the execution contract for P0, R0
@@ -36,8 +36,8 @@ tree, not intentions.
 
 - Branch `m3-2-dedupe`. The R1.2 extraction slice is committed with this plan
   update (2026-12-05).
-- **172 tests pass** (`cargo test --workspace`): 172 passed, 0 failed, 0
-  ignored. Kernel 9; library plugin 9; scan plugin 8; scan unit 22 + integration
+- **175 tests pass** (`cargo test --workspace`): 175 passed, 0 failed, 0
+  ignored. Kernel 9; library plugin 12; scan plugin 8; scan unit 22 + integration
   32; extract 9; app wiring 3; calibre interop 29; the rest are the M1-M3
   suites.
 - `cargo clippy --workspace --all-targets` is warning-free; `svelte-check` is
@@ -274,6 +274,36 @@ managed import with the title and author intact. Locate closed the same day:
 `locate_source` refuses a format change and, without `force`, a content-hash
 change; the UI's "locate file" action retries only after the user confirms the
 mismatch.
+
+---
+
+## R1.4 — Bulk edit and trash (PARTIAL 2026-12-05)
+
+**Bulk edit.** `book.bulk_update` takes `books` and a `BulkEdit` with add/remove
+tags, replace publisher, replace series + index, add/remove languages. One
+`BEGIN IMMEDIATE` transaction covers every id: all ids are checked before the
+first write, so an unknown id refuses the batch instead of leaving half the
+selection edited. A value in both add and remove (case-insensitive) is refused
+rather than silently picking a side. An empty `setPublisher`/`setSeries` clears
+the field; a missing one leaves it alone.
+
+**Trash and restore.** `book.trash` moves a book's directory to
+`{library}/.lorebook-trash/`, inserts a payload row into the additive
+`book_trash` table, and deletes the Calibre rows in one transaction. A failed
+database step moves the directories back. `book.restore` inserts new Calibre
+rows, re-applies the payload (authors, tags, publisher, series/index, languages,
+identifiers, comments, cover flag, timestamps, uuid), moves the directory to a
+fresh Calibre path, and deletes the trash row. `library.trash` lists entries.
+Books with no `books.path` (reference imports) restore as metadata only; their
+external files are never touched.
+
+**UI:** checkbox multi-select with a page select-all, a bulk-edit form, a
+confirmed trash action, and a trash view with restore.
+
+**Still missing in this checkbox:** merge duplicates with preview beyond the
+existing inbox pair preview. **Verification:** library plugin 12 tests; full
+suite 175; clippy clean; svelte-check 0/0; UI build ok. Mutation: skipping the
+trash directory move makes the restore test fail, then restored.
 
 ---
 

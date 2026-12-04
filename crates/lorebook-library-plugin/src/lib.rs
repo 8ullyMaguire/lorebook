@@ -146,6 +146,57 @@ impl LibraryService {
         self.get(id)?.ok_or(LibraryError::NoBook(id))
     }
 
+    /// Apply tag/publisher/series/language changes to many books at once.
+    pub fn bulk_update(
+        &self,
+        books: &[i64],
+        edit: &lorebook_calibre::BulkEdit,
+    ) -> Result<usize, LibraryError> {
+        if self.is_read_only()? {
+            return Err(LibraryError::ReadOnly);
+        }
+        self.with_library(|library| {
+            lorebook_calibre::bulk_update_metadata(library.conn(), books, edit)
+        })
+    }
+
+    /// Move books into the library trash and drop their Calibre rows.
+    pub fn trash(&self, books: &[i64]) -> Result<usize, LibraryError> {
+        if self.is_read_only()? {
+            return Err(LibraryError::ReadOnly);
+        }
+        let root = {
+            let guard = self.lock()?;
+            guard
+                .as_ref()
+                .ok_or(LibraryError::NoLibrary)?
+                .path()
+                .to_path_buf()
+        };
+        self.with_library(|library| lorebook_calibre::trash_books(library.conn(), &root, books))
+    }
+
+    /// List what is in the library trash, newest first.
+    pub fn trash_list(&self) -> Result<Vec<lorebook_calibre::TrashEntry>, LibraryError> {
+        self.with_library(|library| lorebook_calibre::list_trash(library.conn()))
+    }
+
+    /// Restore trashed books to new rows and move their files back.
+    pub fn restore(&self, trash: &[i64]) -> Result<Vec<i64>, LibraryError> {
+        if self.is_read_only()? {
+            return Err(LibraryError::ReadOnly);
+        }
+        let root = {
+            let guard = self.lock()?;
+            guard
+                .as_ref()
+                .ok_or(LibraryError::NoLibrary)?
+                .path()
+                .to_path_buf()
+        };
+        self.with_library(|library| lorebook_calibre::restore_books(library.conn(), &root, trash))
+    }
+
     /// Replace a book's cover with an image file. The file is copied; the
     /// original is never moved.
     pub fn set_cover(&self, book: i64, image: &Path) -> Result<BookDto, LibraryError> {
@@ -420,6 +471,90 @@ impl Plugin for LibraryPlugin {
                     library
                         .set_cover(book, Path::new(&path))
                         .map(|book| json!(book))
+                        .map_err(command_error)
+                }
+            },
+        )?;
+
+        register(
+            ctx,
+            CommandSpec::new(
+                "book.bulk_update",
+                "Edit tags, publisher, series or languages in bulk",
+            )
+            .arg("books", true)
+            .arg("edit", true),
+            {
+                let library = library.clone();
+                move |invocation| {
+                    let books: Vec<i64> =
+                        serde_json::from_value(invocation.args.get("books").cloned().ok_or_else(
+                            || CommandError::InvalidArgs("books is required".into()),
+                        )?)
+                        .map_err(|e| CommandError::InvalidArgs(format!("books: {e}")))?;
+                    let edit: lorebook_calibre::BulkEdit =
+                        serde_json::from_value(
+                            invocation.args.get("edit").cloned().ok_or_else(|| {
+                                CommandError::InvalidArgs("edit is required".into())
+                            })?,
+                        )
+                        .map_err(|e| CommandError::InvalidArgs(format!("edit: {e}")))?;
+                    library
+                        .bulk_update(&books, &edit)
+                        .map(|updated| json!({ "updated": updated }))
+                        .map_err(command_error)
+                }
+            },
+        )?;
+
+        register(
+            ctx,
+            CommandSpec::new("book.trash", "Move books into the library trash").arg("books", true),
+            {
+                let library = library.clone();
+                move |invocation| {
+                    let books: Vec<i64> =
+                        serde_json::from_value(invocation.args.get("books").cloned().ok_or_else(
+                            || CommandError::InvalidArgs("books is required".into()),
+                        )?)
+                        .map_err(|e| CommandError::InvalidArgs(format!("books: {e}")))?;
+                    library
+                        .trash(&books)
+                        .map(|trashed| json!({ "trashed": trashed }))
+                        .map_err(command_error)
+                }
+            },
+        )?;
+
+        register(
+            ctx,
+            CommandSpec::new("book.restore", "Restore books from the library trash")
+                .arg("trash", true),
+            {
+                let library = library.clone();
+                move |invocation| {
+                    let trash: Vec<i64> =
+                        serde_json::from_value(invocation.args.get("trash").cloned().ok_or_else(
+                            || CommandError::InvalidArgs("trash is required".into()),
+                        )?)
+                        .map_err(|e| CommandError::InvalidArgs(format!("trash: {e}")))?;
+                    library
+                        .restore(&trash)
+                        .map(|books| json!({ "books": books }))
+                        .map_err(command_error)
+                }
+            },
+        )?;
+
+        register(
+            ctx,
+            CommandSpec::new("library.trash", "List trashed books"),
+            {
+                let library = library.clone();
+                move |_invocation| {
+                    library
+                        .trash_list()
+                        .map(|entries| json!({ "entries": entries }))
                         .map_err(command_error)
                 }
             },

@@ -26,7 +26,7 @@ use rusqlite::{
     params, Connection, OpenFlags, OptionalExtension, Row, Transaction, TransactionBehavior,
 };
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -384,6 +384,588 @@ pub struct BookEdit {
     pub comments: Option<String>,
     /// The `lastModified` value the editor read. A mismatch refuses the write.
     pub expected_modified: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct BulkEdit {
+    pub add_tags: Vec<String>,
+    pub remove_tags: Vec<String>,
+    /// `Some("")` clears the publisher; `None` leaves it alone.
+    pub set_publisher: Option<String>,
+    /// `Some("")` clears the series; `None` leaves it alone.
+    pub set_series: Option<String>,
+    pub series_index: Option<f64>,
+    pub add_languages: Vec<String>,
+    pub remove_languages: Vec<String>,
+}
+
+/// Apply one set of tag/publisher/series/language changes to many books.
+///
+/// Every id is checked inside one `BEGIN IMMEDIATE` transaction before the
+/// first write, so an unknown id refuses the whole batch rather than leaving
+/// half the selection edited. Add and remove lists are normalised and a value
+/// in both is refused instead of silently picking one.
+pub fn bulk_update_metadata(conn: &Connection, books: &[i64], edit: &BulkEdit) -> Result<usize> {
+    fn clean(values: &[String], what: &str) -> Result<Vec<String>> {
+        let mut seen = HashSet::new();
+        let mut out = Vec::new();
+        for value in values {
+            let value = value.trim();
+            if value.is_empty() {
+                return Err(CalibreError::Invalid(format!("{what} is empty")));
+            }
+            if seen.insert(value.to_lowercase()) {
+                out.push(value.to_string());
+            }
+        }
+        Ok(out)
+    }
+
+    let add_tags = clean(&edit.add_tags, "tag")?;
+    let remove_tags = clean(&edit.remove_tags, "tag")?;
+    let conflicts: Vec<&String> = add_tags
+        .iter()
+        .filter(|tag| {
+            remove_tags
+                .iter()
+                .any(|other| other.eq_ignore_ascii_case(tag))
+        })
+        .collect();
+    if !conflicts.is_empty() {
+        return Err(CalibreError::Invalid(format!(
+            "tag {:?} is both added and removed",
+            conflicts[0]
+        )));
+    }
+    let add_languages = clean(&edit.add_languages, "language")?;
+    let remove_languages = clean(&edit.remove_languages, "language")?;
+    let language_conflicts: Vec<&String> = add_languages
+        .iter()
+        .filter(|code| {
+            remove_languages
+                .iter()
+                .any(|other| other.eq_ignore_ascii_case(code))
+        })
+        .collect();
+    if !language_conflicts.is_empty() {
+        return Err(CalibreError::Invalid(format!(
+            "language {:?} is both added and removed",
+            language_conflicts[0]
+        )));
+    }
+    if let Some(index) = edit.series_index {
+        if !index.is_finite() || index < 0.0 {
+            return Err(CalibreError::Invalid(
+                "series index must be a non-negative number".into(),
+            ));
+        }
+    }
+
+    let mut ids = Vec::new();
+    for id in books {
+        if !ids.contains(id) {
+            ids.push(*id);
+        }
+    }
+    if ids.is_empty() {
+        return Ok(0);
+    }
+
+    let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)
+        .map_err(|e| CalibreError::Sql(format!("begin bulk edit: {e}")))?;
+    for id in &ids {
+        let exists: bool = tx
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM books WHERE id = ?1)",
+                params![id],
+                |r| r.get(0),
+            )
+            .map_err(|e| CalibreError::Sql(format!("check book {id}: {e}")))?;
+        if !exists {
+            return Err(CalibreError::Invalid(format!("book {id} does not exist")));
+        }
+    }
+
+    for id in &ids {
+        for tag in &add_tags {
+            let tag_id = ensure_tag(&tx, tag)?;
+            link_tag(&tx, *id, tag_id)?;
+        }
+        for tag in &remove_tags {
+            tx.execute(
+                "DELETE FROM books_tags_link
+                 WHERE book = ?1 AND tag = (SELECT id FROM tags WHERE name = ?2)",
+                params![id, tag],
+            )
+            .map_err(|e| CalibreError::Sql(format!("remove tag from {id}: {e}")))?;
+        }
+
+        if let Some(publisher) = edit.set_publisher.as_deref() {
+            tx.execute(
+                "DELETE FROM books_publishers_link WHERE book = ?1",
+                params![id],
+            )
+            .map_err(|e| CalibreError::Sql(format!("clear publisher of {id}: {e}")))?;
+            let publisher = publisher.trim();
+            if !publisher.is_empty() {
+                let publisher_id = ensure_publisher(&tx, publisher)?;
+                link_publisher(&tx, *id, publisher_id)?;
+            }
+        }
+
+        if let Some(series) = edit.set_series.as_deref() {
+            tx.execute("DELETE FROM books_series_link WHERE book = ?1", params![id])
+                .map_err(|e| CalibreError::Sql(format!("clear series of {id}: {e}")))?;
+            let series = series.trim();
+            if !series.is_empty() {
+                let series_id = ensure_series(&tx, series)?;
+                let index = edit.series_index.unwrap_or(1.0);
+                tx.execute(
+                    "INSERT INTO books_series_link (book, series) VALUES (?1, ?2)",
+                    params![id, series_id],
+                )
+                .map_err(|e| CalibreError::Sql(format!("set series of {id}: {e}")))?;
+                tx.execute(
+                    "UPDATE books SET series_index = ?2 WHERE id = ?1",
+                    params![id, index],
+                )
+                .map_err(|e| CalibreError::Sql(format!("set series index of {id}: {e}")))?;
+            } else {
+                tx.execute(
+                    "UPDATE books SET series_index = 1.0 WHERE id = ?1",
+                    params![id],
+                )
+                .map_err(|e| CalibreError::Sql(format!("reset series index of {id}: {e}")))?;
+            }
+        }
+
+        for code in &add_languages {
+            let language = ensure_language(&tx, code)?;
+            link_language(&tx, *id, language)?;
+        }
+        for code in &remove_languages {
+            tx.execute(
+                "DELETE FROM books_languages_link
+                 WHERE book = ?1 AND lang_code = (SELECT id FROM languages WHERE lang_code = ?2)",
+                params![id, code],
+            )
+            .map_err(|e| CalibreError::Sql(format!("remove language from {id}: {e}")))?;
+        }
+
+        tx.execute(
+            "UPDATE books SET last_modified = strftime('%Y-%m-%d %H:%M:%f','now')
+             WHERE id = ?1",
+            params![id],
+        )
+        .map_err(|e| CalibreError::Sql(format!("touch book {id}: {e}")))?;
+        mark_dirty(&tx, *id)?;
+    }
+    tx.commit()
+        .map_err(|e| CalibreError::Sql(format!("commit bulk edit: {e}")))?;
+    Ok(ids.len())
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct TrashPayload {
+    title: String,
+    authors: Vec<String>,
+    tags: Vec<String>,
+    series: Option<String>,
+    series_index: f64,
+    publisher: Option<String>,
+    languages: Vec<String>,
+    identifiers: Vec<MetadataIdentifier>,
+    comments: Option<String>,
+    path: String,
+    has_cover: bool,
+    pubdate: Option<String>,
+    timestamp: Option<String>,
+    uuid: Option<String>,
+}
+
+/// One row of `library.trash`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrashEntry {
+    pub trash_id: i64,
+    pub book_id: i64,
+    pub title: String,
+    pub authors: Vec<String>,
+    pub trashed_at: String,
+    pub has_files: bool,
+}
+
+fn safe_component(value: &str) -> String {
+    let cleaned: String = value
+        .chars()
+        .map(|c| match c {
+            '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|' => '_',
+            c if c.is_control() => '_',
+            c => c,
+        })
+        .collect();
+    let cleaned = cleaned.trim().trim_matches('.').trim();
+    if cleaned.is_empty() {
+        "Unknown".into()
+    } else {
+        cleaned.chars().take(120).collect()
+    }
+}
+
+fn read_trash_payload(conn: &Connection, id: i64) -> Result<TrashPayload> {
+    let (title, series_index, has_cover, path, pubdate, timestamp, uuid): (
+        String,
+        f64,
+        bool,
+        String,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+    ) = conn
+        .query_row(
+            "SELECT title, series_index, has_cover, path, pubdate, timestamp, uuid
+             FROM books WHERE id = ?1",
+            params![id],
+            |r| {
+                Ok((
+                    r.get(0)?,
+                    r.get(1)?,
+                    r.get::<_, i64>(2)? != 0,
+                    r.get(3)?,
+                    r.get(4)?,
+                    r.get(5)?,
+                    r.get(6)?,
+                ))
+            },
+        )
+        .optional()
+        .map_err(|e| CalibreError::Sql(format!("book {id}: {e}")))?
+        .ok_or_else(|| CalibreError::Invalid(format!("book {id} does not exist")))?;
+
+    let mut stmt = conn
+        .prepare(
+            "SELECT a.name FROM books_authors_link l JOIN authors a ON a.id = l.author
+             WHERE l.book = ?1 ORDER BY l.id",
+        )
+        .map_err(|e| CalibreError::Sql(format!("authors of {id}: {e}")))?;
+    let authors = stmt
+        .query_map(params![id], |r| r.get::<_, String>(0))
+        .map_err(|e| CalibreError::Sql(format!("authors of {id}: {e}")))?
+        .collect::<std::result::Result<Vec<_>, _>>()
+        .map_err(|e| CalibreError::Sql(format!("authors of {id}: {e}")))?;
+
+    let mut stmt = conn
+        .prepare(
+            "SELECT t.name FROM books_tags_link l JOIN tags t ON t.id = l.tag
+             WHERE l.book = ?1 ORDER BY t.name",
+        )
+        .map_err(|e| CalibreError::Sql(format!("tags of {id}: {e}")))?;
+    let tags = stmt
+        .query_map(params![id], |r| r.get::<_, String>(0))
+        .map_err(|e| CalibreError::Sql(format!("tags of {id}: {e}")))?
+        .collect::<std::result::Result<Vec<_>, _>>()
+        .map_err(|e| CalibreError::Sql(format!("tags of {id}: {e}")))?;
+
+    let series: Option<String> = conn
+        .query_row(
+            "SELECT s.name FROM books_series_link l JOIN series s ON s.id = l.series
+             WHERE l.book = ?1",
+            params![id],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(|e| CalibreError::Sql(format!("series of {id}: {e}")))?;
+
+    let metadata = get_book_metadata(conn, id)?
+        .ok_or_else(|| CalibreError::Invalid(format!("book {id} does not exist")))?;
+
+    Ok(TrashPayload {
+        title,
+        authors,
+        tags,
+        series,
+        series_index,
+        publisher: metadata.publisher,
+        languages: metadata.languages,
+        identifiers: metadata.identifiers,
+        comments: metadata.comments,
+        path,
+        has_cover,
+        pubdate,
+        timestamp,
+        uuid,
+    })
+}
+
+/// Move books into `{library}/.lorebook-trash/` and remove their Calibre rows
+/// in one transaction.
+///
+/// Files move first so a database failure can be answered by moving them back;
+/// the transaction then deletes the rows and records the payload. A book whose
+/// `books.path` is empty (a reference import) has no files to move and is
+/// restored as metadata only.
+pub fn trash_books(conn: &Connection, library_root: &Path, books: &[i64]) -> Result<usize> {
+    let mut ids = Vec::new();
+    for id in books {
+        if !ids.contains(id) {
+            ids.push(*id);
+        }
+    }
+    if ids.is_empty() {
+        return Ok(0);
+    }
+
+    let trash_root = library_root.join(".lorebook-trash");
+    let mut moved: Vec<(std::path::PathBuf, std::path::PathBuf)> = Vec::new();
+    let result = (|| -> Result<usize> {
+        let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)
+            .map_err(|e| CalibreError::Sql(format!("begin trash: {e}")))?;
+        for id in &ids {
+            let payload = read_trash_payload(&tx, *id)?;
+            let mut dir = String::new();
+            if !payload.path.trim().is_empty() {
+                let relative = Path::new(&payload.path);
+                if relative.is_absolute()
+                    || relative
+                        .components()
+                        .any(|c| matches!(c, std::path::Component::ParentDir))
+                {
+                    return Err(CalibreError::Invalid(format!(
+                        "book {id} has an unsafe path {:?}",
+                        payload.path
+                    )));
+                }
+                let source = library_root.join(relative);
+                if source.exists() {
+                    std::fs::create_dir_all(&trash_root)
+                        .map_err(|e| CalibreError::Io(format!("create trash: {e}")))?;
+                    let stamp = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map_err(|e| CalibreError::Io(format!("clock: {e}")))?
+                        .as_millis();
+                    let mut name = format!("{id}-{stamp}");
+                    let mut n = 0;
+                    while trash_root.join(&name).exists() {
+                        n += 1;
+                        name = format!("{id}-{stamp}-{n}");
+                    }
+                    let dest = trash_root.join(&name);
+                    std::fs::rename(&source, &dest).map_err(|e| {
+                        CalibreError::Io(format!("move {} to trash: {e}", source.display()))
+                    })?;
+                    moved.push((source, dest));
+                    dir = name;
+                }
+            }
+            tx.execute(
+                "INSERT INTO book_trash (book_id, dir, payload) VALUES (?1, ?2, ?3)",
+                params![
+                    id,
+                    dir,
+                    serde_json::to_string(&payload).map_err(|e| {
+                        CalibreError::Invalid(format!("serialise book {id}: {e}"))
+                    })?
+                ],
+            )
+            .map_err(|e| CalibreError::Sql(format!("record trash of {id}: {e}")))?;
+            tx.execute("DELETE FROM books WHERE id = ?1", params![id])
+                .map_err(|e| CalibreError::Sql(format!("delete book {id}: {e}")))?;
+        }
+        tx.commit()
+            .map_err(|e| CalibreError::Sql(format!("commit trash: {e}")))?;
+        Ok(ids.len())
+    })();
+
+    if result.is_err() {
+        for (source, dest) in moved.iter().rev() {
+            let _ = std::fs::rename(dest, source);
+        }
+    }
+    result
+}
+
+/// List trashed books, newest first.
+pub fn list_trash(conn: &Connection) -> Result<Vec<TrashEntry>> {
+    let mut stmt = conn
+        .prepare("SELECT trash_id, book_id, trashed_at, dir, payload FROM book_trash ORDER BY trash_id DESC")
+        .map_err(|e| CalibreError::Sql(format!("prepare trash: {e}")))?;
+    let rows = stmt
+        .query_map([], |r| {
+            Ok((
+                r.get::<_, i64>(0)?,
+                r.get::<_, i64>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, String>(3)?,
+                r.get::<_, String>(4)?,
+            ))
+        })
+        .map_err(|e| CalibreError::Sql(format!("list trash: {e}")))?;
+    let mut out = Vec::new();
+    for row in rows {
+        let (trash_id, book_id, trashed_at, dir, payload) =
+            row.map_err(|e| CalibreError::Sql(format!("trash row: {e}")))?;
+        let payload: TrashPayload = serde_json::from_str(&payload)
+            .map_err(|e| CalibreError::Invalid(format!("trash {trash_id} payload: {e}")))?;
+        out.push(TrashEntry {
+            trash_id,
+            book_id,
+            title: payload.title,
+            authors: payload.authors,
+            trashed_at,
+            has_files: !dir.is_empty(),
+        });
+    }
+    Ok(out)
+}
+
+/// Restore trashed books into new Calibre rows and move their directories back.
+pub fn restore_books(
+    conn: &Connection,
+    library_root: &Path,
+    trash_ids: &[i64],
+) -> Result<Vec<i64>> {
+    let mut ids = Vec::new();
+    for id in trash_ids {
+        if !ids.contains(id) {
+            ids.push(*id);
+        }
+    }
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let trash_root = library_root.join(".lorebook-trash");
+    let mut moved: Vec<(std::path::PathBuf, std::path::PathBuf)> = Vec::new();
+    let result = (|| -> Result<Vec<i64>> {
+        let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)
+            .map_err(|e| CalibreError::Sql(format!("begin restore: {e}")))?;
+        let mut restored = Vec::new();
+        for trash_id in &ids {
+            let (dir, raw): (String, String) = tx
+                .query_row(
+                    "SELECT dir, payload FROM book_trash WHERE trash_id = ?1",
+                    params![trash_id],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .optional()
+                .map_err(|e| CalibreError::Sql(format!("read trash {trash_id}: {e}")))?
+                .ok_or_else(|| CalibreError::Invalid(format!("trash {trash_id} does not exist")))?;
+            let payload: TrashPayload = serde_json::from_str(&raw)
+                .map_err(|e| CalibreError::Invalid(format!("trash {trash_id} payload: {e}")))?;
+
+            let new_id = insert_book(&tx, &payload.title, None, None, None)?;
+            let author = payload
+                .authors
+                .first()
+                .map(String::as_str)
+                .unwrap_or("Unknown");
+            let new_path = if dir.is_empty() {
+                String::new()
+            } else {
+                format!(
+                    "{}/{} ({})",
+                    safe_component(author),
+                    safe_component(&payload.title),
+                    new_id
+                )
+            };
+
+            if !dir.is_empty() {
+                let source = trash_root.join(&dir);
+                let dest = library_root.join(&new_path);
+                if dest.exists() {
+                    return Err(CalibreError::Invalid(format!(
+                        "restore target {} already exists",
+                        dest.display()
+                    )));
+                }
+                if let Some(parent) = dest.parent() {
+                    std::fs::create_dir_all(parent).map_err(|e| {
+                        CalibreError::Io(format!("create {}: {e}", parent.display()))
+                    })?;
+                }
+                std::fs::rename(&source, &dest)
+                    .map_err(|e| CalibreError::Io(format!("restore {}: {e}", source.display())))?;
+                moved.push((dest, source));
+            }
+
+            tx.execute(
+                "UPDATE books SET path = ?2, has_cover = ?3, series_index = ?4,
+                                  pubdate = COALESCE(?5, pubdate),
+                                  timestamp = COALESCE(?6, timestamp),
+                                  uuid = COALESCE(?7, uuid)
+                 WHERE id = ?1",
+                params![
+                    new_id,
+                    new_path,
+                    i64::from(payload.has_cover),
+                    payload.series_index,
+                    payload.pubdate,
+                    payload.timestamp,
+                    payload.uuid
+                ],
+            )
+            .map_err(|e| CalibreError::Sql(format!("restore book {new_id}: {e}")))?;
+
+            for author in &payload.authors {
+                let author_id = ensure_author(&tx, author)?;
+                link_author(&tx, new_id, author_id)?;
+            }
+            for tag in &payload.tags {
+                let tag_id = ensure_tag(&tx, tag)?;
+                link_tag(&tx, new_id, tag_id)?;
+            }
+            if let Some(publisher) = payload.publisher.as_deref() {
+                if !publisher.trim().is_empty() {
+                    let publisher_id = ensure_publisher(&tx, publisher)?;
+                    link_publisher(&tx, new_id, publisher_id)?;
+                }
+            }
+            if let Some(series) = payload.series.as_deref() {
+                if !series.trim().is_empty() {
+                    let series_id = ensure_series(&tx, series)?;
+                    tx.execute(
+                        "INSERT INTO books_series_link (book, series) VALUES (?1, ?2)",
+                        params![new_id, series_id],
+                    )
+                    .map_err(|e| CalibreError::Sql(format!("restore series: {e}")))?;
+                }
+            }
+            for language in &payload.languages {
+                let language_id = ensure_language(&tx, language)?;
+                link_language(&tx, new_id, language_id)?;
+            }
+            for identifier in &payload.identifiers {
+                tx.execute(
+                    "INSERT OR REPLACE INTO identifiers (book, type, val) VALUES (?1, ?2, ?3)",
+                    params![new_id, identifier.scheme, identifier.value],
+                )
+                .map_err(|e| CalibreError::Sql(format!("restore identifier: {e}")))?;
+            }
+            if let Some(comments) = payload.comments.as_deref() {
+                set_comment(&tx, new_id, comments)?;
+            }
+            mark_dirty(&tx, new_id)?;
+            tx.execute(
+                "DELETE FROM book_trash WHERE trash_id = ?1",
+                params![trash_id],
+            )
+            .map_err(|e| CalibreError::Sql(format!("remove trash {trash_id}: {e}")))?;
+            restored.push(new_id);
+        }
+        tx.commit()
+            .map_err(|e| CalibreError::Sql(format!("commit restore: {e}")))?;
+        Ok(restored)
+    })();
+
+    if result.is_err() {
+        for (dest, source) in moved.iter().rev() {
+            let _ = std::fs::rename(dest, source);
+        }
+    }
+    result
 }
 
 /// Read the extended metadata for one book, or `None` if the book is gone.

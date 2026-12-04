@@ -119,6 +119,62 @@ class LibraryStore {
     }
   }
 
+  /** Apply one edit to many books. Returns how many changed. */
+  async bulkUpdate(books: number[], edit: api.BulkEdit): Promise<number | null> {
+    this.loading = true;
+    this.error = null;
+    try {
+      const report = await api.bulkUpdate(books, edit);
+      await this.reload();
+      return report.updated;
+    } catch (e) {
+      this.fail(e);
+      return null;
+    } finally {
+      this.loading = false;
+    }
+  }
+
+  /** Move books to the trash; their files wait under .lorebook-trash. */
+  async trash(books: number[]): Promise<number | null> {
+    this.loading = true;
+    this.error = null;
+    try {
+      const report = await api.trashBooks(books);
+      await this.reload();
+      return report.trashed;
+    } catch (e) {
+      this.fail(e);
+      return null;
+    } finally {
+      this.loading = false;
+    }
+  }
+
+  async listTrash(): Promise<api.TrashEntry[]> {
+    try {
+      return (await api.listTrash()).entries;
+    } catch (e) {
+      this.fail(e);
+      return [];
+    }
+  }
+
+  async restore(trash: number[]): Promise<number | null> {
+    this.loading = true;
+    this.error = null;
+    try {
+      const report = await api.restoreBooks(trash);
+      await this.reload();
+      return report.books.length;
+    } catch (e) {
+      this.fail(e);
+      return null;
+    } finally {
+      this.loading = false;
+    }
+  }
+
   /** Copy an image next to the book as its cover. */
   async setCover(book: number, path: string) {
     this.loading = true;

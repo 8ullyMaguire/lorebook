@@ -271,3 +271,16 @@ CREATE TABLE IF NOT EXISTS actions (
 -- Record the schema version this app last wrote, so a future version can tell
 -- whether an additive change has been applied.
 INSERT OR IGNORE INTO app_meta (key, value) VALUES ('lorebook_schema_version', '1');
+
+-- Soft delete (R1.4): a trashed book is removed from Calibre's tables so
+-- neither app lists it, while its directory waits under
+-- `{library}/.lorebook-trash/` and enough metadata to rebuild the row is kept
+-- here. Calibre ignores this table, so a library with trashed books is still a
+-- valid Calibre library.
+CREATE TABLE IF NOT EXISTS book_trash (
+    trash_id   INTEGER PRIMARY KEY AUTOINCREMENT,
+    book_id    INTEGER NOT NULL,
+    trashed_at TEXT    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    dir        TEXT    NOT NULL DEFAULT '',
+    payload    TEXT    NOT NULL
+) STRICT;

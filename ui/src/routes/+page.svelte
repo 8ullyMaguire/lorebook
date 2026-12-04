@@ -10,14 +10,29 @@
   import { open } from '@tauri-apps/plugin-dialog';
   import { library, PAGE_SIZE } from '$lib/library.svelte';
   import { inbox } from '$lib/inbox.svelte';
-  import type { Book } from '$lib/api';
+  import type { Book, TrashEntry } from '$lib/api';
 
   let page = $state(0);
   let detail = $state<Book | null>(null);
-  let view = $state<'library' | 'inbox'>('library');
+  let view = $state<'library' | 'inbox' | 'trash'>('library');
   let openReadOnly = $state(false);
   let editing = $state(false);
   let editError = $state<string | null>(null);
+  let selectedIds = $state<number[]>([]);
+  let trashEntries = $state<TrashEntry[]>([]);
+  let bulkOpen = $state(false);
+  let bulkMessage = $state<string | null>(null);
+  let bulk = $state({
+    addTags: '',
+    removeTags: '',
+    replacePublisher: false,
+    publisher: '',
+    replaceSeries: false,
+    series: '',
+    seriesIndex: '1',
+    addLanguages: '',
+    removeLanguages: ''
+  });
   let form = $state({
     title: '',
     authors: '',
@@ -109,6 +124,42 @@
     if (updated) detail = updated;
   }
 
+  /** Add or remove one book from the multi-select set. */
+  function toggleSelected(id: number, checked: boolean) {
+    selectedIds = checked ? [...selectedIds, id] : selectedIds.filter((other) => other !== id);
+  }
+
+  /** Select every book on the current page, or clear the selection. */
+  function togglePage() {
+    const ids = pageBooks.map((book) => book.id);
+    selectedIds = ids.every((id) => selectedIds.includes(id))
+      ? selectedIds.filter((id) => !ids.includes(id))
+      : [...new Set([...selectedIds, ...ids])];
+  }
+
+  async function applyBulk(event: SubmitEvent) {
+    event.preventDefault();
+    bulkMessage = null;
+    const edit: import('$lib/api').BulkEdit = {
+      addTags: commaList(bulk.addTags),
+      removeTags: commaList(bulk.removeTags),
+      addLanguages: commaList(bulk.addLanguages),
+      removeLanguages: commaList(bulk.removeLanguages)
+    };
+    if (bulk.replacePublisher) edit.setPublisher = bulk.publisher.trim();
+    if (bulk.replaceSeries) {
+      edit.setSeries = bulk.series.trim();
+      const index = Number(bulk.seriesIndex);
+      if (Number.isFinite(index)) edit.seriesIndex = index;
+    }
+    const updated = await library.bulkUpdate(selectedIds, edit);
+    if (updated !== null) {
+      bulkMessage = `Updated ${updated} book${updated === 1 ? '' : 's'}.`;
+      bulkOpen = false;
+      selectedIds = [];
+    }
+  }
+
   /** Pick a directory and hand it to the right action. */
   async function pick(mode: 'open' | 'create') {
     const picked = await open({
@@ -172,6 +223,31 @@
     }
   }
 
+  async function showTrash() {
+    view = 'trash';
+    trashEntries = await library.listTrash();
+  }
+
+  /** Destructive: confirm the count before moving anything. */
+  async function trashSelected() {
+    if (selectedIds.length === 0) return;
+    const count = selectedIds.length;
+    if (!confirm(`Move ${count} book${count === 1 ? '' : 's'} to the trash?\nThe files stay in .lorebook-trash and can be restored.`)) {
+      return;
+    }
+    const moved = await library.trash(selectedIds);
+    if (moved !== null) {
+      bulkMessage = `Moved ${moved} book${moved === 1 ? '' : 's'} to the trash.`;
+      selectedIds = [];
+      if (view === 'trash') trashEntries = await library.listTrash();
+    }
+  }
+
+  async function restoreOne(trashId: number) {
+    const restored = await library.restore([trashId]);
+    if (restored !== null) trashEntries = await library.listTrash();
+  }
+
   async function select(id: number) {
     editing = false;
     editError = null;
@@ -227,6 +303,7 @@
       >
         inbox{inbox.count > 0 ? ` (${inbox.count})` : ''}
       </button>
+      <button onclick={showTrash} class="secondary" disabled={library.loading}>trash</button>
       <button onclick={close} class="link">close</button>
     </header>
 
@@ -327,22 +404,89 @@
           {/each}
         {/if}
       </section>
+    {:else if view === 'trash'}
+      <section class="inbox">
+        <div class="inbox-head">
+          <h2>Trash</h2>
+          <span class="count">{trashEntries.length} books</span>
+        </div>
+        {#if trashEntries.length === 0}
+          <p class="empty">The trash is empty.</p>
+        {:else}
+          {#each trashEntries as entry (entry.trashId)}
+            <article class="pair">
+              <h3>{entry.title}</h3>
+              <p class="meta">
+                {entry.authors.join(', ') || '\u2014'} \u00b7 trashed {entry.trashedAt}
+                {#if !entry.hasFiles}\u00b7 metadata only{/if}
+              </p>
+              <div class="actions">
+                <button onclick={() => restoreOne(entry.trashId)} disabled={library.loading}>
+                  restore
+                </button>
+              </div>
+            </article>
+          {/each}
+        {/if}
+        <button class="secondary" onclick={() => (view = 'library')}>back to library</button>
+      </section>
     {:else}
     <div class="body">
       <section class="list">
+        {#if selectedIds.length > 0}
+          <div class="bulk">
+            <strong>{selectedIds.length} selected</strong>
+            <button onclick={() => (bulkOpen = !bulkOpen)} disabled={library.loading}>
+              bulk edit
+            </button>
+            <button class="danger" onclick={trashSelected} disabled={library.loading}>trash</button>
+            <button class="secondary" onclick={() => (selectedIds = [])}>clear</button>
+          </div>
+          {#if bulkOpen}
+            <form class="bulk-form" onsubmit={applyBulk}>
+              <label>add tags <input bind:value={bulk.addTags} placeholder="fantasy, owned" /></label>
+              <label>remove tags <input bind:value={bulk.removeTags} placeholder="wishlist" /></label>
+              <label class="check">
+                <input type="checkbox" bind:checked={bulk.replacePublisher} /> replace publisher
+              </label>
+              <label>publisher <input bind:value={bulk.publisher} disabled={!bulk.replacePublisher} /></label>
+              <label class="check">
+                <input type="checkbox" bind:checked={bulk.replaceSeries} /> replace series
+              </label>
+              <label>series <input bind:value={bulk.series} disabled={!bulk.replaceSeries} /></label>
+              <label>index <input bind:value={bulk.seriesIndex} disabled={!bulk.replaceSeries} /></label>
+              <label>add languages <input bind:value={bulk.addLanguages} placeholder="en, fr" /></label>
+              <label>remove languages <input bind:value={bulk.removeLanguages} /></label>
+              <button type="submit" disabled={library.loading}>apply to {selectedIds.length}</button>
+            </form>
+          {/if}
+        {/if}
+        {#if bulkMessage}<p class="ok">{bulkMessage}</p>{/if}
         <table>
           <thead>
-            <tr><th>Title</th><th>Authors</th><th>Formats</th></tr>
+            <tr>
+              <th class="pick"><input type="checkbox" onchange={togglePage} aria-label="Select page" /></th>
+              <th>Title</th><th>Authors</th><th>Formats</th>
+            </tr>
           </thead>
           <tbody>
             {#each pageBooks as book (book.id)}
               <tr class:selected={detail?.id === book.id} onclick={() => select(book.id)}>
+                <td class="pick">
+                  <input
+                    type="checkbox"
+                    checked={selectedIds.includes(book.id)}
+                    onclick={(event) => event.stopPropagation()}
+                    onchange={(event) => toggleSelected(book.id, event.currentTarget.checked)}
+                    aria-label={`Select ${book.title}`}
+                  />
+                </td>
                 <td>{book.title}</td>
                 <td>{book.authors.join(', ') || '\u2014'}</td>
                 <td class="formats">{book.formats.join(' ') || '\u2014'}</td>
               </tr>
             {:else}
-              <tr><td colspan="3" class="empty">No books in this library yet.</td></tr>
+              <tr><td colspan="4" class="empty">No books in this library yet.</td></tr>
             {/each}
           </tbody>
         </table>
@@ -448,6 +592,7 @@
     transition: background var(--duration-fast) var(--ease);
   }
   button:hover:not(:disabled) { background: var(--surface-raised); }
+  button.danger { border-color: var(--danger); color: var(--danger); }
   button:disabled { color: var(--text-faint); cursor: default; }
   :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
   .link { background: none; border: none; color: var(--accent); cursor: pointer; padding: 0; }
@@ -513,6 +658,23 @@
   .edit .row { display: flex; gap: var(--space-2); }
   .edit .row label:first-child { flex: 1; }
   .edit .row label:last-child { width: 6rem; }
+  .bulk { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) 0; }
+  .bulk strong { font-size: var(--size-sm); }
+  .bulk-form {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+    gap: var(--space-2);
+    align-items: end;
+    padding: var(--space-3);
+    margin-bottom: var(--space-2);
+    background: var(--surface-raised);
+    border-radius: var(--radius-md);
+  }
+  .bulk-form label { display: flex; flex-direction: column; gap: var(--space-1); color: var(--text-muted); font-size: var(--size-sm); }
+  .bulk-form input { padding: var(--space-1) var(--space-2); border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); }
+  .bulk-form label.check { flex-direction: row; align-items: center; gap: var(--space-1); }
+  .pick { width: 2rem; }
+  .ok { color: var(--text-muted); font-size: var(--size-sm); }
 
   .inbox { flex: 1; overflow: auto; padding: var(--space-4); max-width: 52rem; width: 100%; margin: 0 auto; }
   .inbox-head { display: flex; align-items: baseline; justify-content: space-between; margin: var(--space-3) 0 var(--space-2); }

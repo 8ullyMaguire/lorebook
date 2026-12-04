@@ -139,6 +139,42 @@ fn update_book(id: i64, edit: serde_json::Value, state: State<AppState>) -> IpcR
     )
 }
 
+/// Apply one tag/publisher/series/language edit to many books.
+#[tauri::command]
+fn bulk_update_books(
+    books: Vec<i64>,
+    edit: serde_json::Value,
+    state: State<AppState>,
+) -> IpcResult<serde_json::Value> {
+    invoke(
+        &state,
+        "book.bulk_update",
+        serde_json::json!({ "books": books, "edit": edit }),
+    )
+}
+
+/// Move books to the library trash (files under `.lorebook-trash`).
+#[tauri::command]
+fn trash_books(books: Vec<i64>, state: State<AppState>) -> IpcResult<serde_json::Value> {
+    invoke(&state, "book.trash", serde_json::json!({ "books": books }))
+}
+
+/// List the library trash.
+#[tauri::command]
+fn list_trash(state: State<AppState>) -> IpcResult<serde_json::Value> {
+    invoke(&state, "library.trash", serde_json::json!({}))
+}
+
+/// Restore books from the trash.
+#[tauri::command]
+fn restore_books(trash: Vec<i64>, state: State<AppState>) -> IpcResult<serde_json::Value> {
+    invoke(
+        &state,
+        "book.restore",
+        serde_json::json!({ "trash": trash }),
+    )
+}
+
 /// Replace a book's cover. The image is copied; the original is untouched.
 #[tauri::command]
 fn set_book_cover(book: i64, path: String, state: State<AppState>) -> IpcResult<BookDto> {
@@ -297,7 +333,11 @@ pub fn run() {
             list_books,
             get_book,
             update_book,
+            bulk_update_books,
             set_book_cover,
+            trash_books,
+            list_trash,
+            restore_books,
             scan_directory,
             list_inbox,
             resolve_inbox,

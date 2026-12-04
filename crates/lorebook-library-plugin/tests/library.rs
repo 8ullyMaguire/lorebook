@@ -36,6 +36,10 @@ fn the_library_plugin_registers_its_commands_and_service() {
         "library.get",
         "book.update",
         "book.set_cover",
+        "book.bulk_update",
+        "book.trash",
+        "book.restore",
+        "library.trash",
     ] {
         assert!(commands.contains(name), "missing {name}");
     }
@@ -342,4 +346,205 @@ fn a_cover_can_be_set_from_an_image_file() {
         })
         .unwrap();
     assert_eq!(flagged, 1);
+}
+
+#[test]
+fn a_bulk_edit_applies_to_every_selected_book_and_nothing_else() {
+    let kernel = kernel_with_library();
+    let commands = kernel
+        .require_service::<CommandRegistry>("commands")
+        .unwrap();
+    let library = kernel
+        .service::<lorebook_library_plugin::LibraryService>("library")
+        .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("Calibre Library");
+    commands
+        .invoke("library.create", json!({"path": path.to_string_lossy()}))
+        .unwrap();
+
+    let ids = library
+        .with_library(|library| {
+            let conn = library.conn();
+            let mut ids = Vec::new();
+            for title in ["One", "Two", "Three"] {
+                let id = lorebook_calibre::insert_book(conn, title, None, None, None)?;
+                lorebook_calibre::update_book_metadata(
+                    conn,
+                    id,
+                    &lorebook_calibre::BookEdit {
+                        tags: Some(vec!["Old".into()]),
+                        publisher: Some("Original".into()),
+                        languages: Some(vec!["en".into()]),
+                        ..Default::default()
+                    },
+                )?;
+                ids.push(id);
+            }
+            Ok(ids)
+        })
+        .unwrap();
+
+    let report = commands
+        .invoke(
+            "book.bulk_update",
+            json!({
+                "books": [ids[0], ids[1]],
+                "edit": {
+                    "addTags": ["New", "Shared"],
+                    "removeTags": ["Old"],
+                    "setPublisher": "Bulk Press",
+                    "setSeries": "Saga",
+                    "seriesIndex": 2.0,
+                    "addLanguages": ["fr"],
+                    "removeLanguages": ["en"]
+                }
+            }),
+        )
+        .expect("bulk edit");
+    assert_eq!(report["updated"], json!(2));
+
+    for id in [ids[0], ids[1]] {
+        let book = library.get(id).unwrap().unwrap();
+        assert!(
+            book.tags.contains(&"New".to_string()),
+            "tags: {:?}",
+            book.tags
+        );
+        assert!(
+            book.tags.contains(&"Shared".to_string()),
+            "tags: {:?}",
+            book.tags
+        );
+        assert!(
+            !book.tags.contains(&"Old".to_string()),
+            "tags: {:?}",
+            book.tags
+        );
+        assert_eq!(book.publisher.as_deref(), Some("Bulk Press"));
+        assert_eq!(book.series.as_deref(), Some("Saga"));
+        assert_eq!(book.series_index, 2.0);
+        assert_eq!(book.languages, vec!["fr".to_string()]);
+    }
+
+    let untouched = library.get(ids[2]).unwrap().unwrap();
+    assert_eq!(untouched.tags, vec!["Old".to_string()]);
+    assert_eq!(untouched.publisher.as_deref(), Some("Original"));
+}
+
+#[test]
+fn a_bulk_edit_with_an_unknown_book_changes_nothing() {
+    let kernel = kernel_with_library();
+    let commands = kernel
+        .require_service::<CommandRegistry>("commands")
+        .unwrap();
+    let library = kernel
+        .service::<lorebook_library_plugin::LibraryService>("library")
+        .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("Calibre Library");
+    commands
+        .invoke("library.create", json!({"path": path.to_string_lossy()}))
+        .unwrap();
+    let id = library
+        .with_library(|library| {
+            lorebook_calibre::insert_book(library.conn(), "Only", None, None, None)
+        })
+        .unwrap();
+
+    let refused = commands.invoke(
+        "book.bulk_update",
+        json!({
+            "books": [id, 999_999],
+            "edit": {"addTags": ["Nope"]}
+        }),
+    );
+    assert!(
+        matches!(refused, Err(CommandError::Handler(_))),
+        "refused: {refused:?}"
+    );
+
+    let book = library.get(id).unwrap().unwrap();
+    assert!(book.tags.is_empty(), "tags: {:?}", book.tags);
+}
+
+#[test]
+fn a_trashed_book_keeps_its_files_and_restores_with_its_metadata() {
+    let kernel = kernel_with_library();
+    let commands = kernel
+        .require_service::<CommandRegistry>("commands")
+        .unwrap();
+    let library = kernel
+        .service::<lorebook_library_plugin::LibraryService>("library")
+        .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("Calibre Library");
+    commands
+        .invoke("library.create", json!({"path": path.to_string_lossy()}))
+        .unwrap();
+
+    let id = library
+        .with_library(|library| {
+            let conn = library.conn();
+            let id = lorebook_calibre::insert_book(conn, "Trashed", None, None, None)?;
+            lorebook_calibre::update_book_metadata(
+                conn,
+                id,
+                &lorebook_calibre::BookEdit {
+                    authors: Some(vec!["Author".into()]),
+                    tags: Some(vec!["keep".into()]),
+                    publisher: Some("Press".into()),
+                    languages: Some(vec!["en".into()]),
+                    ..Default::default()
+                },
+            )?;
+            Ok(id)
+        })
+        .unwrap();
+    let book_dir = path.join("Author/Trashed (1)");
+    std::fs::create_dir_all(&book_dir).unwrap();
+    std::fs::write(book_dir.join("Trashed - Author.epub"), b"book bytes").unwrap();
+    library
+        .with_library(|library| {
+            library.conn().execute(
+                "UPDATE books SET path = 'Author/Trashed (1)' WHERE id = ?1",
+                [id],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+
+    let trashed = commands
+        .invoke("book.trash", json!({"books": [id]}))
+        .expect("trash");
+    assert_eq!(trashed["trashed"], json!(1));
+    assert!(library.get(id).unwrap().is_none());
+    assert!(!book_dir.exists(), "the book directory should have moved");
+
+    let listed = commands.invoke("library.trash", json!({})).unwrap();
+    let entries = listed["entries"].as_array().unwrap();
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0]["title"], json!("Trashed"));
+    assert_eq!(entries[0]["authors"], json!(["Author"]));
+    let trash_id = entries[0]["trashId"].as_i64().unwrap();
+
+    let restored = commands
+        .invoke("book.restore", json!({"trash": [trash_id]}))
+        .expect("restore");
+    let new_id = restored["books"][0].as_i64().unwrap();
+    assert_ne!(new_id, id);
+    let book = library.get(new_id).unwrap().unwrap();
+    assert_eq!(book.title, "Trashed");
+    assert_eq!(book.authors, vec!["Author".to_string()]);
+    assert_eq!(book.tags, vec!["keep".to_string()]);
+    assert_eq!(book.publisher.as_deref(), Some("Press"));
+    assert_eq!(book.languages, vec!["en".to_string()]);
+
+    let new_dir = path.join("Author").join(format!("Trashed ({new_id})"));
+    assert_eq!(
+        std::fs::read(new_dir.join("Trashed - Author.epub")).unwrap(),
+        b"book bytes".to_vec()
+    );
+    let listed_after = commands.invoke("library.trash", json!({})).unwrap();
+    assert!(listed_after["entries"].as_array().unwrap().is_empty());
 }

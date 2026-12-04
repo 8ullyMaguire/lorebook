@@ -92,6 +92,43 @@ export function setBookCover(book: number, path: string): Promise<Book> {
   return invoke<Book>('set_book_cover', { book, path });
 }
 
+export interface BulkEdit {
+  addTags?: string[];
+  removeTags?: string[];
+  /** An empty string clears the publisher. */
+  setPublisher?: string;
+  /** An empty string clears the series. */
+  setSeries?: string;
+  seriesIndex?: number;
+  addLanguages?: string[];
+  removeLanguages?: string[];
+}
+
+export function bulkUpdate(books: number[], edit: BulkEdit): Promise<{ updated: number }> {
+  return invoke<{ updated: number }>('bulk_update_books', { books, edit });
+}
+
+export interface TrashEntry {
+  trashId: number;
+  bookId: number;
+  title: string;
+  authors: string[];
+  trashedAt: string;
+  hasFiles: boolean;
+}
+
+export function listTrash(): Promise<{ entries: TrashEntry[] }> {
+  return invoke<{ entries: TrashEntry[] }>('list_trash');
+}
+
+export function trashBooks(books: number[]): Promise<{ trashed: number }> {
+  return invoke<{ trashed: number }>('trash_books', { books });
+}
+
+export function restoreBooks(trash: number[]): Promise<{ books: number[] }> {
+  return invoke<{ books: number[] }>('restore_books', { trash });
+}
+
 /** One scan's result, as `ScanReport` in `lorebook-scan`. */
 export interface ScanReport {
   added: number;
