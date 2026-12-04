@@ -1,6 +1,6 @@
 # Lorebook — what is left
 
-**As of 2026-12-05.** Branch `m3-2-dedupe`, 215 workspace tests pass, clippy
+**As of 2026-12-05.** Branch `m3-2-dedupe`, 221 workspace tests pass, clippy
 clean, `svelte-check` clean, UI build succeeds. R0 is complete except the live
 webview gate; R1.1 (read-only libraries), R1.2 (extraction and covers) and R1.3
 (the book editor) are done.
@@ -97,9 +97,12 @@ direction and stage definitions; `docs/PLAN.md` owns the detail and evidence;
 
 - [ ] Command registry metadata: undo information, permissions, stable ids.
 - [ ] Command palette, keymaps and TOML profiles (global + per-library,
-      exportable, documented precedence).
+      exportable, documented precedence). **Profiles done** (loader,
+      precedence test, `profile.load`/`export`, UI views); palette and keydown
+      execution still open.
 - [ ] User-defined views and layouts: query, columns, sort, grouping, pane
-      layout, density; themes.
+      layout, density; themes. **Partial:** profile views carry query/columns/
+      sort/groupBy and act as chips; pane layout and an editor are open.
 - [x] CLI/JSON surface: `lorebook query`, `scan`, `import`, `export`
       (`crates/lorebook-cli`, 2 tests).
 - [ ] Command history and macros (may land with R5's chain engine).

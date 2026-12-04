@@ -53,6 +53,8 @@ fn the_library_plugin_registers_its_commands_and_service() {
         "column.create",
         "column.delete",
         "column.arrange",
+        "profile.load",
+        "profile.export",
         "column.rename",
         "column.values",
         "column.set",
@@ -1219,4 +1221,40 @@ fn columns_can_be_ordered_hidden_and_renamed_through_commands() {
     assert!(commands
         .invoke("column.rename", json!({"label": "missing", "name": "X"}))
         .is_err());
+}
+
+#[test]
+fn a_library_profile_is_a_kernel_command_and_exports_merged_toml() {
+    let dir = tempfile::tempdir().unwrap();
+    let kernel = kernel_with_library();
+    let commands = kernel
+        .require_service::<CommandRegistry>("commands")
+        .unwrap();
+    let path = dir.path().join("Profiled");
+    commands
+        .invoke("library.create", json!({"path": path.to_string_lossy()}))
+        .unwrap();
+    let profile_file = path.join(".lorebook/profile.toml");
+    std::fs::create_dir_all(profile_file.parent().unwrap()).unwrap();
+    std::fs::write(
+        &profile_file,
+        "[ui]\ntheme = \"sepia\"\n\n[keys]\n\"j\" = \"book.next\"\n",
+    )
+    .unwrap();
+
+    let profile = commands.invoke("profile.load", json!({})).unwrap();
+    assert_eq!(profile["ui"]["theme"], "sepia");
+    assert_eq!(profile["keys"]["j"], "book.next");
+    assert_eq!(profile["ui"]["density"], "comfortable");
+
+    let exported = dir.path().join("exported.toml");
+    commands
+        .invoke(
+            "profile.export",
+            json!({"path": exported.to_string_lossy()}),
+        )
+        .unwrap();
+    let reloaded = lorebook_profile::load(&exported, &dir.path().join("absent.toml")).unwrap();
+    assert_eq!(reloaded.ui.theme, "sepia");
+    assert_eq!(reloaded.keys.get("j").unwrap(), "book.next");
 }

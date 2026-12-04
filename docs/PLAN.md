@@ -36,8 +36,8 @@ tree, not intentions.
 
 - Branch `m3-2-dedupe`. The R1.2 extraction slice is committed with this plan
   update (2026-12-05).
-- **215 tests pass** (`cargo test --workspace`): 213 passed, 0 failed, 0
-  ignored. Kernel 9; library plugin 23; CLI 2; metadata 7; scan plugin 8; template 6; scan unit 22 + integration
+- **221 tests pass** (`cargo test --workspace`): 213 passed, 0 failed, 0
+  ignored. Kernel 9; library plugin 23; CLI 2; profile 5; metadata 7; scan plugin 8; template 6; scan unit 22 + integration
   32; extract 9; app wiring 3; calibre interop 29; the rest are the M1-M3
   suites.
 - `cargo clippy --workspace --all-targets` is warning-free; `svelte-check` is
@@ -1266,7 +1266,24 @@ test fails; restored.
 **Still open:** profiles/`--profile`, a `config` command, `--format json|csv`
 for more than export, and shell completions.
 
-## R3.3 — Profiles, keymaps and views (PLAN)
+## R3.3 — Profiles (PARTIAL 2026-12-05)
+
+`lorebook-profile` loads two TOML files — `$XDG_CONFIG_HOME/lorebook/profile.toml`
+and `<library>/.lorebook/profile.toml` — with fixed precedence: later scalar
+wins, `[keys]` merges key-by-key, `[[views]]` merges by name. Unknown sections
+are preserved so a plugin can own one. `profile.load`/`profile.export` are
+kernel commands and the UI shows the merged theme/density, named views as
+search chips, and the keymap.
+
+**Proof:** `cargo test -p lorebook-profile` → 5 passed (precedence, library-only,
+malformed TOML names the file, export reload, conventional path);
+`cargo test -p lorebook-library-plugin --test library a_library_profile` → 1
+passed; workspace 221 passed, clippy clean, svelte-check 0/0, UI build ok.
+Mutation: pushing duplicate views instead of merging by name fails the
+precedence test; restored.
+
+**Still open:** executing keymap bindings on keydown, per-view pane layout and
+drag-to-reorder, and a profile editor in the UI.
 
 Profiles are TOML documents merged global → user → library; keymaps and view
 layouts are data in a profile, never compiled conditionals. Implementation

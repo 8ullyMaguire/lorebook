@@ -112,6 +112,20 @@ export function ftsSearch(query: string, limit: number, offset: number): Promise
   return invoke<FtsPage>('fts_search', { query, limit, offset });
 }
 
+export interface ProfileView {
+  name: string;
+  query: string;
+  columns: string[];
+  sort: string | null;
+  groupBy: string | null;
+}
+
+export interface Profile {
+  ui: { theme: string; density: string };
+  keys: Record<string, string>;
+  views: ProfileView[];
+}
+
 export interface SavedSearch {
   id: number;
   name: string;
@@ -200,6 +214,14 @@ export interface Suggestion {
   language: string | null;
   subjects: string[];
   coverUrl: string | null;
+}
+
+export function loadProfile(): Promise<Profile> {
+  return invoke<Profile>('load_profile');
+}
+
+export function exportProfile(path: string): Promise<null> {
+  return invoke<null>('export_profile', { path });
 }
 
 export function recentLibraries(): Promise<{ libraries: string[] }> {

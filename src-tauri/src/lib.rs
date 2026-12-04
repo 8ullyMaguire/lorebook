@@ -230,6 +230,22 @@ fn bulk_update_books(
     )
 }
 
+/// The merged global and library profile.
+#[tauri::command]
+fn load_profile(state: State<AppState>) -> IpcResult<serde_json::Value> {
+    invoke(&state, "profile.load", serde_json::json!({}))
+}
+
+/// Write the merged profile as TOML.
+#[tauri::command]
+fn export_profile(path: String, state: State<AppState>) -> IpcResult<serde_json::Value> {
+    invoke(
+        &state,
+        "profile.export",
+        serde_json::json!({ "path": path }),
+    )
+}
+
 /// Recently opened libraries.
 #[tauri::command]
 fn recent_libraries(state: State<AppState>) -> IpcResult<serde_json::Value> {
@@ -550,6 +566,8 @@ pub fn run() {
             update_book,
             bulk_update_books,
             set_book_cover,
+            load_profile,
+            export_profile,
             recent_libraries,
             metadata_providers,
             metadata_search,

@@ -1,0 +1,17 @@
+[package]
+name = "lorebook-profile"
+description = "Layered TOML profiles: global, per-library, exportable"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+serde.workspace = true
+toml = "0.8"
+thiserror.workspace = true
+dirs = "6"
+
+[dev-dependencies]
+tempfile = "3"

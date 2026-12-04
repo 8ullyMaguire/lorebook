@@ -1979,6 +1979,7 @@ dependencies = [
  "lorebook-core",
  "lorebook-kernel",
  "lorebook-metadata",
+ "lorebook-profile",
  "rusqlite",
  "serde",
  "serde_json",
@@ -2002,6 +2003,17 @@ name = "lorebook-parse"
 version = "0.1.0"
 dependencies = [
  "regex",
+]
+
+[[package]]
+name = "lorebook-profile"
+version = "0.1.0"
+dependencies = [
+ "dirs",
+ "serde",
+ "tempfile",
+ "thiserror 2.0.21",
+ "toml 0.8.2",
 ]
 
 [[package]]

@@ -1,0 +1,137 @@
+use lorebook_profile::{export, load, load_for, Profile};
+use std::fs;
+
+fn write(path: &std::path::Path, text: &str) {
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, text).unwrap();
+}
+
+#[test]
+fn later_layers_override_scalars_merge_keys_and_views_by_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let global = dir.path().join("profile.toml");
+    let library = dir.path().join("Library");
+    write(
+        &global,
+        r#"
+[ui]
+theme = "dark"
+density = "compact"
+
+[keys]
+"j" = "book.next"
+"k" = "book.prev"
+
+[[views]]
+name = "Reading"
+query = "tag:reading"
+columns = ["title", "authors"]
+sort = "title"
+
+[[views]]
+name = "Unread"
+query = "tag:unread"
+"#,
+    );
+    write(
+        &library.join(".lorebook/profile.toml"),
+        r#"
+[ui]
+theme = "light"
+
+[keys]
+"g g" = "book.first"
+
+[[views]]
+name = "Reading"
+query = "tag:reading and rating:>=7"
+columns = ["title"]
+"#,
+    );
+
+    let profile = load(&global, &lorebook_profile::library_profile_path(&library)).unwrap();
+    assert_eq!(profile.ui.theme, "light");
+    assert_eq!(profile.ui.density, "compact");
+    assert_eq!(profile.keys.get("j").unwrap(), "book.next");
+    assert_eq!(profile.keys.get("g g").unwrap(), "book.first");
+    assert_eq!(profile.views.len(), 2);
+    let reading = profile.views.iter().find(|v| v.name == "Reading").unwrap();
+    assert_eq!(reading.query, "tag:reading and rating:>=7");
+    assert_eq!(reading.columns, vec!["title"]);
+    let unread = profile.views.iter().find(|v| v.name == "Unread").unwrap();
+    assert_eq!(unread.query, "tag:unread");
+}
+
+#[test]
+fn a_library_profile_works_without_a_global_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let library = dir.path().join("Library");
+    write(
+        &library.join(".lorebook/profile.toml"),
+        "[ui]\ntheme = \"sepia\"\n",
+    );
+    let profile = load(
+        &dir.path().join("missing.toml"),
+        &lorebook_profile::library_profile_path(&library),
+    )
+    .unwrap();
+    assert_eq!(profile.ui.theme, "sepia");
+    assert_eq!(profile.ui.density, "comfortable");
+}
+
+#[test]
+fn a_typo_in_toml_is_an_error_naming_the_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let global = dir.path().join("profile.toml");
+    fs::write(&global, "[ui\ntheme = ").unwrap();
+    let err = load(
+        &global,
+        &dir.path().join("Library").join(".lorebook/profile.toml"),
+    )
+    .unwrap_err();
+    assert!(err.to_string().contains("profile.toml"));
+    assert!(err.to_string().contains("parse profile"));
+}
+
+#[test]
+fn an_exported_profile_reloads_identically() {
+    let dir = tempfile::tempdir().unwrap();
+    let original = Profile {
+        ui: lorebook_profile::Ui {
+            theme: "nord".into(),
+            density: "dense".into(),
+            extra: Default::default(),
+        },
+        keys: [("gg".to_string(), "book.first".to_string())].into(),
+        views: vec![lorebook_profile::View {
+            name: "Mine".into(),
+            query: "author:me".into(),
+            columns: vec!["title".into()],
+            sort: Some("title".into()),
+            group_by: None,
+            extra: Default::default(),
+        }],
+        extra: Default::default(),
+    };
+    let path = dir.path().join("out/profile.toml");
+    export(&original, &path).unwrap();
+    let reloaded = load(
+        &path,
+        &dir.path().join("Library").join(".lorebook/profile.toml"),
+    )
+    .unwrap();
+    assert_eq!(reloaded, original);
+}
+
+#[test]
+fn load_for_uses_the_library_relative_path() {
+    let dir = tempfile::tempdir().unwrap();
+    let library = dir.path().join("Library");
+    fs::create_dir_all(&library).unwrap();
+    assert_eq!(
+        lorebook_profile::library_profile_path(&library),
+        library.join(".lorebook/profile.toml")
+    );
+    // A missing global file must not stop a library open.
+    assert!(load_for(&library).is_ok());
+}

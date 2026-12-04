@@ -127,6 +127,8 @@ pub enum LibraryError {
     ReadOnly,
     #[error("library lock poisoned")]
     Poisoned,
+    #[error("profile: {0}")]
+    Profile(String),
 }
 
 /// The open library, owned by the plugin. A caller gets the service and runs a
@@ -391,6 +393,17 @@ impl LibraryService {
         })
     }
 
+    pub fn profile(&self) -> Result<lorebook_profile::Profile, LibraryError> {
+        let path = self.path()?.ok_or(LibraryError::NoLibrary)?;
+        lorebook_profile::load_for(Path::new(&path))
+            .map_err(|e| LibraryError::Profile(e.to_string()))
+    }
+
+    pub fn export_profile(&self, path: &Path) -> Result<(), LibraryError> {
+        let profile = self.profile()?;
+        lorebook_profile::export(&profile, path).map_err(|e| LibraryError::Profile(e.to_string()))
+    }
+
     pub fn arrange_columns(
         &self,
         columns: &[lorebook_calibre::ColumnLayout],
@@ -593,6 +606,35 @@ impl Plugin for LibraryPlugin {
         let library = ctx.require::<LibraryService>("library")?;
         let metadata = ctx.require::<MetadataService>("metadata")?;
         let events = ctx.require::<EventBus>("events")?;
+
+        register(
+            ctx,
+            CommandSpec::new("profile.load", "Load the merged global and library profile"),
+            {
+                let library = library.clone();
+                move |_invocation| {
+                    let profile = library.profile().map_err(command_error)?;
+                    serde_json::to_value(profile)
+                        .map_err(|e| CommandError::Handler(format!("profile: {e}")))
+                }
+            },
+        )?;
+
+        register(
+            ctx,
+            CommandSpec::new("profile.export", "Write the merged profile as TOML")
+                .arg("path", true),
+            {
+                let library = library.clone();
+                move |invocation| {
+                    let path = arg_string(&invocation, "path")?;
+                    library
+                        .export_profile(Path::new(&path))
+                        .map_err(command_error)?;
+                    Ok(Value::Null)
+                }
+            },
+        )?;
 
         register(
             ctx,

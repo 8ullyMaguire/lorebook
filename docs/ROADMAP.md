@@ -364,7 +364,13 @@ search grammar cases match the spec; a 10k-book FTS query returns snippets
 within the baseline; a composite column recalculates when a dependency changes;
 Calibre still opens the library.
 
-#**R3.4 — CLI, first slice. DONE 2026-12-05.** `crates/lorebook-cli` ships
+#**R3.3 — Profiles. PARTIAL 2026-12-05.** New `lorebook-profile` crate layers
+global and library TOML, merges keys and views, preserves plugin sections;
+`profile.load`/`profile.export` commands and UI chips. 5 profile tests + 1
+kernel test; mutation breaks view merge. Keymap execution, pane layouts and a
+profile editor remain open.
+
+**R3.4 — CLI, first slice. DONE 2026-12-05.** `crates/lorebook-cli` ships
 `lorebook query|scan|import|export`, all calling shared crate functions. A bad
 query exits non-zero. 2 CLI tests; mutation disables numeric validation. 215
 workspace tests.

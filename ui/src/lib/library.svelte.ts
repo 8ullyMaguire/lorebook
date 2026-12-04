@@ -16,6 +16,7 @@ class LibraryStore {
   total = $state(0);
   books = $state<api.Book[]>([]);
   columns = $state<api.CustomColumn[]>([]);
+  profile = $state<api.Profile | null>(null);
   providers = $state<api.ProviderSpec[]>([]);
   selected = $state<api.Book | null>(null);
   readOnly = $state(false);
@@ -37,6 +38,14 @@ class LibraryStore {
     this.error = typeof e === 'string' ? e : String(e);
   }
 
+  async loadProfile(): Promise<void> {
+    try {
+      this.profile = await api.loadProfile();
+    } catch {
+      this.profile = null;
+    }
+  }
+
   async open(path: string, readOnly = false) {
     this.loading = true;
     this.error = null;
@@ -49,6 +58,7 @@ class LibraryStore {
       await this.reload();
       await this.loadColumns();
       await this.loadProviders();
+      await this.loadProfile();
     } catch (e) {
       this.fail(e);
     } finally {
@@ -66,6 +76,7 @@ class LibraryStore {
       await this.reload();
       await this.loadColumns();
       await this.loadProviders();
+      await this.loadProfile();
     } catch (e) {
       this.fail(e);
     } finally {

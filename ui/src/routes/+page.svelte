@@ -33,6 +33,13 @@
   let searchTotal = $state(0);
   let searchError = $state('');
   let savedSearches = $state<api.SavedSearch[]>([]);
+
+  $effect(() => {
+    const profile = library.profile;
+    if (!profile) return;
+    document.documentElement.dataset.theme = profile.ui.theme;
+    document.documentElement.dataset.density = profile.ui.density;
+  });
   let savedName = $state('');
   let savedMessage = $state('');
   let browserOpen = $state(false);
@@ -583,6 +590,14 @@
   </main>
 {:else}
   <main class="library">
+    {#if library.profile}
+      <p class="meta profile-meta">
+        profile: {library.profile.ui.theme} · {library.profile.ui.density}
+        {#if Object.keys(library.profile.keys).length > 0}
+          · keys: {Object.entries(library.profile.keys).map(([key, command]) => `${key}=${command}`).join(', ')}
+        {/if}
+      </p>
+    {/if}
     <header>
       <span class="path" title={library.path ?? ''}>{library.path}</span>
       <span class="count">{library.total} books</span>
@@ -900,6 +915,15 @@
                   ×
                 </button>
               </span>
+            {/each}
+          </div>
+        {/if}
+        {#if library.profile && library.profile.views.length > 0}
+          <div class="saved profile-views">
+            {#each library.profile.views as view (view.name)}
+              <button class="chip" onclick={() => executeSearch(view.query)} title={view.query}>
+                {view.name}
+              </button>
             {/each}
           </div>
         {/if}
