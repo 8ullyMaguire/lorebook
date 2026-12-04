@@ -500,3 +500,38 @@ fn command_history_survives_a_registry_reload() {
     assert_eq!(history[1].name, "test.fail");
     let _ = std::fs::remove_file(path);
 }
+
+#[test]
+fn command_specs_declare_undo_and_permissions_and_invoke_as_enforces_them() {
+    let registry = CommandRegistry::new();
+    registry
+        .register(
+            CommandSpec::new("test.write", "writes")
+                .undoable()
+                .permission("library.write"),
+            |_| Ok(serde_json::json!({"ok": true})),
+        )
+        .unwrap();
+    let listed = registry.list();
+    let spec = listed
+        .iter()
+        .find(|command| command.name == "test.write")
+        .unwrap();
+    assert!(spec.undoable);
+    assert_eq!(spec.permissions, vec!["library.write".to_string()]);
+
+    let denied = registry
+        .invoke_as("test.write", serde_json::json!({}), Some(&[]))
+        .unwrap_err();
+    assert!(matches!(
+        denied,
+        CommandError::Denied { ref permission, .. } if permission == "library.write"
+    ));
+    let granted = vec!["library.write".to_string()];
+    registry
+        .invoke_as("test.write", serde_json::json!({}), Some(&granted))
+        .unwrap();
+    registry
+        .invoke("test.write", serde_json::json!({}))
+        .unwrap();
+}

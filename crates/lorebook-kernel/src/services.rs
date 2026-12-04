@@ -70,6 +70,11 @@ impl CommandSpec {
         self.undoable = true;
         self
     }
+
+    pub fn permission(mut self, permission: impl Into<String>) -> Self {
+        self.permissions.push(permission.into());
+        self
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -112,6 +117,8 @@ pub enum CommandError {
     InvalidArgs(String),
     #[error("command handler failed: {0}")]
     Handler(String),
+    #[error("permission denied for {command}: needs {permission}")]
+    Denied { command: String, permission: String },
 }
 
 struct RegisteredCommand {
@@ -255,15 +262,40 @@ impl CommandRegistry {
     }
 
     pub fn invoke(&self, name: &str, args: Value) -> Result<Value, CommandError> {
+        self.invoke_as(name, args, None)
+    }
+
+    /// Invoke with the caller's granted permissions. `None` is the desktop's
+    /// trusted surface and bypasses the check; a server passes `Some(&[])` and
+    /// must hold every permission the spec declares.
+    pub fn invoke_as(
+        &self,
+        name: &str,
+        args: Value,
+        granted: Option<&[String]>,
+    ) -> Result<Value, CommandError> {
         let handler = {
             let commands = self
                 .commands
                 .read()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
-            commands
+            let registered = commands
                 .get(name)
-                .map(|registered| registered.handler.clone())
-                .ok_or_else(|| CommandError::NotFound(name.to_owned()))?
+                .ok_or_else(|| CommandError::NotFound(name.to_owned()))?;
+            if let Some(granted) = granted {
+                if let Some(required) = registered
+                    .spec
+                    .permissions
+                    .iter()
+                    .find(|permission| !granted.contains(permission))
+                {
+                    return Err(CommandError::Denied {
+                        command: name.to_owned(),
+                        permission: required.clone(),
+                    });
+                }
+            }
+            registered.handler.clone()
         };
         let result = handler(CommandInvocation { args });
         self.record(name, &result);

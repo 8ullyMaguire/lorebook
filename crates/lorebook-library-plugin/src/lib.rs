@@ -1582,6 +1582,8 @@ impl Plugin for LibraryPlugin {
         register(
             ctx,
             CommandSpec::new("book.update", "Edit a book's metadata")
+                .undoable()
+                .permission("library.write")
                 .arg("id", true)
                 .arg("edit", true),
             {
@@ -1604,6 +1606,8 @@ impl Plugin for LibraryPlugin {
         register(
             ctx,
             CommandSpec::new("book.set_cover", "Replace a book's cover image")
+                .undoable()
+                .permission("library.write")
                 .arg("book", true)
                 .arg("path", true),
             {
@@ -1625,6 +1629,8 @@ impl Plugin for LibraryPlugin {
                 "book.bulk_update",
                 "Edit tags, publisher, series or languages in bulk",
             )
+            .undoable()
+            .permission("library.write")
             .arg("books", true)
             .arg("edit", true),
             {

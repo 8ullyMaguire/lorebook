@@ -1,6 +1,6 @@
 # Lorebook — what is left
 
-**As of 2026-12-05.** Branch `m3-2-dedupe`, 250 workspace tests pass, clippy
+**As of 2026-12-05.** Branch `m3-2-dedupe`, 251 workspace tests pass, clippy
 clean, `svelte-check` clean, UI build succeeds. R0 is complete except the live
 webview gate; R1.1 (read-only libraries), R1.2 (extraction and covers) and R1.3
 (the book editor) are done.
@@ -96,7 +96,8 @@ direction and stage definitions; `docs/PLAN.md` owns the detail and evidence;
 
 ## R3 — Configurable surface
 
-- [ ] Command registry metadata: undo information, permissions, stable ids.
+- [x] Command registry metadata: undo information, permissions, stable ids.
+      Done: `CommandSpec` builders and `invoke_as` grant enforcement.
 - [ ] Command palette, keymaps and TOML profiles (global + per-library,
       exportable, documented precedence). **Profiles done** (loader,
       precedence test, `profile.load`/`export`, UI views); palette and keydown
