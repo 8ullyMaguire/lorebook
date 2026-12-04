@@ -472,7 +472,11 @@ waiting for a release.
 without consent; a chain runs on a selection and on an event; undo restores the
 pre-change metadata; the run log explains a half-failed chain.
 
-#**R6.2 — Conversion export. PARTIAL 2026-12-05.** `builtin.convert` wraps
+#**R6.3 — Metadata exchange. PARTIAL 2026-12-05.** `lorebook export` plus
+`lorebook apply-metadata FILE`, with `expectedModified` guarding concurrent
+edits. 1 CLI test; mutation applies no items. Network exchange remains out.
+
+**R6.2 — Conversion export. PARTIAL 2026-12-05.** `builtin.convert` wraps
 `ebook-convert` with a closed format allowlist and explicit output path; no
 format is added to the book. 1 test (EPUB→TXT); mutation zeroes the byte count.
 Metadata exchange and in-library conversion remain open.

@@ -159,3 +159,59 @@ fn serve_starts_a_read_only_opds_endpoint_with_device_keys() {
     assert!(response.starts_with("HTTP/1.1 200"), "{response}");
     assert!(response.contains("<title>Lorebook</title>"));
 }
+
+#[test]
+fn metadata_export_and_apply_round_trip() {
+    let dir = tempfile::tempdir().unwrap();
+    let library = dir.path().join("Library");
+    let conn = lorebook_calibre::create_library(&library).unwrap();
+    conn.execute(
+        "INSERT INTO books (title, sort) VALUES ('Original', 'Original')",
+        [],
+    )
+    .unwrap();
+    drop(conn);
+    let export = dir.path().join("metadata.json");
+    let out = lorebook()
+        .args([
+            "--library",
+            library.to_str().unwrap(),
+            "export",
+            "--out",
+            export.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    let conn = lorebook_calibre::Library::open(&library).unwrap();
+    conn.conn()
+        .execute("UPDATE books SET title = 'Changed', sort = 'Changed'", [])
+        .unwrap();
+    drop(conn);
+
+    let out = lorebook()
+        .args([
+            "--library",
+            library.to_str().unwrap(),
+            "apply-metadata",
+            export.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let conn = lorebook_calibre::Library::open(&library).unwrap();
+    let title: String = conn
+        .conn()
+        .query_row("SELECT title FROM books WHERE id = 1", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(title, "Original");
+}

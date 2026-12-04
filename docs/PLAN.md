@@ -36,8 +36,8 @@ tree, not intentions.
 
 - Branch `m3-2-dedupe`. The R1.2 extraction slice is committed with this plan
   update (2026-12-05).
-- **239 tests pass** (`cargo test --workspace`): 213 passed, 0 failed, 0
-  ignored. Kernel 9; library plugin 23; CLI 2; profile 5; OPDS 3; builtins 2; reading 1; chapters 1; conversion 1; undo 1; chains 1; WASM 5; metadata 7; scan plugin 8; template 6; scan unit 22 + integration
+- **240 tests pass** (`cargo test --workspace`): 213 passed, 0 failed, 0
+  ignored. Kernel 9; library plugin 23; CLI 2; profile 5; OPDS 3; builtins 2; reading 1; chapters 1; conversion 1; undo 1; chains 1; WASM 5; metadata exchange 1; metadata 7; scan plugin 8; template 6; scan unit 22 + integration
   32; extract 9; app wiring 3; calibre interop 29; the rest are the M1-M3
   suites.
 - `cargo clippy --workspace --all-targets` is warning-free; `svelte-check` is
@@ -1376,6 +1376,17 @@ fails; restored.
 
 **Still open:** CFI-level (not chapter-level) positions, images/CSS inside the
 reader, AZW3/MOBI readers, and reading progress in the book list.
+
+## R6.3 — Metadata exchange (PARTIAL 2026-12-05)
+
+`lorebook export` writes `[{book, metadata}]` and `lorebook apply-metadata FILE`
+reads the same shape back, carrying `expectedModified` so an edited book is
+refused rather than overwritten. It is a file exchange, not a network service;
+the CLI tests prove the round trip.
+
+**Proof:** `cargo test -p lorebook-cli metadata_export` → 1 passed (export,
+out-of-band title change, apply restores it). Workspace 240 passed, clippy
+clean. Mutation iterates zero items and the restored title assertion fails.
 
 ## R6.2 — Conversion export (PARTIAL 2026-12-05)
 

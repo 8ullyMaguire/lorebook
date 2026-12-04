@@ -34,6 +34,7 @@ fn usage() -> &'static str {
        scan <dir> [--recursive] [--json]     report what a scan would add\n\
        import <dir> [--recursive] [--mode managed|reference|symlink]\n\
        export [--out FILE] [--json]          metadata as JSON (stdout or file)\n\
+       apply-metadata FILE                   update books from an export file\n\
        serve --addr IP:PORT --device name:key\n\
                                             read-only OPDS server, one key per device\n"
 }
@@ -188,6 +189,38 @@ fn run(args: Vec<String>) -> Result<(), String> {
                 "scanned {} added, imported {} files, {} warnings",
                 report.added, imported, warnings
             );
+        }
+        "apply-metadata" => {
+            let path = rest.first().ok_or("apply-metadata needs a JSON file")?;
+            let text = std::fs::read_to_string(path).map_err(|e| format!("read {path}: {e}"))?;
+            let items: Vec<serde_json::Value> =
+                serde_json::from_str(&text).map_err(|e| format!("parse {path}: {e}"))?;
+            let mut updated = 0;
+            for item in &items {
+                let id = item["book"]["id"]
+                    .as_i64()
+                    .ok_or_else(|| "each item needs book.id".to_string())?;
+                let book = &item["book"];
+                let metadata = &item["metadata"];
+                let edit = serde_json::json!({
+                    "title": book["title"],
+                    "authors": book["authors"],
+                    "series": book["series"],
+                    "seriesIndex": book["seriesIndex"],
+                    "tags": book["tags"],
+                    "publisher": metadata["publisher"],
+                    "languages": metadata["languages"],
+                    "identifiers": metadata["identifiers"],
+                    "comments": metadata["comments"],
+                    "expectedModified": metadata["lastModified"],
+                });
+                let edit: lorebook_calibre::BookEdit =
+                    serde_json::from_value(edit).map_err(|e| format!("book {id}: {e}"))?;
+                lorebook_calibre::update_book_metadata(library.conn(), id, &edit)
+                    .map_err(|e| format!("book {id}: {e}"))?;
+                updated += 1;
+            }
+            println!("updated {updated} books");
         }
         "export" => {
             let mut out = Vec::new();
