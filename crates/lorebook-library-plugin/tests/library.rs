@@ -52,6 +52,8 @@ fn the_library_plugin_registers_its_commands_and_service() {
         "column.list",
         "column.create",
         "column.delete",
+        "column.arrange",
+        "column.rename",
         "column.values",
         "column.set",
         "book.merge_preview",
@@ -1166,5 +1168,55 @@ fn composite_columns_are_a_kernel_command_with_a_template() {
             "column.create",
             json!({"label": "bad2", "name": "Bad", "datatype": "composite", "template": "{title"})
         )
+        .is_err());
+}
+
+#[test]
+fn columns_can_be_ordered_hidden_and_renamed_through_commands() {
+    let dir = tempfile::tempdir().unwrap();
+    let kernel = kernel_with_library();
+    let commands = kernel
+        .require_service::<CommandRegistry>("commands")
+        .unwrap();
+    let path = dir.path().join("Layout");
+    commands
+        .invoke("library.create", json!({"path": path.to_string_lossy()}))
+        .unwrap();
+    for label in ["a", "b"] {
+        commands
+            .invoke(
+                "column.create",
+                json!({"label": label, "name": label.to_uppercase(), "datatype": "text"}),
+            )
+            .unwrap();
+    }
+
+    commands
+        .invoke(
+            "column.arrange",
+            json!({"columns": [
+                {"label": "b", "position": 1, "hidden": true},
+                {"label": "a", "position": 2, "hidden": false}
+            ]}),
+        )
+        .unwrap();
+    let listed = commands.invoke("column.list", json!({})).unwrap();
+    assert_eq!(listed["columns"][0]["label"], "b");
+    assert_eq!(listed["columns"][0]["hidden"], true);
+    assert_eq!(listed["columns"][1]["label"], "a");
+
+    assert!(commands
+        .invoke(
+            "column.arrange",
+            json!({"columns": [{"label": "missing", "position": 1, "hidden": false}]})
+        )
+        .is_err());
+    commands
+        .invoke("column.rename", json!({"label": "b", "name": "Bee"}))
+        .unwrap();
+    let listed = commands.invoke("column.list", json!({})).unwrap();
+    assert_eq!(listed["columns"][0]["name"], "Bee");
+    assert!(commands
+        .invoke("column.rename", json!({"label": "missing", "name": "X"}))
         .is_err());
 }

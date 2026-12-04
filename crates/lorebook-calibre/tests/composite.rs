@@ -50,3 +50,85 @@ fn a_composite_column_renders_the_template_for_a_book() {
         .iter()
         .any(|c| c.label == "bad"));
 }
+
+#[test]
+fn column_layout_orders_hides_and_renames() {
+    use lorebook_calibre::{
+        arrange_columns, create_custom_column, rename_custom_column, ColumnLayout,
+    };
+
+    let dir = tempfile::tempdir().unwrap();
+    let conn = create_library(dir.path()).unwrap();
+    for label in ["a", "b", "c"] {
+        create_custom_column(
+            &conn,
+            label,
+            label.to_uppercase().as_str(),
+            "text",
+            false,
+            &[],
+        )
+        .unwrap();
+    }
+
+    arrange_columns(
+        &conn,
+        &[
+            ColumnLayout {
+                label: "c".into(),
+                position: 1,
+                hidden: false,
+            },
+            ColumnLayout {
+                label: "a".into(),
+                position: 2,
+                hidden: false,
+            },
+            ColumnLayout {
+                label: "b".into(),
+                position: 3,
+                hidden: true,
+            },
+        ],
+    )
+    .unwrap();
+    let columns = list_custom_columns(&conn).unwrap();
+    let labels: Vec<&str> = columns.iter().map(|c| c.label.as_str()).collect();
+    assert_eq!(labels, vec!["c", "a", "b"]);
+    assert!(columns[2].hidden);
+    assert_eq!(columns[0].position, 1);
+
+    // A bad label aborts the whole arrangement, including the valid entry
+    // before it.
+    assert!(arrange_columns(
+        &conn,
+        &[
+            ColumnLayout {
+                label: "a".into(),
+                position: 9,
+                hidden: true
+            },
+            ColumnLayout {
+                label: "missing".into(),
+                position: 10,
+                hidden: false
+            },
+        ],
+    )
+    .is_err());
+    let columns = list_custom_columns(&conn).unwrap();
+    assert!(!columns.iter().find(|c| c.label == "a").unwrap().hidden);
+
+    rename_custom_column(&conn, "b", "Bee").unwrap();
+    assert_eq!(
+        list_custom_columns(&conn)
+            .unwrap()
+            .iter()
+            .find(|c| c.label == "b")
+            .unwrap()
+            .name,
+        "Bee"
+    );
+    assert!(rename_custom_column(&conn, "missing", "X").is_err());
+    assert!(rename_custom_column(&conn, "b", "  ").is_err());
+}

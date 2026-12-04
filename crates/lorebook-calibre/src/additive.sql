@@ -308,3 +308,13 @@ CREATE VIRTUAL TABLE IF NOT EXISTS book_fts USING fts5(
     publisher,
     tokenize = 'unicode61'
 );
+
+-- Column manager layout (R2.5): ordering and visibility are UI state, not
+-- Calibre column metadata, so they live additively. A missing row means
+-- "default position, visible".
+CREATE TABLE IF NOT EXISTS column_layout (
+    label     TEXT PRIMARY KEY COLLATE NOCASE,
+    position  INTEGER NOT NULL DEFAULT 0,
+    hidden    INTEGER NOT NULL DEFAULT 0 CHECK(hidden IN (0, 1)),
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+) STRICT;

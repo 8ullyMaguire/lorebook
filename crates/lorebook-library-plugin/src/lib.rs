@@ -391,6 +391,25 @@ impl LibraryService {
         })
     }
 
+    pub fn arrange_columns(
+        &self,
+        columns: &[lorebook_calibre::ColumnLayout],
+    ) -> Result<(), LibraryError> {
+        if self.is_read_only()? {
+            return Err(LibraryError::ReadOnly);
+        }
+        self.with_library(|library| lorebook_calibre::arrange_columns(library.conn(), columns))
+    }
+
+    pub fn rename_column(&self, label: &str, name: &str) -> Result<(), LibraryError> {
+        if self.is_read_only()? {
+            return Err(LibraryError::ReadOnly);
+        }
+        self.with_library(|library| {
+            lorebook_calibre::rename_custom_column(library.conn(), label, name)
+        })
+    }
+
     pub fn delete_column(&self, label: &str) -> Result<bool, LibraryError> {
         if self.is_read_only()? {
             return Err(LibraryError::ReadOnly);
@@ -1016,6 +1035,46 @@ impl Plugin for LibraryPlugin {
                         )
                         .map(|id| json!({"id": id}))
                         .map_err(command_error)
+                }
+            },
+        )?;
+
+        register(
+            ctx,
+            CommandSpec::new("column.arrange", "Order and hide custom columns")
+                .arg("columns", true),
+            {
+                let library = library.clone();
+                move |invocation| {
+                    let columns: Vec<lorebook_calibre::ColumnLayout> = invocation
+                        .args
+                        .get("columns")
+                        .cloned()
+                        .ok_or_else(|| CommandError::InvalidArgs("columns is required".into()))
+                        .and_then(|value| {
+                            serde_json::from_value(value)
+                                .map_err(|e| CommandError::InvalidArgs(format!("columns: {e}")))
+                        })?;
+                    library.arrange_columns(&columns).map_err(command_error)?;
+                    Ok(Value::Null)
+                }
+            },
+        )?;
+
+        register(
+            ctx,
+            CommandSpec::new("column.rename", "Rename a custom column's display name")
+                .arg("label", true)
+                .arg("name", true),
+            {
+                let library = library.clone();
+                move |invocation| {
+                    let label = arg_string(&invocation, "label")?;
+                    let name = arg_string(&invocation, "name")?;
+                    library
+                        .rename_column(&label, &name)
+                        .map_err(command_error)?;
+                    Ok(Value::Null)
                 }
             },
         )?;

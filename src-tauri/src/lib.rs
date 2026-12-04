@@ -287,6 +287,31 @@ fn create_column(
 }
 
 #[tauri::command]
+fn arrange_columns(
+    columns: Vec<serde_json::Value>,
+    state: State<AppState>,
+) -> IpcResult<serde_json::Value> {
+    invoke(
+        &state,
+        "column.arrange",
+        serde_json::json!({ "columns": columns }),
+    )
+}
+
+#[tauri::command]
+fn rename_column(
+    label: String,
+    name: String,
+    state: State<AppState>,
+) -> IpcResult<serde_json::Value> {
+    invoke(
+        &state,
+        "column.rename",
+        serde_json::json!({ "label": label, "name": name }),
+    )
+}
+
+#[tauri::command]
 fn delete_column(label: String, state: State<AppState>) -> IpcResult<serde_json::Value> {
     invoke(
         &state,
@@ -530,6 +555,8 @@ pub fn run() {
             metadata_search,
             list_columns,
             create_column,
+            arrange_columns,
+            rename_column,
             delete_column,
             custom_values,
             set_custom_value,

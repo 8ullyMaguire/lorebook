@@ -172,6 +172,36 @@ class LibraryStore {
     }
   }
 
+  async arrangeColumns(columns: api.ColumnLayout[]): Promise<boolean> {
+    this.loading = true;
+    this.error = null;
+    try {
+      await api.arrangeColumns(columns);
+      await this.loadColumns();
+      return true;
+    } catch (e) {
+      this.fail(e);
+      return false;
+    } finally {
+      this.loading = false;
+    }
+  }
+
+  async renameColumn(label: string, name: string): Promise<boolean> {
+    this.loading = true;
+    this.error = null;
+    try {
+      await api.renameColumn(label, name);
+      await this.loadColumns();
+      return true;
+    } catch (e) {
+      this.fail(e);
+      return false;
+    } finally {
+      this.loading = false;
+    }
+  }
+
   async deleteColumn(label: string): Promise<boolean> {
     this.loading = true;
     this.error = null;

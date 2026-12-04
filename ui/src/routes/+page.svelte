@@ -434,6 +434,34 @@
     }
   }
 
+  async function moveColumn(label: string, delta: number) {
+    const list = [...library.columns];
+    const at = list.findIndex((column) => column.label === label);
+    const to = at + delta;
+    if (at < 0 || to < 0 || to >= list.length) return;
+    [list[at], list[to]] = [list[to], list[at]];
+    await library.arrangeColumns(
+      list.map((column, index) => ({ label: column.label, position: index + 1, hidden: column.hidden }))
+    );
+  }
+
+  async function toggleColumnHidden(column: api.CustomColumn) {
+    await library.arrangeColumns(
+      library.columns.map((other) => ({
+        label: other.label,
+        position: other.position,
+        hidden: other.label === column.label ? !other.hidden : other.hidden
+      }))
+    );
+  }
+
+  async function renameColumn(column: api.CustomColumn) {
+    const name = prompt(`Rename ${column.label}`, column.name);
+    if (name && name.trim() && name !== column.name) {
+      await library.renameColumn(column.label, name.trim());
+    }
+  }
+
   async function removeColumn(label: string) {
     if (!confirm(`Mark column ${label} for deletion? Calibre removes its tables on the next upgrade.`)) {
       return;
@@ -704,7 +732,14 @@
         {#each library.columns as column (column.id)}
           <p class="meta">
             <strong>{column.name}</strong> ({column.label}, {column.datatype}{column.isMultiple ? ', multiple' : ''})
+            {#if column.hidden}<span class="badge">hidden</span>{/if}
             {#if !library.readOnly}
+              <button class="link" onclick={() => moveColumn(column.label, -1)} aria-label="Move up">↑</button>
+              <button class="link" onclick={() => moveColumn(column.label, 1)} aria-label="Move down">↓</button>
+              <button class="link" onclick={() => toggleColumnHidden(column)}>
+                {column.hidden ? 'show' : 'hide'}
+              </button>
+              <button class="link" onclick={() => renameColumn(column)}>rename</button>
               <button class="link" onclick={() => removeColumn(column.label)}>delete</button>
             {/if}
           </p>

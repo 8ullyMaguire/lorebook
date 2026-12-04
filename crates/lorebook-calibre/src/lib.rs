@@ -1464,6 +1464,10 @@ pub struct CustomColumn {
     pub enum_values: Vec<String>,
     /// Composite columns only: the template from `display.composite_template`.
     pub template: Option<String>,
+    /// UI position from the additive `column_layout` table.
+    pub position: i64,
+    /// Whether the column manager currently hides this column.
+    pub hidden: bool,
 }
 
 fn custom_table_names(id: i64) -> (String, String) {
@@ -1513,8 +1517,12 @@ fn custom_sql_type(datatype: &str) -> Result<&'static str> {
 pub fn list_custom_columns(conn: &Connection) -> Result<Vec<CustomColumn>> {
     let mut stmt = conn
         .prepare(
-            "SELECT id, label, name, datatype, is_multiple, editable, normalized, display
-             FROM custom_columns WHERE mark_for_delete = 0 ORDER BY id",
+            "SELECT c.id, c.label, c.name, c.datatype, c.is_multiple, c.editable,
+                    c.normalized, c.display, coalesce(l.position, c.id), coalesce(l.hidden, 0)
+             FROM custom_columns c
+             LEFT JOIN column_layout l ON l.label = c.label
+             WHERE c.mark_for_delete = 0
+             ORDER BY coalesce(l.position, c.id), c.id",
         )
         .map_err(|e| CalibreError::Sql(format!("list custom columns: {e}")))?;
     let rows = stmt
@@ -1528,13 +1536,25 @@ pub fn list_custom_columns(conn: &Connection) -> Result<Vec<CustomColumn>> {
                 r.get::<_, i64>(5)? != 0,
                 r.get::<_, i64>(6)? != 0,
                 r.get::<_, String>(7)?,
+                r.get::<_, i64>(8)?,
+                r.get::<_, i64>(9)? != 0,
             ))
         })
         .map_err(|e| CalibreError::Sql(format!("list custom columns: {e}")))?;
     let mut out = Vec::new();
     for row in rows {
-        let (id, label, name, datatype, is_multiple, editable, normalized, display) =
-            row.map_err(|e| CalibreError::Sql(format!("custom column row: {e}")))?;
+        let (
+            id,
+            label,
+            name,
+            datatype,
+            is_multiple,
+            editable,
+            normalized,
+            display,
+            position,
+            hidden,
+        ) = row.map_err(|e| CalibreError::Sql(format!("custom column row: {e}")))?;
         let display_json = serde_json::from_str::<serde_json::Value>(&display).unwrap_or_default();
         let template = display_json
             .get("composite_template")
@@ -1561,6 +1581,8 @@ pub fn list_custom_columns(conn: &Connection) -> Result<Vec<CustomColumn>> {
             normalized,
             enum_values,
             template,
+            position,
+            hidden,
         });
     }
     Ok(out)
@@ -1802,6 +1824,69 @@ fn template_context(
         context.insert("id".into(), id.to_string());
     }
     Ok(context)
+}
+
+/// One entry in the column manager's layout.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ColumnLayout {
+    pub label: String,
+    pub position: i64,
+    pub hidden: bool,
+}
+
+/// Persist ordering and visibility for the given columns. Labels that do not
+/// exist are refused before any row is written.
+pub fn arrange_columns(conn: &Connection, entries: &[ColumnLayout]) -> Result<()> {
+    let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)
+        .map_err(|e| CalibreError::Sql(format!("begin column arrange: {e}")))?;
+    for entry in entries {
+        let exists: bool = tx
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM custom_columns WHERE label = ?1 AND mark_for_delete = 0)",
+                params![entry.label],
+                |r| r.get(0),
+            )
+            .map_err(|e| CalibreError::Sql(format!("check column {}: {e}", entry.label)))?;
+        if !exists {
+            return Err(CalibreError::Invalid(format!(
+                "column {:?} does not exist",
+                entry.label
+            )));
+        }
+        tx.execute(
+            "INSERT INTO column_layout (label, position, hidden) VALUES (?1, ?2, ?3)
+             ON CONFLICT(label) DO UPDATE SET position = excluded.position,
+                                              hidden = excluded.hidden,
+                                              updated_at = CURRENT_TIMESTAMP",
+            params![entry.label, entry.position, i64::from(entry.hidden)],
+        )
+        .map_err(|e| CalibreError::Sql(format!("arrange {}: {e}", entry.label)))?;
+    }
+    tx.commit()
+        .map_err(|e| CalibreError::Sql(format!("commit column arrange: {e}")))?;
+    Ok(())
+}
+
+/// Rename a custom column's display name. The label — Calibre's stable key —
+/// does not change, so values, templates and saved searches keep working.
+pub fn rename_custom_column(conn: &Connection, label: &str, name: &str) -> Result<()> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(CalibreError::Invalid("column name is empty".into()));
+    }
+    let changed = conn
+        .execute(
+            "UPDATE custom_columns SET name = ?2 WHERE label = ?1 AND mark_for_delete = 0",
+            params![label, name],
+        )
+        .map_err(|e| CalibreError::Sql(format!("rename column {label}: {e}")))?;
+    if changed == 0 {
+        return Err(CalibreError::Invalid(format!(
+            "column {label:?} does not exist"
+        )));
+    }
+    Ok(())
 }
 
 /// Calibre removes custom-column tables on the next metadata-db upgrade; doing

@@ -228,6 +228,14 @@ export interface CustomColumn {
   normalized: boolean;
   enumValues: string[];
   template: string | null;
+  position: number;
+  hidden: boolean;
+}
+
+export interface ColumnLayout {
+  label: string;
+  position: number;
+  hidden: boolean;
 }
 
 export function listColumns(): Promise<{ columns: CustomColumn[] }> {
@@ -250,6 +258,14 @@ export function createColumn(
     enumValues,
     template: template ?? null
   });
+}
+
+export function arrangeColumns(columns: ColumnLayout[]): Promise<null> {
+  return invoke<null>('arrange_columns', { columns });
+}
+
+export function renameColumn(label: string, name: string): Promise<null> {
+  return invoke<null>('rename_column', { label, name });
 }
 
 export function deleteColumn(label: string): Promise<{ deleted: boolean }> {

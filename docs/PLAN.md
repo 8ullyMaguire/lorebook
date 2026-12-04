@@ -36,8 +36,8 @@ tree, not intentions.
 
 - Branch `m3-2-dedupe`. The R1.2 extraction slice is committed with this plan
   update (2026-12-05).
-- **211 tests pass** (`cargo test --workspace`): 211 passed, 0 failed, 0
-  ignored. Kernel 9; library plugin 22; metadata 7; scan plugin 8; template 6; scan unit 22 + integration
+- **213 tests pass** (`cargo test --workspace`): 213 passed, 0 failed, 0
+  ignored. Kernel 9; library plugin 23; metadata 7; scan plugin 8; template 6; scan unit 22 + integration
   32; extract 9; app wiring 3; calibre interop 29; the rest are the M1-M3
   suites.
 - `cargo clippy --workspace --all-targets` is warning-free; `svelte-check` is
@@ -274,6 +274,27 @@ managed import with the title and author intact. Locate closed the same day:
 `locate_source` refuses a format change and, without `force`, a content-hash
 change; the UI's "locate file" action retries only after the user confirms the
 mismatch.
+
+---
+
+## R2.5 — Column editor, layout slice (PARTIAL 2026-12-05)
+
+`column_layout` is an additive table storing position and visibility per
+label; `arrange_columns` writes it in one immediate transaction and refuses an
+unknown label before changing anything. `rename_custom_column` changes the
+display name while keeping Calibre's stable label. `column.arrange` and
+`column.rename` are kernel commands; the column manager has ↑/↓, hide/show,
+rename and delete controls.
+
+**Proof:** `cargo test -p lorebook-calibre --test composite column_layout` →
+1 passed; `cargo test -p lorebook-library-plugin --test library columns_can_be`
+→ 1 passed; full workspace 213 passed, clippy clean, svelte-check 0/0, UI
+build ok. Mutation: neutralising the existence check lets an unknown label be
+arranged and the test fails; restored.
+
+**Still open:** editing a column's datatype/template after creation, display
+templates on built-in columns, per-column formatting rules, and drag-and-drop
+ordering (buttons are the current surface).
 
 ---
 

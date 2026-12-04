@@ -1,6 +1,6 @@
 # Lorebook — what is left
 
-**As of 2026-12-05.** Branch `m3-2-dedupe`, 211 workspace tests pass, clippy
+**As of 2026-12-05.** Branch `m3-2-dedupe`, 213 workspace tests pass, clippy
 clean, `svelte-check` clean, UI build succeeds. R0 is complete except the live
 webview gate; R1.1 (read-only libraries), R1.2 (extraction and covers) and R1.3
 (the book editor) are done.
@@ -89,7 +89,9 @@ direction and stage definitions; `docs/PLAN.md` owns the detail and evidence;
       counts are done; parent aggregation, combine modes and colouring are
       open.
 - [ ] Full column editor: create/edit/delete/reorder/hide, display templates,
-      per-column formatting.
+      per-column formatting. **Partial:** create/delete/reorder/hide/rename are
+      done; datatype/template editing, built-in display templates and
+      per-column formatting are open.
 
 ## R3 — Configurable surface
 
