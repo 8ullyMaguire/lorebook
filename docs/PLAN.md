@@ -36,7 +36,7 @@ tree, not intentions.
 
 - Branch `m3-2-dedupe`. The R1.2 extraction slice is committed with this plan
   update (2026-12-05).
-- **253 tests pass** (`cargo test --workspace`): 214 passed, 0 failed, 0
+- **254 tests pass** (`cargo test --workspace`): 215 passed, 0 failed, 0
   ignored. Kernel 9; library plugin 23; CLI 2; profile 5; OPDS 3; builtins 2; reading 1; chapters 1; conversion 1; undo 1; chains 1; WASM 7; metadata exchange 1; EPUB split/merge 1; backfill 1; book text 2; save-to-disk 1; metadata 7; scan plugin 8; template 6; scan unit 22 + integration
   32; extract 9; app wiring 3; calibre interop 29; the rest are the M1-M3
   suites.
@@ -492,9 +492,20 @@ to Calibre. **Proof:** `bash crates/lorebook-calibre/tests/interop_with_calibre.
 
 **Read-only and busy-timeout** were already R1.1.
 
-**Still open:** more than one library open at once, Windows path tests. A single
-open library remains the deliberate model; switching is close + open, and the
-recent list makes it one click.
+**Several libraries open (2026-12-05).** `LibraryService` keeps a map of open
+connections with one active path. `library.open`/`library.create` add and
+activate, `library.switch {path}` changes the active library without reopening
+metadata.db, `library.open_list` reports the paths (active first) and
+`library.close` removes only the active connection. Switching clears undo
+history, because changesets are only valid for the database they came from.
+
+**Proof:** `cargo test -p lorebook-library-plugin two_libraries` → 1 passed:
+two libraries are created with one book each, switching returns to the first
+book, `library.open_list` has two entries with the active first, and closing
+the active library leaves the second switchable. Workspace 254 passed, clippy
+clean. Mutation clears the map on create and the switch reports "not open".
+
+**Still open:** v25/v26 fixtures and Windows path tests.
 
 ---
 

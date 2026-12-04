@@ -29,6 +29,8 @@ fn the_library_plugin_registers_its_commands_and_service() {
     for name in [
         "library.create",
         "library.open",
+        "library.switch",
+        "library.open_list",
         "library.close",
         "library.path",
         "library.read_only",
@@ -1643,4 +1645,68 @@ fn text_index_all_sweeps_every_readable_source() {
         .unwrap();
     assert_eq!(page["total"], 1);
     assert_eq!(page["hits"][0]["book"]["title"], "Two");
+}
+
+#[test]
+fn two_libraries_stay_open_and_switch_without_reopening() {
+    let dir = tempfile::tempdir().unwrap();
+    let kernel = kernel_with_library();
+    let commands = kernel
+        .require_service::<CommandRegistry>("commands")
+        .unwrap();
+    let library = kernel
+        .service::<lorebook_library_plugin::LibraryService>("library")
+        .unwrap();
+    let first = dir.path().join("First");
+    let second = dir.path().join("Second");
+
+    commands
+        .invoke("library.create", json!({"path": first.to_string_lossy()}))
+        .unwrap();
+    library
+        .with_library(|opened| {
+            lorebook_calibre::insert_book(opened.conn(), "First Book", None, None, None)
+        })
+        .unwrap();
+    assert_eq!(
+        commands.invoke("library.list", json!({})).unwrap()["total"],
+        json!(1)
+    );
+
+    commands
+        .invoke("library.create", json!({"path": second.to_string_lossy()}))
+        .unwrap();
+    library
+        .with_library(|opened| {
+            lorebook_calibre::insert_book(opened.conn(), "Second Book", None, None, None)
+        })
+        .unwrap();
+    assert_eq!(
+        commands.invoke("library.list", json!({})).unwrap()["total"],
+        json!(1)
+    );
+
+    let switched = commands
+        .invoke("library.switch", json!({"path": first.to_string_lossy()}))
+        .unwrap();
+    assert_eq!(switched, json!(1));
+    let listed = commands.invoke("library.list", json!({})).unwrap();
+    assert_eq!(listed["books"][0]["title"], json!("First Book"));
+
+    let open = commands.invoke("library.open_list", json!({})).unwrap();
+    assert_eq!(open["paths"].as_array().unwrap().len(), 2);
+    assert!(open["paths"][0].as_str().unwrap().ends_with("First"));
+
+    commands.invoke("library.close", json!({})).unwrap();
+    commands
+        .invoke("library.switch", json!({"path": second.to_string_lossy()}))
+        .unwrap();
+    let listed = commands.invoke("library.list", json!({})).unwrap();
+    assert_eq!(listed["books"][0]["title"], json!("Second Book"));
+    assert!(commands
+        .invoke(
+            "library.switch",
+            json!({"path": dir.path().join("Missing").to_string_lossy()})
+        )
+        .is_err());
 }

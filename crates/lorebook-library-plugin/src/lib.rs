@@ -175,12 +175,32 @@ fn run_steps(commands: &CommandRegistry, steps: &[ChainStep]) -> Result<Value, C
     Ok(json!({ "steps": results.len(), "results": results }))
 }
 
-/// The open library, owned by the plugin. A caller gets the service and runs a
-/// closure; it never gets the `Library` itself, so it cannot hold the mutex
-/// across an unrelated operation.
+/// Every library this process has open. The active path decides which one a
+/// command sees; the rest stay open so switching does not re-read metadata.db.
+#[derive(Default)]
+struct OpenLibraries {
+    active: Option<std::path::PathBuf>,
+    libraries: std::collections::HashMap<std::path::PathBuf, Library>,
+}
+
+impl OpenLibraries {
+    fn active(&self) -> Result<&Library, LibraryError> {
+        let path = self.active.as_ref().ok_or(LibraryError::NoLibrary)?;
+        self.libraries.get(path).ok_or(LibraryError::NoLibrary)
+    }
+}
+
+fn library_key(path: &Path) -> std::path::PathBuf {
+    std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+}
+
+/// The open libraries, owned by the plugin. A caller gets the service and runs
+/// a closure; it never gets a `Library` itself, so it cannot hold the mutex
+/// across an unrelated operation. Undo history is per active library: switching
+/// clears it rather than applying one library's changeset to another.
 #[derive(Default)]
 pub struct LibraryService {
-    inner: Mutex<Option<Library>>,
+    inner: Mutex<OpenLibraries>,
     undo: Mutex<Vec<Vec<u8>>>,
     redo: Mutex<Vec<Vec<u8>>>,
 }
@@ -209,8 +229,13 @@ impl LibraryService {
             Library::open(path)?
         };
         let count = library.book_count()?;
+        let key = library_key(path);
+        {
+            let mut guard = self.lock()?;
+            guard.active = Some(key.clone());
+            guard.libraries.insert(key, library);
+        }
         self.reset_history()?;
-        *self.lock()? = Some(library);
         record_recent(path);
         Ok(count)
     }
@@ -230,31 +255,84 @@ impl LibraryService {
     pub fn create(&self, path: &Path) -> Result<i64, LibraryError> {
         let library = Library::create(path)?;
         let count = library.book_count()?;
+        let key = library_key(path);
+        {
+            let mut guard = self.lock()?;
+            guard.active = Some(key.clone());
+            guard.libraries.insert(key, library);
+        }
         self.reset_history()?;
-        *self.lock()? = Some(library);
         record_recent(path);
         Ok(count)
     }
 
-    /// Close the library. Returns whether one was open.
-    pub fn close(&self) -> Result<bool, LibraryError> {
+    /// Switch to a library that is already open. Returns its book count.
+    pub fn switch(&self, path: &Path) -> Result<i64, LibraryError> {
+        let key = library_key(path);
+        let count = {
+            let mut guard = self.lock()?;
+            let count = guard
+                .libraries
+                .get(&key)
+                .ok_or_else(|| {
+                    LibraryError::Unsupported(format!(
+                        "{} is not open; open it first",
+                        path.display()
+                    ))
+                })?
+                .book_count()?;
+            guard.active = Some(key);
+            count
+        };
         self.reset_history()?;
-        Ok(self.lock()?.take().is_some())
+        record_recent(path);
+        Ok(count)
+    }
+
+    /// Every open library, with the active one first.
+    pub fn open_paths(&self) -> Result<Vec<String>, LibraryError> {
+        let guard = self.lock()?;
+        let mut paths: Vec<String> = guard
+            .libraries
+            .keys()
+            .map(|path| path.display().to_string())
+            .collect();
+        paths.sort();
+        if let Some(active) = &guard.active {
+            let active = active.display().to_string();
+            paths.retain(|path| path != &active);
+            paths.insert(0, active);
+        }
+        Ok(paths)
+    }
+
+    /// Close the active library and forget its open connection. Returns
+    /// whether one was open; the remaining libraries stay open but inactive.
+    pub fn close(&self) -> Result<bool, LibraryError> {
+        let closed = {
+            let mut guard = self.lock()?;
+            match guard.active.take() {
+                Some(path) => {
+                    guard.libraries.remove(&path);
+                    true
+                }
+                None => false,
+            }
+        };
+        self.reset_history()?;
+        Ok(closed)
     }
 
     pub fn path(&self) -> Result<Option<String>, LibraryError> {
         let guard = self.lock()?;
-        Ok(guard
-            .as_ref()
-            .map(|library| library.path().display().to_string()))
+        Ok(guard.active.as_ref().map(|path| path.display().to_string()))
     }
 
     /// The open library's mode. No library is an error, as for every other
     /// accessor: "no library is open" is not the same as "read-write".
     pub fn is_read_only(&self) -> Result<bool, LibraryError> {
         let guard = self.lock()?;
-        let library = guard.as_ref().ok_or(LibraryError::NoLibrary)?;
-        Ok(library.is_read_only())
+        Ok(guard.active()?.is_read_only())
     }
 
     pub fn with_library<T>(
@@ -262,7 +340,7 @@ impl LibraryService {
         f: impl FnOnce(&Library) -> lorebook_calibre::Result<T>,
     ) -> Result<T, LibraryError> {
         let guard = self.lock()?;
-        let library = guard.as_ref().ok_or(LibraryError::NoLibrary)?;
+        let library = guard.active()?;
         // Every command runs under a SQLite session. The changeset is empty
         // for reads and non-empty for writes, so "can be undone" is decided by
         // what wrote, not by a hand-maintained list of command names.
@@ -297,7 +375,7 @@ impl LibraryService {
 
     fn apply_history(&self, undo: bool) -> Result<bool, LibraryError> {
         let guard = self.lock()?;
-        let library = guard.as_ref().ok_or(LibraryError::NoLibrary)?;
+        let library = guard.active()?;
         if library.is_read_only() {
             return Err(LibraryError::ReadOnly);
         }
@@ -526,11 +604,7 @@ impl LibraryService {
         }
         let root = {
             let guard = self.lock()?;
-            guard
-                .as_ref()
-                .ok_or(LibraryError::NoLibrary)?
-                .path()
-                .to_path_buf()
+            guard.active()?.path().to_path_buf()
         };
         self.with_library(|library| lorebook_calibre::trash_books(library.conn(), &root, books))
     }
@@ -547,11 +621,7 @@ impl LibraryService {
         }
         let root = {
             let guard = self.lock()?;
-            guard
-                .as_ref()
-                .ok_or(LibraryError::NoLibrary)?
-                .path()
-                .to_path_buf()
+            guard.active()?.path().to_path_buf()
         };
         self.with_library(|library| lorebook_calibre::restore_books(library.conn(), &root, trash))
     }
@@ -721,11 +791,7 @@ impl LibraryService {
         }
         let root = {
             let guard = self.lock()?;
-            guard
-                .as_ref()
-                .ok_or(LibraryError::NoLibrary)?
-                .path()
-                .to_path_buf()
+            guard.active()?.path().to_path_buf()
         };
         let warnings = self.with_library(|library| {
             lorebook_calibre::merge_books(library.conn(), &root, keeper, loser)
@@ -742,11 +808,7 @@ impl LibraryService {
         }
         let root = {
             let guard = self.lock()?;
-            guard
-                .as_ref()
-                .ok_or(LibraryError::NoLibrary)?
-                .path()
-                .to_path_buf()
+            guard.active()?.path().to_path_buf()
         };
         self.with_library(|library| {
             lorebook_calibre::set_cover(library.conn(), &root, book, image)
@@ -754,7 +816,7 @@ impl LibraryService {
         self.get(book)?.ok_or(LibraryError::NoBook(book))
     }
 
-    fn lock(&self) -> Result<std::sync::MutexGuard<'_, Option<Library>>, LibraryError> {
+    fn lock(&self) -> Result<std::sync::MutexGuard<'_, OpenLibraries>, LibraryError> {
         self.inner.lock().map_err(|_| LibraryError::Poisoned)
     }
 }
@@ -1266,6 +1328,36 @@ impl Plugin for LibraryPlugin {
                         json!({"path": path, "count": count, "readOnly": read_only}),
                     );
                     Ok(json!(count))
+                }
+            },
+        )?;
+
+        register(
+            ctx,
+            CommandSpec::new("library.switch", "Switch to an already-open library")
+                .arg("path", true),
+            {
+                let library = library.clone();
+                let events = events.clone();
+                move |invocation| {
+                    let path = arg_string(&invocation, "path")?;
+                    let count = library.switch(Path::new(&path)).map_err(command_error)?;
+                    events.emit("library_switched", json!({"path": path, "count": count}));
+                    Ok(json!(count))
+                }
+            },
+        )?;
+
+        register(
+            ctx,
+            CommandSpec::new("library.open_list", "List every open library"),
+            {
+                let library = library.clone();
+                move |_invocation| {
+                    library
+                        .open_paths()
+                        .map(|paths| json!({"paths": paths}))
+                        .map_err(command_error)
                 }
             },
         )?;
