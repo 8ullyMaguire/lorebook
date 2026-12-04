@@ -213,6 +213,21 @@ class LibraryStore {
     }
   }
 
+  async setColumnTemplate(label: string, template: string): Promise<boolean> {
+    this.loading = true;
+    this.error = null;
+    try {
+      await api.setColumnTemplate(label, template);
+      await this.loadColumns();
+      return true;
+    } catch (e) {
+      this.fail(e);
+      return false;
+    } finally {
+      this.loading = false;
+    }
+  }
+
   async deleteColumn(label: string): Promise<boolean> {
     this.loading = true;
     this.error = null;

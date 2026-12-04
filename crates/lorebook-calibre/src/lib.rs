@@ -1763,6 +1763,42 @@ pub fn create_composite_column(
     Ok(conn.last_insert_rowid())
 }
 
+/// Retune an existing composite column. The template is validated before the
+/// row is touched, so a bad edit cannot leave a column that fails on every
+/// read. Other `display` keys (if any) are preserved.
+pub fn set_composite_template(conn: &Connection, label: &str, template: &str) -> Result<bool> {
+    let column = column_by_label(conn, label)?;
+    if column.datatype != "composite" {
+        return Err(CalibreError::Invalid(format!(
+            "column {label:?} is {}, not composite",
+            column.datatype
+        )));
+    }
+    lorebook_template::Template::parse(template)
+        .map_err(|e| CalibreError::Invalid(format!("composite template: {e}")))?;
+    let display: String = conn
+        .query_row(
+            "SELECT display FROM custom_columns WHERE label = ?1",
+            params![label],
+            |r| r.get(0),
+        )
+        .map_err(|e| CalibreError::Sql(format!("read column display: {e}")))?;
+    let mut value = serde_json::from_str::<serde_json::Value>(&display)
+        .unwrap_or_else(|_| serde_json::json!({}));
+    if let Some(object) = value.as_object_mut() {
+        object.insert("composite_template".into(), serde_json::json!(template));
+    } else {
+        value = serde_json::json!({ "composite_template": template });
+    }
+    let changed = conn
+        .execute(
+            "UPDATE custom_columns SET display = ?1 WHERE label = ?2",
+            params![value.to_string(), label],
+        )
+        .map_err(|e| CalibreError::Sql(format!("update composite template: {e}")))?;
+    Ok(changed > 0)
+}
+
 /// Build the context a composite template sees for one book. Values are
 /// strings because that is what a template renders; `series_index` keeps its
 /// numeric form for numeric format specs.

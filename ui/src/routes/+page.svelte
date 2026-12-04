@@ -617,6 +617,12 @@
     suggestions = [];
   }
 
+  async function editColumnTemplate(column: api.CustomColumn) {
+    const template = prompt('Composite template:', column.template ?? '');
+    if (template === null) return;
+    await library.setColumnTemplate(column.label, template);
+  }
+
   async function addColumn(event: SubmitEvent) {
     event.preventDefault();
     const enums = commaList(columnForm.enumValues);
@@ -1030,6 +1036,9 @@
                 {column.hidden ? 'show' : 'hide'}
               </button>
               <button class="link" onclick={() => renameColumn(column)}>rename</button>
+              {#if column.datatype === 'composite'}
+                <button class="link" onclick={() => editColumnTemplate(column)}>template</button>
+              {/if}
               <button class="link" onclick={() => removeColumn(column.label)}>delete</button>
             {/if}
           </p>

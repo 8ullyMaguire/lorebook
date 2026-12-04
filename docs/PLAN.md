@@ -292,9 +292,22 @@ rename and delete controls.
 build ok. Mutation: neutralising the existence check lets an unknown label be
 arranged and the test fails; restored.
 
-**Still open:** editing a column's datatype/template after creation, display
-templates on built-in columns, per-column formatting rules, and drag-and-drop
-ordering (buttons are the current surface).
+**Composite template editing (2026-12-05):** `column.set_template {label,
+template}` retunes an existing composite column. The label must name a
+composite column and the template passes the same parse-before-write check as
+creation; other `display` keys are preserved. `custom_values` immediately
+renders the new template, and the column manager has a `template` button for
+composite rows.
+
+**Proof:** `composite_columns_are_a_kernel_command_with_a_template` now renders
+`DUNE [01]`, retunes to `Dune by unknown`, re-renders, and asserts that a bad
+template and a non-composite column are both refused. Workspace 253 passed,
+clippy clean, svelte-check 0/0, UI build ok. Mutation skips the composite check
+and the non-composite refusal fails.
+
+**Still open:** changing a column's datatype after creation, display templates
+on built-in columns, per-column formatting rules, and drag-and-drop ordering
+(buttons are the current surface).
 
 ---
 

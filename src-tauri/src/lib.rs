@@ -455,6 +455,19 @@ fn rename_column(
 }
 
 #[tauri::command]
+fn set_column_template(
+    label: String,
+    template: String,
+    state: State<AppState>,
+) -> IpcResult<serde_json::Value> {
+    invoke(
+        &state,
+        "column.set_template",
+        serde_json::json!({ "label": label, "template": template }),
+    )
+}
+
+#[tauri::command]
 fn delete_column(label: String, state: State<AppState>) -> IpcResult<serde_json::Value> {
     invoke(
         &state,
@@ -718,6 +731,7 @@ pub fn run() {
             create_column,
             arrange_columns,
             rename_column,
+            set_column_template,
             delete_column,
             custom_values,
             set_custom_value,

@@ -317,6 +317,10 @@ export function renameColumn(label: string, name: string): Promise<null> {
   return invoke<null>('rename_column', { label, name });
 }
 
+export function setColumnTemplate(label: string, template: string): Promise<{ changed: boolean }> {
+  return invoke<{ changed: boolean }>('set_column_template', { label, template });
+}
+
 export function deleteColumn(label: string): Promise<{ deleted: boolean }> {
   return invoke<{ deleted: boolean }>('delete_column', { label });
 }

@@ -66,6 +66,7 @@ fn the_library_plugin_registers_its_commands_and_service() {
         "profile.load",
         "profile.export",
         "column.rename",
+        "column.set_template",
         "column.values",
         "column.set",
         "book.merge_preview",
@@ -1179,6 +1180,50 @@ fn composite_columns_are_a_kernel_command_with_a_template() {
         .invoke(
             "column.create",
             json!({"label": "bad2", "name": "Bad", "datatype": "composite", "template": "{title"})
+        )
+        .is_err());
+
+    let library = kernel
+        .service::<lorebook_library_plugin::LibraryService>("library")
+        .unwrap();
+    let book = library
+        .with_library(|library| {
+            lorebook_calibre::insert_book(library.conn(), "Dune", None, None, None)
+        })
+        .unwrap();
+    let before = commands
+        .invoke("column.values", json!({"book": book}))
+        .unwrap();
+    assert_eq!(before["values"]["label"], json!("DUNE [01]"));
+
+    let changed = commands
+        .invoke(
+            "column.set_template",
+            json!({"label": "label", "template": "{title} by {authors:default(\"unknown\")}"}),
+        )
+        .unwrap();
+    assert_eq!(changed["changed"], json!(true));
+    let after = commands
+        .invoke("column.values", json!({"book": book}))
+        .unwrap();
+    assert_eq!(after["values"]["label"], json!("Dune by unknown"));
+
+    assert!(commands
+        .invoke(
+            "column.set_template",
+            json!({"label": "label", "template": "{title"})
+        )
+        .is_err());
+    commands
+        .invoke(
+            "column.create",
+            json!({"label": "plain", "name": "Plain", "datatype": "text"}),
+        )
+        .unwrap();
+    assert!(commands
+        .invoke(
+            "column.set_template",
+            json!({"label": "plain", "template": "{title}"})
         )
         .is_err());
 }

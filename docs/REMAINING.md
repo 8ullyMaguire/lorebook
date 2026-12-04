@@ -91,7 +91,8 @@ direction and stage definitions; `docs/PLAN.md` owns the detail and evidence;
       open.
 - [ ] Full column editor: create/edit/delete/reorder/hide, display templates,
       per-column formatting. **Partial:** create/delete/reorder/hide/rename are
-      done; datatype/template editing, built-in display templates and
+      done, and **composite template editing** is done via
+      `column.set_template`; datatype changes, built-in display templates and
       per-column formatting are open.
 
 ## R3 — Configurable surface

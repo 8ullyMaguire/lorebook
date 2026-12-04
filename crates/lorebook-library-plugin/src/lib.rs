@@ -664,6 +664,19 @@ impl LibraryService {
         })
     }
 
+    pub fn set_composite_template(
+        &self,
+        label: &str,
+        template: &str,
+    ) -> Result<bool, LibraryError> {
+        if self.is_read_only()? {
+            return Err(LibraryError::ReadOnly);
+        }
+        self.with_library(|library| {
+            lorebook_calibre::set_composite_template(library.conn(), label, template)
+        })
+    }
+
     pub fn delete_column(&self, label: &str) -> Result<bool, LibraryError> {
         if self.is_read_only()? {
             return Err(LibraryError::ReadOnly);
@@ -1751,6 +1764,27 @@ impl Plugin for LibraryPlugin {
                         .rename_column(&label, &name)
                         .map_err(command_error)?;
                     Ok(Value::Null)
+                }
+            },
+        )?;
+
+        register(
+            ctx,
+            CommandSpec::new(
+                "column.set_template",
+                "Retune a composite column's template",
+            )
+            .arg("label", true)
+            .arg("template", true),
+            {
+                let library = library.clone();
+                move |invocation| {
+                    let label = arg_string(&invocation, "label")?;
+                    let template = arg_string(&invocation, "template")?;
+                    library
+                        .set_composite_template(&label, &template)
+                        .map(|changed| json!({"changed": changed}))
+                        .map_err(command_error)
                 }
             },
         )?;
