@@ -429,7 +429,12 @@ computer, without making the desktop app depend on a server.
 and the desktop shows it; a view-only user gets 403 on writes; a read-only
 server cannot mutate `metadata.db`.
 
-#**R5.1 — Built-ins plugin. PARTIAL 2026-12-05.** New `lorebook-builtins`:
+#**R5.2 — General undo/redo. PARTIAL 2026-12-05.** SQLite sessions record a
+changeset for every `with_library` write; `history.undo|redo|status` invert and
+apply it, stacks clear on open. 1 test; mutation skips inversion. Persistence,
+labels, chains/macros remain open.
+
+**R5.1 — Built-ins plugin. PARTIAL 2026-12-05.** New `lorebook-builtins`:
 page counts (EPUB/CBZ/PDF) into a custom column and filename parsing against a
 pattern. `page_count` in extract. 2 builtins tests + 1 extract test; mutation
 zeroes the spine count. Metadata Backfill and merge/split remain open.

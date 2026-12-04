@@ -139,6 +139,14 @@ pub enum LibraryError {
 #[derive(Default)]
 pub struct LibraryService {
     inner: Mutex<Option<Library>>,
+    undo: Mutex<Vec<Vec<u8>>>,
+    redo: Mutex<Vec<Vec<u8>>>,
+}
+
+fn history_lock<'a>(
+    entries: &'a Mutex<Vec<Vec<u8>>>,
+) -> Result<std::sync::MutexGuard<'a, Vec<Vec<u8>>>, LibraryError> {
+    entries.lock().map_err(|_| LibraryError::Poisoned)
 }
 
 impl LibraryService {
@@ -159,9 +167,16 @@ impl LibraryService {
             Library::open(path)?
         };
         let count = library.book_count()?;
+        self.reset_history()?;
         *self.lock()? = Some(library);
         record_recent(path);
         Ok(count)
+    }
+
+    fn reset_history(&self) -> Result<(), LibraryError> {
+        history_lock(&self.undo)?.clear();
+        history_lock(&self.redo)?.clear();
+        Ok(())
     }
 
     /// Open an existing library read-only. Kept as a named method so callers
@@ -173,6 +188,7 @@ impl LibraryService {
     pub fn create(&self, path: &Path) -> Result<i64, LibraryError> {
         let library = Library::create(path)?;
         let count = library.book_count()?;
+        self.reset_history()?;
         *self.lock()? = Some(library);
         record_recent(path);
         Ok(count)
@@ -180,6 +196,7 @@ impl LibraryService {
 
     /// Close the library. Returns whether one was open.
     pub fn close(&self) -> Result<bool, LibraryError> {
+        self.reset_history()?;
         Ok(self.lock()?.take().is_some())
     }
 
@@ -204,7 +221,84 @@ impl LibraryService {
     ) -> Result<T, LibraryError> {
         let guard = self.lock()?;
         let library = guard.as_ref().ok_or(LibraryError::NoLibrary)?;
-        Ok(f(library)?)
+        // Every command runs under a SQLite session. The changeset is empty
+        // for reads and non-empty for writes, so "can be undone" is decided by
+        // what wrote, not by a hand-maintained list of command names.
+        let mut session = rusqlite::session::Session::new(library.conn()).map_err(|e| {
+            LibraryError::Calibre(lorebook_calibre::CalibreError::Sql(format!(
+                "history session: {e}"
+            )))
+        })?;
+        session.attach(None).map_err(|e| {
+            LibraryError::Calibre(lorebook_calibre::CalibreError::Sql(format!(
+                "history attach: {e}"
+            )))
+        })?;
+        let result = f(library).map_err(LibraryError::Calibre);
+        let mut changes = Vec::new();
+        if session.changeset_strm(&mut changes).is_ok() && !changes.is_empty() && result.is_ok() {
+            history_lock(&self.undo)?.push(changes);
+            history_lock(&self.redo)?.clear();
+        }
+        result
+    }
+
+    /// Undo the last write. Returns false when there is nothing to undo.
+    pub fn undo(&self) -> Result<bool, LibraryError> {
+        self.apply_history(true)
+    }
+
+    /// Redo the last undone write.
+    pub fn redo(&self) -> Result<bool, LibraryError> {
+        self.apply_history(false)
+    }
+
+    fn apply_history(&self, undo: bool) -> Result<bool, LibraryError> {
+        let guard = self.lock()?;
+        let library = guard.as_ref().ok_or(LibraryError::NoLibrary)?;
+        if library.is_read_only() {
+            return Err(LibraryError::ReadOnly);
+        }
+        let (source, destination) = if undo {
+            (&self.undo, &self.redo)
+        } else {
+            (&self.redo, &self.undo)
+        };
+        let Some(bytes) = history_lock(source)?.pop() else {
+            return Ok(false);
+        };
+        let applied = if undo {
+            let mut input = std::io::Cursor::new(bytes.as_slice());
+            let mut inverted = Vec::new();
+            rusqlite::session::invert_strm(&mut input, &mut inverted).map_err(|e| {
+                LibraryError::Calibre(lorebook_calibre::CalibreError::Sql(format!(
+                    "history invert: {e}"
+                )))
+            })?;
+            inverted
+        } else {
+            bytes.clone()
+        };
+        let mut input = std::io::Cursor::new(applied);
+        library
+            .conn()
+            .apply_strm(&mut input, None::<fn(&str) -> bool>, |_conflict, _item| {
+                rusqlite::session::ConflictAction::SQLITE_CHANGESET_ABORT
+            })
+            .map_err(|e| {
+                LibraryError::Calibre(lorebook_calibre::CalibreError::Sql(format!(
+                    "history apply: {e}"
+                )))
+            })?;
+        history_lock(destination)?.push(bytes);
+        Ok(true)
+    }
+
+    pub fn history_depth(&self) -> Result<(usize, usize), LibraryError> {
+        Ok((
+            history_lock(&self.undo)?.len(),
+            history_lock(&self.redo)?.len(),
+        ))
     }
 
     pub fn list_page(&self, limit: i64, offset: i64) -> Result<BookPage, LibraryError> {
@@ -646,6 +740,42 @@ impl Plugin for LibraryPlugin {
         let library = ctx.require::<LibraryService>("library")?;
         let metadata = ctx.require::<MetadataService>("metadata")?;
         let events = ctx.require::<EventBus>("events")?;
+
+        register(
+            ctx,
+            CommandSpec::new("history.undo", "Undo the last database write"),
+            {
+                let library = library.clone();
+                move |_invocation| {
+                    let undone = library.undo().map_err(command_error)?;
+                    Ok(Value::Bool(undone))
+                }
+            },
+        )?;
+
+        register(
+            ctx,
+            CommandSpec::new("history.redo", "Redo the last undone write"),
+            {
+                let library = library.clone();
+                move |_invocation| {
+                    let redone = library.redo().map_err(command_error)?;
+                    Ok(Value::Bool(redone))
+                }
+            },
+        )?;
+
+        register(
+            ctx,
+            CommandSpec::new("history.status", "Count undo and redo entries"),
+            {
+                let library = library.clone();
+                move |_invocation| {
+                    let (undo, redo) = library.history_depth().map_err(command_error)?;
+                    Ok(json!({ "undo": undo, "redo": redo }))
+                }
+            },
+        )?;
 
         register(
             ctx,

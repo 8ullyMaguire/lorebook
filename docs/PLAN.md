@@ -36,8 +36,8 @@ tree, not intentions.
 
 - Branch `m3-2-dedupe`. The R1.2 extraction slice is committed with this plan
   update (2026-12-05).
-- **232 tests pass** (`cargo test --workspace`): 213 passed, 0 failed, 0
-  ignored. Kernel 9; library plugin 23; CLI 2; profile 5; OPDS 3; builtins 2; reading 1; chapters 1; conversion 1; metadata 7; scan plugin 8; template 6; scan unit 22 + integration
+- **233 tests pass** (`cargo test --workspace`): 213 passed, 0 failed, 0
+  ignored. Kernel 9; library plugin 23; CLI 2; profile 5; OPDS 3; builtins 2; reading 1; chapters 1; conversion 1; undo 1; metadata 7; scan plugin 8; template 6; scan unit 22 + integration
   32; extract 9; app wiring 3; calibre interop 29; the rest are the M1-M3
   suites.
 - `cargo clippy --workspace --all-targets` is warning-free; `svelte-check` is
@@ -1389,3 +1389,22 @@ format, because that write belongs to the import pipeline.
 contains the chapter text; an `exe` target is refused). Workspace 232 passed,
 clippy clean. Mutation reports `bytes: 0` and the non-empty assertion fails;
 restored.
+
+## R5.2 — General undo/redo (PARTIAL 2026-12-05)
+
+Every `LibraryService::with_library` call runs under a SQLite session. A
+non-empty changeset means the call wrote, and the bytes go onto an in-memory
+undo stack (redo is cleared). `history.undo` pops, inverts the changeset and
+applies it; `history.redo` replays the original. Opening, creating or closing a
+library clears both stacks. The rule is data-driven: no per-command list of
+"undoable" methods to forget. `history.status` reports depth, and Ctrl/Cmd+Z /
+Shift+Ctrl/Cmd+Z are wired in the UI.
+
+**Proof:** `cargo test -p lorebook-library-plugin --test library undo_reverts`
+→ 1 passed (title After → undo Before → redo After, then both return false).
+Workspace 233 passed, clippy clean, svelte-check 0/0, UI build ok. Mutation
+applies the original changeset instead of inverting it and the first undo
+assertion fails; restored.
+
+**Still open:** persisting history across restarts, per-command labels in the
+history, and action chains/macros on top of this.

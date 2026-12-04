@@ -178,6 +178,15 @@
       paletteOpen = false;
       return;
     }
+    if (!typing && (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'z') {
+      event.preventDefault();
+      const command = event.shiftKey ? 'history.redo' : 'history.undo';
+      void api
+        .invokeCommand(command, {})
+        .then(() => library.reload())
+        .catch((e) => console.error(e));
+      return;
+    }
     if (typing || paletteOpen || !library.profile) return;
     const command = library.profile.keys[event.key];
     if (command) {

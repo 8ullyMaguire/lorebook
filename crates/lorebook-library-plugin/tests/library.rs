@@ -1309,3 +1309,47 @@ fn reading_positions_round_trip_through_commands() {
         )
         .is_err());
 }
+
+#[test]
+fn undo_reverts_a_write_and_redo_replays_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let kernel = kernel_with_library();
+    let commands = kernel
+        .require_service::<CommandRegistry>("commands")
+        .unwrap();
+    let path = dir.path().join("Undo");
+    commands
+        .invoke("library.create", json!({"path": path.to_string_lossy()}))
+        .unwrap();
+    let opened = lorebook_calibre::Library::open(&path).unwrap();
+    opened
+        .conn()
+        .execute("INSERT INTO books (title) VALUES ('Before')", [])
+        .unwrap();
+    drop(opened);
+    commands
+        .invoke("library.open", json!({"path": path.to_string_lossy()}))
+        .unwrap();
+    // Re-opening resets history; make sure the edit is after it.
+    commands
+        .invoke("book.update", json!({"id": 1, "edit": {"title": "After"}}))
+        .unwrap();
+    let title = || -> String {
+        let opened = lorebook_calibre::Library::open(&path).unwrap();
+        opened
+            .conn()
+            .query_row("SELECT title FROM books WHERE id = 1", [], |row| row.get(0))
+            .unwrap()
+    };
+    assert_eq!(title(), "After");
+    let status = commands.invoke("history.status", json!({})).unwrap();
+    assert!(status["undo"].as_u64().unwrap() >= 1);
+
+    assert_eq!(commands.invoke("history.undo", json!({})).unwrap(), true);
+    assert_eq!(title(), "Before");
+    assert_eq!(commands.invoke("history.undo", json!({})).unwrap(), false);
+
+    assert_eq!(commands.invoke("history.redo", json!({})).unwrap(), true);
+    assert_eq!(title(), "After");
+    assert_eq!(commands.invoke("history.redo", json!({})).unwrap(), false);
+}
