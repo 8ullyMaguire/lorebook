@@ -133,6 +133,41 @@ pub enum LibraryError {
     Unsupported(String),
 }
 
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ChainStep {
+    command: String,
+    #[serde(default)]
+    args: Value,
+}
+
+fn parse_steps(value: &Value) -> Result<Vec<ChainStep>, CommandError> {
+    let steps: Vec<ChainStep> = serde_json::from_value(value.clone())
+        .map_err(|e| CommandError::InvalidArgs(format!("steps: {e}")))?;
+    if steps.is_empty() {
+        return Err(CommandError::InvalidArgs("steps is empty".into()));
+    }
+    if steps.iter().any(|step| step.command.starts_with("chain.")) {
+        return Err(CommandError::InvalidArgs(
+            "a chain cannot call another chain".into(),
+        ));
+    }
+    Ok(steps)
+}
+
+fn run_steps(commands: &CommandRegistry, steps: &[ChainStep]) -> Result<Value, CommandError> {
+    let mut results = Vec::with_capacity(steps.len());
+    for (index, step) in steps.iter().enumerate() {
+        let result = commands
+            .invoke(&step.command, step.args.clone())
+            .map_err(|e| {
+                CommandError::Handler(format!("step {} ({}): {e}", index + 1, step.command))
+            })?;
+        results.push(result);
+    }
+    Ok(json!({ "steps": results.len(), "results": results }))
+}
+
 /// The open library, owned by the plugin. A caller gets the service and runs a
 /// closure; it never gets the `Library` itself, so it cannot hold the mutex
 /// across an unrelated operation.
@@ -740,6 +775,112 @@ impl Plugin for LibraryPlugin {
         let library = ctx.require::<LibraryService>("library")?;
         let metadata = ctx.require::<MetadataService>("metadata")?;
         let events = ctx.require::<EventBus>("events")?;
+        let command_registry = ctx.require::<CommandRegistry>("commands")?;
+
+        register(
+            ctx,
+            CommandSpec::new("chain.run", "Run a sequence of commands in order").arg("steps", true),
+            {
+                let commands = command_registry.clone();
+                move |invocation| {
+                    let value = invocation
+                        .args
+                        .get("steps")
+                        .ok_or_else(|| CommandError::InvalidArgs("steps is required".into()))?;
+                    let steps = parse_steps(value)?;
+                    run_steps(&commands, &steps)
+                }
+            },
+        )?;
+
+        register(
+            ctx,
+            CommandSpec::new("chain.save", "Save a named command chain")
+                .arg("name", true)
+                .arg("steps", true),
+            {
+                let library = library.clone();
+                let commands = command_registry.clone();
+                move |invocation| {
+                    let name = arg_string(&invocation, "name")?;
+                    if name.trim().is_empty() {
+                        return Err(CommandError::InvalidArgs("name is empty".into()));
+                    }
+                    let value = invocation
+                        .args
+                        .get("steps")
+                        .ok_or_else(|| CommandError::InvalidArgs("steps is required".into()))?;
+                    let steps = parse_steps(value)?;
+                    for step in &steps {
+                        if !commands.list().iter().any(|info| info.name == step.command) {
+                            return Err(CommandError::InvalidArgs(format!(
+                                "unknown command {}",
+                                step.command
+                            )));
+                        }
+                    }
+                    let json = serde_json::to_string(&steps)
+                        .map_err(|e| CommandError::Handler(format!("steps: {e}")))?;
+                    library
+                        .with_library(|opened| {
+                            lorebook_calibre::save_chain(opened.conn(), &name, &json)
+                        })
+                        .map_err(command_error)?;
+                    Ok(Value::Null)
+                }
+            },
+        )?;
+
+        register(
+            ctx,
+            CommandSpec::new("chain.list", "List saved command chains"),
+            {
+                let library = library.clone();
+                move |_invocation| {
+                    let chains = library
+                        .with_library(|opened| lorebook_calibre::list_chains(opened.conn()))
+                        .map_err(command_error)?;
+                    serde_json::to_value(chains)
+                        .map_err(|e| CommandError::Handler(format!("chains: {e}")))
+                }
+            },
+        )?;
+
+        register(
+            ctx,
+            CommandSpec::new("chain.delete", "Delete a saved command chain").arg("name", true),
+            {
+                let library = library.clone();
+                move |invocation| {
+                    let name = arg_string(&invocation, "name")?;
+                    let deleted = library
+                        .with_library(|opened| lorebook_calibre::delete_chain(opened.conn(), &name))
+                        .map_err(command_error)?;
+                    Ok(Value::Bool(deleted))
+                }
+            },
+        )?;
+
+        register(
+            ctx,
+            CommandSpec::new("chain.run_saved", "Run a saved command chain").arg("name", true),
+            {
+                let library = library.clone();
+                let commands = command_registry.clone();
+                move |invocation| {
+                    let name = arg_string(&invocation, "name")?;
+                    let steps = library
+                        .with_library(|opened| lorebook_calibre::get_chain(opened.conn(), &name))
+                        .map_err(command_error)?
+                        .ok_or_else(|| {
+                            CommandError::InvalidArgs(format!("no chain named {name:?}"))
+                        })?;
+                    let steps: Vec<ChainStep> = serde_json::from_str(&steps)
+                        .map_err(|e| CommandError::Handler(format!("stored chain: {e}")))?;
+                    run_steps(&commands, &steps)
+                }
+            },
+        )?;
 
         register(
             ctx,

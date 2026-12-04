@@ -1889,6 +1889,67 @@ pub fn rename_custom_column(conn: &Connection, label: &str, name: &str) -> Resul
     Ok(())
 }
 
+/// A saved command chain, as the manager lists it.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct SavedChain {
+    pub name: String,
+    pub steps: String,
+    pub created_at: String,
+}
+
+pub fn save_chain(conn: &Connection, name: &str, steps: &str) -> Result<()> {
+    serde_json::from_str::<serde_json::Value>(steps)
+        .map_err(|e| CalibreError::Invalid(format!("chain steps are not JSON: {e}")))?;
+    conn.execute(
+        "INSERT INTO command_chains (name, steps) VALUES (?1, ?2)
+         ON CONFLICT(name) DO UPDATE SET steps = excluded.steps",
+        params![name, steps],
+    )
+    .map_err(|e| CalibreError::Sql(format!("save chain: {e}")))?;
+    Ok(())
+}
+
+pub fn list_chains(conn: &Connection) -> Result<Vec<SavedChain>> {
+    let mut stmt = conn
+        .prepare("SELECT name, steps, created_at FROM command_chains ORDER BY name COLLATE NOCASE")
+        .map_err(|e| CalibreError::Sql(format!("prepare chains: {e}")))?;
+    let rows = stmt
+        .query_map([], |r| {
+            Ok(SavedChain {
+                name: r.get(0)?,
+                steps: r.get(1)?,
+                created_at: r.get(2)?,
+            })
+        })
+        .map_err(|e| CalibreError::Sql(format!("query chains: {e}")))?;
+    rows.collect::<std::result::Result<Vec<_>, _>>()
+        .map_err(|e| CalibreError::Sql(format!("read chain: {e}")))
+}
+
+pub fn get_chain(conn: &Connection, name: &str) -> Result<Option<String>> {
+    let mut stmt = conn
+        .prepare("SELECT steps FROM command_chains WHERE name = ?1")
+        .map_err(|e| CalibreError::Sql(format!("prepare chain: {e}")))?;
+    let mut rows = stmt
+        .query_map(params![name], |r| r.get(0))
+        .map_err(|e| CalibreError::Sql(format!("query chain: {e}")))?;
+    match rows.next() {
+        Some(row) => {
+            Ok(Some(row.map_err(|e| {
+                CalibreError::Sql(format!("read chain: {e}"))
+            })?))
+        }
+        None => Ok(None),
+    }
+}
+
+pub fn delete_chain(conn: &Connection, name: &str) -> Result<bool> {
+    let changed = conn
+        .execute("DELETE FROM command_chains WHERE name = ?1", params![name])
+        .map_err(|e| CalibreError::Sql(format!("delete chain: {e}")))?;
+    Ok(changed > 0)
+}
+
 /// One reading position, keyed by book+format+device.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

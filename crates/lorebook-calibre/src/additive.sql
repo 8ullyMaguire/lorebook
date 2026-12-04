@@ -318,3 +318,11 @@ CREATE TABLE IF NOT EXISTS column_layout (
     hidden    INTEGER NOT NULL DEFAULT 0 CHECK(hidden IN (0, 1)),
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 ) STRICT;
+
+-- Named command chains (macros). `steps` is a JSON array of
+-- {"command": "...", "args": {...}} objects. They are data, not code.
+CREATE TABLE IF NOT EXISTS command_chains (
+    name       TEXT PRIMARY KEY COLLATE NOCASE,
+    steps      TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+) STRICT;

@@ -429,7 +429,12 @@ computer, without making the desktop app depend on a server.
 and the desktop shows it; a view-only user gets 403 on writes; a read-only
 server cannot mutate `metadata.db`.
 
-#**R5.2 — General undo/redo. PARTIAL 2026-12-05.** SQLite sessions record a
+#**R5.3 — Chains and macros. PARTIAL 2026-12-05.** `chain.run` plus persisted
+`chain.save/list/delete/run_saved` over additive `command_chains`; failures name
+the step and nested chains are refused. 1 test; mutation ignores the failure.
+Editor, parameters and grouped undo remain open.
+
+**R5.2 — General undo/redo. PARTIAL 2026-12-05.** SQLite sessions record a
 changeset for every `with_library` write; `history.undo|redo|status` invert and
 apply it, stacks clear on open. 1 test; mutation skips inversion. Persistence,
 labels, chains/macros remain open.

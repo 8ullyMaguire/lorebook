@@ -36,8 +36,8 @@ tree, not intentions.
 
 - Branch `m3-2-dedupe`. The R1.2 extraction slice is committed with this plan
   update (2026-12-05).
-- **233 tests pass** (`cargo test --workspace`): 213 passed, 0 failed, 0
-  ignored. Kernel 9; library plugin 23; CLI 2; profile 5; OPDS 3; builtins 2; reading 1; chapters 1; conversion 1; undo 1; metadata 7; scan plugin 8; template 6; scan unit 22 + integration
+- **234 tests pass** (`cargo test --workspace`): 213 passed, 0 failed, 0
+  ignored. Kernel 9; library plugin 23; CLI 2; profile 5; OPDS 3; builtins 2; reading 1; chapters 1; conversion 1; undo 1; chains 1; metadata 7; scan plugin 8; template 6; scan unit 22 + integration
   32; extract 9; app wiring 3; calibre interop 29; the rest are the M1-M3
   suites.
 - `cargo clippy --workspace --all-targets` is warning-free; `svelte-check` is
@@ -1408,3 +1408,19 @@ assertion fails; restored.
 
 **Still open:** persisting history across restarts, per-command labels in the
 history, and action chains/macros on top of this.
+
+## R5.3 — Command chains and macros (PARTIAL 2026-12-05)
+
+`chain.run` executes a JSON array of `{command,args}` steps in order and stops
+at the first failure, naming the step. `chain.save/list/delete/run_saved` store
+named chains in the additive `command_chains` table; a saved chain is the macro
+feature. A chain cannot call another chain, so recursion is refused at parse
+time rather than bounded at runtime.
+
+**Proof:** `cargo test -p lorebook-library-plugin --test library chains_run` →
+1 passed (two book updates, save/list/run/delete, a failing step names step 2,
+nested chain refused). Workspace 234 passed, clippy clean. Mutation ignores a
+step error and the failing-step assertion breaks; restored.
+
+**Still open:** a chain editor UI, parameterised macros, and per-step undo
+grouping (each write is currently its own history entry).

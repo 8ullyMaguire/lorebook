@@ -40,6 +40,14 @@ fn the_library_plugin_registers_its_commands_and_service() {
         "browse.facets",
         "library.virtuals",
         "fts.status",
+        "history.undo",
+        "history.redo",
+        "history.status",
+        "chain.run",
+        "chain.save",
+        "chain.list",
+        "chain.delete",
+        "chain.run_saved",
         "fts.reindex",
         "fts.search",
         "library.get",
@@ -1352,4 +1360,76 @@ fn undo_reverts_a_write_and_redo_replays_it() {
     assert_eq!(commands.invoke("history.redo", json!({})).unwrap(), true);
     assert_eq!(title(), "After");
     assert_eq!(commands.invoke("history.redo", json!({})).unwrap(), false);
+}
+
+#[test]
+fn chains_run_and_saved_chains_are_macros() {
+    let dir = tempfile::tempdir().unwrap();
+    let kernel = kernel_with_library();
+    let commands = kernel
+        .require_service::<CommandRegistry>("commands")
+        .unwrap();
+    let path = dir.path().join("Chains");
+    commands
+        .invoke("library.create", json!({"path": path.to_string_lossy()}))
+        .unwrap();
+    let opened = lorebook_calibre::Library::open(&path).unwrap();
+    opened
+        .conn()
+        .execute("INSERT INTO books (title) VALUES ('One')", [])
+        .unwrap();
+    opened
+        .conn()
+        .execute("INSERT INTO books (title) VALUES ('Two')", [])
+        .unwrap();
+    drop(opened);
+    commands
+        .invoke("library.open", json!({"path": path.to_string_lossy()}))
+        .unwrap();
+
+    let steps = json!([
+        {"command": "book.update", "args": {"id": 1, "edit": {"title": "Uno"}}},
+        {"command": "book.update", "args": {"id": 2, "edit": {"title": "Dos"}}}
+    ]);
+    let run = commands
+        .invoke("chain.run", json!({"steps": steps}))
+        .unwrap();
+    assert_eq!(run["steps"], 2);
+
+    commands
+        .invoke("chain.save", json!({"name": "rename", "steps": steps}))
+        .unwrap();
+    let listed = commands.invoke("chain.list", json!({})).unwrap();
+    assert_eq!(listed[0]["name"], "rename");
+    commands
+        .invoke("chain.run_saved", json!({"name": "rename"}))
+        .unwrap();
+    assert_eq!(
+        commands
+            .invoke("chain.delete", json!({"name": "rename"}))
+            .unwrap(),
+        true
+    );
+    assert!(commands
+        .invoke("chain.run_saved", json!({"name": "rename"}))
+        .is_err());
+
+    // A failing step names its position and stops the chain.
+    let error = commands
+        .invoke(
+            "chain.run",
+            json!({"steps": [
+                {"command": "book.update", "args": {"id": 1, "edit": {"title": "Okay"}}},
+                {"command": "book.search", "args": {"query": "rating:nope"}}
+            ]}),
+        )
+        .unwrap_err();
+    assert!(error.to_string().contains("step 2"));
+    // Nested chains are refused at parse time.
+    assert!(commands
+        .invoke(
+            "chain.run",
+            json!({"steps": [{"command": "chain.run", "args": {}}]}),
+        )
+        .is_err());
 }
