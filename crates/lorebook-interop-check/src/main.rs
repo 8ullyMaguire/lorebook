@@ -60,6 +60,10 @@ fn main() -> std::process::ExitCode {
             Some(dir) => verify(Path::new(&dir)),
             None => Err("verify needs a libdir".into()),
         },
+        "custom" => match take_first(&mut args) {
+            Some(dir) => custom(Path::new(&dir)),
+            None => Err("custom needs a libdir".into()),
+        },
         "list" => match take_first(&mut args) {
             Some(dir) => list(Path::new(&dir)),
             None => Err("list needs a libdir".into()),
@@ -112,6 +116,36 @@ fn list(dir: &Path) -> Result<(), String> {
             );
         }
     }
+    Ok(())
+}
+
+/// Create the three custom columns Calibre treats specially (normalised text,
+/// normalised rating, normalised series) and fill them in. The shell gate then
+/// asks `calibredb` to read the same library.
+fn custom(dir: &Path) -> Result<(), String> {
+    let conn = cal::open_library(dir).map_err(|e| e.to_string())?;
+    cal::apply_additive_schema(&conn).map_err(|e| e.to_string())?;
+    let id = cal::insert_book(&conn, "Columns", None, None, None).map_err(|e| e.to_string())?;
+    cal::create_custom_column(&conn, "mood", "Mood", "text", false, &[])
+        .map_err(|e| e.to_string())?;
+    cal::create_custom_column(&conn, "score", "Score", "rating", false, &[])
+        .map_err(|e| e.to_string())?;
+    cal::create_custom_column(&conn, "arc", "Arc", "series", false, &[])
+        .map_err(|e| e.to_string())?;
+    cal::set_custom_value(&conn, id, "mood", &serde_json::json!("calm"))
+        .map_err(|e| e.to_string())?;
+    cal::set_custom_value(&conn, id, "score", &serde_json::json!(8)).map_err(|e| e.to_string())?;
+    cal::set_custom_value(
+        &conn,
+        id,
+        "arc",
+        &serde_json::json!({"name": "Saga", "index": 2.0}),
+    )
+    .map_err(|e| e.to_string())?;
+    println!(
+        "custom values: {:?}",
+        cal::custom_values(&conn, id).map_err(|e| e.to_string())?
+    );
     Ok(())
 }
 

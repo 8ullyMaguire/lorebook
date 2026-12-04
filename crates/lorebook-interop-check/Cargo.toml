@@ -11,3 +11,4 @@ publish = false
 [dependencies]
 lorebook-calibre = { path = "../lorebook-calibre" }
 rusqlite.workspace = true
+serde_json.workspace = true

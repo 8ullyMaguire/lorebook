@@ -197,6 +197,64 @@ impl LibraryService {
         self.with_library(|library| lorebook_calibre::restore_books(library.conn(), &root, trash))
     }
 
+    /// Custom columns, in `custom_columns` order.
+    pub fn columns(&self) -> Result<Vec<lorebook_calibre::CustomColumn>, LibraryError> {
+        self.with_library(|library| lorebook_calibre::list_custom_columns(library.conn()))
+    }
+
+    /// Create a Calibre custom column and its tables. Composite columns are
+    /// refused until the template language lands in R2.
+    pub fn create_column(
+        &self,
+        label: &str,
+        name: &str,
+        datatype: &str,
+        multiple: bool,
+        enum_values: &[String],
+    ) -> Result<i64, LibraryError> {
+        if self.is_read_only()? {
+            return Err(LibraryError::ReadOnly);
+        }
+        self.with_library(|library| {
+            lorebook_calibre::create_custom_column(
+                library.conn(),
+                label,
+                name,
+                datatype,
+                multiple,
+                enum_values,
+            )
+        })
+    }
+
+    pub fn delete_column(&self, label: &str) -> Result<bool, LibraryError> {
+        if self.is_read_only()? {
+            return Err(LibraryError::ReadOnly);
+        }
+        self.with_library(|library| lorebook_calibre::delete_custom_column(library.conn(), label))
+    }
+
+    pub fn custom_values(
+        &self,
+        book: i64,
+    ) -> Result<serde_json::Map<String, serde_json::Value>, LibraryError> {
+        self.with_library(|library| lorebook_calibre::custom_values(library.conn(), book))
+    }
+
+    pub fn set_custom_value(
+        &self,
+        book: i64,
+        label: &str,
+        value: &serde_json::Value,
+    ) -> Result<(), LibraryError> {
+        if self.is_read_only()? {
+            return Err(LibraryError::ReadOnly);
+        }
+        self.with_library(|library| {
+            lorebook_calibre::set_custom_value(library.conn(), book, label, value)
+        })
+    }
+
     /// Diff two books before merging; no writes.
     pub fn merge_preview(
         &self,
@@ -531,6 +589,109 @@ impl Plugin for LibraryPlugin {
                     library
                         .bulk_update(&books, &edit)
                         .map(|updated| json!({ "updated": updated }))
+                        .map_err(command_error)
+                }
+            },
+        )?;
+
+        register(
+            ctx,
+            CommandSpec::new("column.list", "List custom columns"),
+            {
+                let library = library.clone();
+                move |_invocation| {
+                    library
+                        .columns()
+                        .map(|columns| json!({"columns": columns}))
+                        .map_err(command_error)
+                }
+            },
+        )?;
+
+        register(
+            ctx,
+            CommandSpec::new("column.create", "Create a Calibre custom column")
+                .arg("label", true)
+                .arg("name", true)
+                .arg("datatype", true),
+            {
+                let library = library.clone();
+                move |invocation| {
+                    let label = arg_string(&invocation, "label")?;
+                    let name = arg_string(&invocation, "name")?;
+                    let datatype = arg_string(&invocation, "datatype")?;
+                    let multiple = invocation
+                        .args
+                        .get("multiple")
+                        .and_then(serde_json::Value::as_bool)
+                        .unwrap_or(false);
+                    let enum_values: Vec<String> = invocation
+                        .args
+                        .get("enumValues")
+                        .cloned()
+                        .map(serde_json::from_value)
+                        .transpose()
+                        .map_err(|e| CommandError::InvalidArgs(format!("enumValues: {e}")))?
+                        .unwrap_or_default();
+                    library
+                        .create_column(&label, &name, &datatype, multiple, &enum_values)
+                        .map(|id| json!({"id": id}))
+                        .map_err(command_error)
+                }
+            },
+        )?;
+
+        register(
+            ctx,
+            CommandSpec::new("column.delete", "Mark a custom column for deletion")
+                .arg("label", true),
+            {
+                let library = library.clone();
+                move |invocation| {
+                    let label = arg_string(&invocation, "label")?;
+                    library
+                        .delete_column(&label)
+                        .map(|deleted| json!({"deleted": deleted}))
+                        .map_err(command_error)
+                }
+            },
+        )?;
+
+        register(
+            ctx,
+            CommandSpec::new("column.values", "Read a book's custom column values")
+                .arg("book", true),
+            {
+                let library = library.clone();
+                move |invocation| {
+                    let book = arg_i64(&invocation, "book")?;
+                    library
+                        .custom_values(book)
+                        .map(|values| json!({"values": values}))
+                        .map_err(command_error)
+                }
+            },
+        )?;
+
+        register(
+            ctx,
+            CommandSpec::new("column.set", "Set one custom column value")
+                .arg("book", true)
+                .arg("label", true)
+                .arg("value", true),
+            {
+                let library = library.clone();
+                move |invocation| {
+                    let book = arg_i64(&invocation, "book")?;
+                    let label = arg_string(&invocation, "label")?;
+                    let value = invocation
+                        .args
+                        .get("value")
+                        .cloned()
+                        .ok_or_else(|| CommandError::InvalidArgs("value is required".into()))?;
+                    library
+                        .set_custom_value(book, &label, &value)
+                        .map(|_| json!({"ok": true}))
                         .map_err(command_error)
                 }
             },

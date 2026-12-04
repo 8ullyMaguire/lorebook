@@ -1440,6 +1440,574 @@ pub fn merge_books(
     Ok(warnings)
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CustomColumn {
+    pub id: i64,
+    pub label: String,
+    pub name: String,
+    pub datatype: String,
+    pub is_multiple: bool,
+    pub editable: bool,
+    pub normalized: bool,
+    /// Enumeration columns only: the allowed values from `display`.
+    pub enum_values: Vec<String>,
+}
+
+fn custom_table_names(id: i64) -> (String, String) {
+    (
+        format!("custom_column_{id}"),
+        format!("books_custom_column_{id}_link"),
+    )
+}
+
+fn validate_column_label(label: &str) -> Result<()> {
+    if label.is_empty() {
+        return Err(CalibreError::Invalid("column label is empty".into()));
+    }
+    let mut chars = label.chars();
+    if !chars.next().is_some_and(|c| c.is_ascii_lowercase()) {
+        return Err(CalibreError::Invalid(
+            "column label must start with a lower-case letter".into(),
+        ));
+    }
+    if !label
+        .chars()
+        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+    {
+        return Err(CalibreError::Invalid(
+            "column label may contain only lower-case letters, digits and underscores".into(),
+        ));
+    }
+    Ok(())
+}
+
+fn custom_sql_type(datatype: &str) -> Result<&'static str> {
+    match datatype {
+        "rating" | "int" | "bool" => Ok("INT"),
+        "text" | "comments" | "series" | "enumeration" => Ok("TEXT"),
+        "float" => Ok("REAL"),
+        "datetime" => Ok("timestamp"),
+        "composite" => Err(CalibreError::Invalid(
+            "composite columns depend on the template language and land in R2".into(),
+        )),
+        other => Err(CalibreError::Invalid(format!(
+            "{other:?} is not a Calibre column datatype"
+        ))),
+    }
+}
+
+/// List visible custom columns in `custom_columns` order.
+pub fn list_custom_columns(conn: &Connection) -> Result<Vec<CustomColumn>> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT id, label, name, datatype, is_multiple, editable, normalized, display
+             FROM custom_columns WHERE mark_for_delete = 0 ORDER BY id",
+        )
+        .map_err(|e| CalibreError::Sql(format!("list custom columns: {e}")))?;
+    let rows = stmt
+        .query_map([], |r| {
+            Ok((
+                r.get::<_, i64>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, String>(3)?,
+                r.get::<_, i64>(4)? != 0,
+                r.get::<_, i64>(5)? != 0,
+                r.get::<_, i64>(6)? != 0,
+                r.get::<_, String>(7)?,
+            ))
+        })
+        .map_err(|e| CalibreError::Sql(format!("list custom columns: {e}")))?;
+    let mut out = Vec::new();
+    for row in rows {
+        let (id, label, name, datatype, is_multiple, editable, normalized, display) =
+            row.map_err(|e| CalibreError::Sql(format!("custom column row: {e}")))?;
+        let enum_values = serde_json::from_str::<serde_json::Value>(&display)
+            .ok()
+            .and_then(|value| value.get("enum_values").cloned())
+            .and_then(|value| value.as_array().cloned())
+            .map(|values| {
+                values
+                    .into_iter()
+                    .filter_map(|value| value.as_str().map(str::to_string))
+                    .collect()
+            })
+            .unwrap_or_default();
+        out.push(CustomColumn {
+            id,
+            label,
+            name,
+            datatype,
+            is_multiple,
+            editable,
+            normalized,
+            enum_values,
+        });
+    }
+    Ok(out)
+}
+
+/// Create a Calibre custom column exactly the way Calibre does: the
+/// `custom_columns` row, then either a value table plus a link table
+/// (normalised types: text, series, enumeration) or a single book-value table
+/// (scalar types). Composite columns are refused until the template language
+/// exists.
+pub fn create_custom_column(
+    conn: &Connection,
+    label: &str,
+    name: &str,
+    datatype: &str,
+    is_multiple: bool,
+    enum_values: &[String],
+) -> Result<i64> {
+    validate_column_label(label)?;
+    if name.trim().is_empty() {
+        return Err(CalibreError::Invalid("column name is empty".into()));
+    }
+    let datatype = datatype.trim().to_lowercase();
+    let sql_type = custom_sql_type(&datatype)?;
+    let is_multiple = is_multiple && datatype == "text";
+    let normalized = !matches!(
+        datatype.as_str(),
+        "datetime" | "comments" | "int" | "bool" | "float" | "rating"
+    );
+    let display = if datatype == "enumeration" {
+        serde_json::json!({ "enum_values": enum_values })
+    } else {
+        serde_json::json!({})
+    };
+
+    let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)
+        .map_err(|e| CalibreError::Sql(format!("begin column create: {e}")))?;
+    tx.execute(
+        "INSERT INTO custom_columns
+            (label, name, datatype, is_multiple, editable, display, normalized)
+         VALUES (?1, ?2, ?3, ?4, 1, ?5, ?6)",
+        params![
+            label,
+            name.trim(),
+            datatype,
+            i64::from(is_multiple),
+            display.to_string(),
+            i64::from(normalized)
+        ],
+    )
+    .map_err(|e| CalibreError::Sql(format!("insert custom column: {e}")))?;
+    let id = tx.last_insert_rowid();
+    let (table, link_table) = custom_table_names(id);
+
+    let mut script = String::new();
+    if normalized {
+        let extra = if datatype == "series" {
+            "extra REAL,"
+        } else {
+            ""
+        };
+        script.push_str(&format!(
+            "CREATE TABLE {table} (
+                id    INTEGER PRIMARY KEY AUTOINCREMENT,
+                value {sql_type} NOT NULL COLLATE NOCASE,
+                link  TEXT NOT NULL DEFAULT '',
+                UNIQUE(value));
+             CREATE INDEX {table}_idx ON {table} (value COLLATE NOCASE);
+             CREATE TABLE {link_table} (
+                id    INTEGER PRIMARY KEY AUTOINCREMENT,
+                book  INTEGER NOT NULL,
+                value INTEGER NOT NULL,
+                {extra}
+                UNIQUE(book, value));
+             CREATE INDEX {link_table}_aidx ON {link_table} (value);
+             CREATE INDEX {link_table}_bidx ON {link_table} (book);
+             CREATE TRIGGER fkc_insert_{link_table}
+                BEFORE INSERT ON {link_table}
+                BEGIN
+                    SELECT CASE
+                        WHEN (SELECT id FROM books WHERE id = NEW.book) IS NULL
+                        THEN RAISE(ABORT, 'Foreign key violation: book not in books')
+                        WHEN (SELECT id FROM {table} WHERE id = NEW.value) IS NULL
+                        THEN RAISE(ABORT, 'Foreign key violation: value not in {table}')
+                    END;
+                END;
+             CREATE TRIGGER fkc_update_book_{link_table}
+                BEFORE UPDATE OF book ON {link_table}
+                BEGIN
+                    SELECT CASE
+                        WHEN (SELECT id FROM books WHERE id = NEW.book) IS NULL
+                        THEN RAISE(ABORT, 'Foreign key violation: book not in books')
+                    END;
+                END;
+             CREATE TRIGGER fkc_update_value_{link_table}
+                BEFORE UPDATE OF value ON {link_table}
+                BEGIN
+                    SELECT CASE
+                        WHEN (SELECT id FROM {table} WHERE id = NEW.value) IS NULL
+                        THEN RAISE(ABORT, 'Foreign key violation: value not in {table}')
+                    END;
+                END;
+             CREATE TRIGGER fkc_delete_{link_table}
+                AFTER DELETE ON {table}
+                BEGIN
+                    DELETE FROM {link_table} WHERE value = OLD.id;
+                END;
+             CREATE VIEW tag_browser_{table} AS SELECT
+                id, value,
+                (SELECT COUNT(id) FROM {link_table} WHERE value = {table}.id) count,
+                0.0 avg_rating,
+                value AS sort
+             FROM {table};
+             CREATE VIEW tag_browser_filtered_{table} AS SELECT
+                id, value,
+                (SELECT COUNT({link_table}.id) FROM {link_table}
+                 WHERE value = {table}.id AND books_list_filter(book)) count,
+                0.0 avg_rating,
+                value AS sort
+             FROM {table};"
+        ));
+    } else {
+        script.push_str(&format!(
+            "CREATE TABLE {table} (
+                id    INTEGER PRIMARY KEY AUTOINCREMENT,
+                book  INTEGER,
+                value {sql_type} NOT NULL,
+                UNIQUE(book));
+             CREATE INDEX {table}_idx ON {table} (book);
+             CREATE TRIGGER fkc_insert_{table}
+                BEFORE INSERT ON {table}
+                BEGIN
+                    SELECT CASE
+                        WHEN (SELECT id FROM books WHERE id = NEW.book) IS NULL
+                        THEN RAISE(ABORT, 'Foreign key violation: book not in books')
+                    END;
+                END;
+             CREATE TRIGGER fkc_update_{table}
+                BEFORE UPDATE OF book ON {table}
+                BEGIN
+                    SELECT CASE
+                        WHEN (SELECT id FROM books WHERE id = NEW.book) IS NULL
+                        THEN RAISE(ABORT, 'Foreign key violation: book not in books')
+                    END;
+                END;"
+        ));
+    }
+    tx.execute_batch(&script)
+        .map_err(|e| CalibreError::Sql(format!("create column tables: {e}")))?;
+    tx.commit()
+        .map_err(|e| CalibreError::Sql(format!("commit column create: {e}")))?;
+    Ok(id)
+}
+
+/// Calibre removes custom-column tables on the next metadata-db upgrade; doing
+/// it here would leave rows and views behind if the app stopped halfway.
+pub fn delete_custom_column(conn: &Connection, label: &str) -> Result<bool> {
+    let changed = conn
+        .execute(
+            "UPDATE custom_columns SET mark_for_delete = 1 WHERE label = ?1",
+            params![label],
+        )
+        .map_err(|e| CalibreError::Sql(format!("delete custom column: {e}")))?;
+    Ok(changed > 0)
+}
+
+fn column_by_label(conn: &Connection, label: &str) -> Result<CustomColumn> {
+    list_custom_columns(conn)?
+        .into_iter()
+        .find(|column| column.label == label)
+        .ok_or_else(|| CalibreError::Invalid(format!("column {label:?} does not exist")))
+}
+
+/// Read every custom-column value for one book, keyed by label.
+pub fn custom_values(
+    conn: &Connection,
+    book: i64,
+) -> Result<serde_json::Map<String, serde_json::Value>> {
+    use serde_json::Value;
+    let mut out = serde_json::Map::new();
+    for column in list_custom_columns(conn)? {
+        let (table, link_table) = custom_table_names(column.id);
+        if column.normalized {
+            let extra = if column.datatype == "series" {
+                "l.extra"
+            } else {
+                "NULL"
+            };
+            let sql = format!(
+                "SELECT v.value, v.link, {extra} FROM {link_table} l
+                 JOIN {table} v ON v.id = l.value
+                 WHERE l.book = ?1 ORDER BY l.id"
+            );
+            let mut stmt = conn
+                .prepare(&sql)
+                .map_err(|e| CalibreError::Sql(format!("read {table}: {e}")))?;
+            let rows = stmt
+                .query_map(params![book], |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, Option<f64>>(2)?,
+                    ))
+                })
+                .map_err(|e| CalibreError::Sql(format!("read {table}: {e}")))?;
+            let mut values = Vec::new();
+            for row in rows {
+                values.push(row.map_err(|e| CalibreError::Sql(format!("read {table}: {e}")))?);
+            }
+            if values.is_empty() {
+                continue;
+            }
+            if column.datatype == "series" {
+                let (name, link, extra) = values.remove(0);
+                out.insert(
+                    column.label.clone(),
+                    serde_json::json!({
+                        "name": name,
+                        "index": extra.unwrap_or(1.0),
+                        "link": link,
+                    }),
+                );
+            } else if column.is_multiple {
+                out.insert(
+                    column.label.clone(),
+                    Value::Array(
+                        values
+                            .into_iter()
+                            .map(|(value, _, _)| Value::String(value))
+                            .collect(),
+                    ),
+                );
+            } else {
+                out.insert(column.label.clone(), Value::String(values.remove(0).0));
+            }
+        } else {
+            let sql = format!("SELECT value FROM {table} WHERE book = ?1");
+            let value: Option<rusqlite::types::Value> = conn
+                .query_row(&sql, params![book], |r| r.get(0))
+                .optional()
+                .map_err(|e| CalibreError::Sql(format!("read {table}: {e}")))?;
+            let Some(value) = value else { continue };
+            use rusqlite::types::Value as SqlValue;
+            let json = match (column.datatype.as_str(), value) {
+                ("bool", SqlValue::Integer(i)) => Value::Bool(i != 0),
+                ("int" | "rating", SqlValue::Integer(i)) => Value::from(i),
+                ("float", SqlValue::Real(f)) => Value::from(f),
+                ("float", SqlValue::Integer(i)) => Value::from(i as f64),
+                (_, SqlValue::Text(t)) => Value::String(t),
+                (_, SqlValue::Integer(i)) => Value::from(i),
+                (_, SqlValue::Real(f)) => Value::from(f),
+                _ => continue,
+            };
+            out.insert(column.label.clone(), json);
+        }
+    }
+    Ok(out)
+}
+
+/// Set one custom-column value for one book. `Value::Null`, an empty string or
+/// an empty array clears the field. Types are validated against the column's
+/// declared datatype before any write.
+pub fn set_custom_value(
+    conn: &Connection,
+    book: i64,
+    label: &str,
+    value: &serde_json::Value,
+) -> Result<()> {
+    use serde_json::Value;
+    let column = column_by_label(conn, label)?;
+    if !column.editable {
+        return Err(CalibreError::Invalid(format!(
+            "column {label:?} is not editable"
+        )));
+    }
+    let (table, link_table) = custom_table_names(column.id);
+    let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)
+        .map_err(|e| CalibreError::Sql(format!("begin custom value: {e}")))?;
+    let exists: bool = tx
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM books WHERE id = ?1)",
+            params![book],
+            |r| r.get(0),
+        )
+        .map_err(|e| CalibreError::Sql(format!("book {book}: {e}")))?;
+    if !exists {
+        return Err(CalibreError::Invalid(format!("book {book} does not exist")));
+    }
+
+    if column.normalized {
+        tx.execute(
+            &format!("DELETE FROM {link_table} WHERE book = ?1"),
+            params![book],
+        )
+        .map_err(|e| CalibreError::Sql(format!("clear {label}: {e}")))?;
+        let clear = value.is_null()
+            || value.as_str().is_some_and(|s| s.trim().is_empty())
+            || value.as_array().is_some_and(Vec::is_empty);
+        if !clear {
+            if column.datatype == "rating" {
+                let rating = value
+                    .as_i64()
+                    .filter(|n| (0..=10).contains(n))
+                    .ok_or_else(|| {
+                        CalibreError::Invalid("rating must be between 0 and 10".into())
+                    })?;
+                tx.execute(
+                    &format!("INSERT OR IGNORE INTO {table} (value, link) VALUES (?1, '')"),
+                    params![rating],
+                )
+                .map_err(|e| CalibreError::Sql(format!("ensure {label}: {e}")))?;
+                let value_id: i64 = tx
+                    .query_row(
+                        &format!("SELECT id FROM {table} WHERE value = ?1"),
+                        params![rating],
+                        |r| r.get(0),
+                    )
+                    .map_err(|e| CalibreError::Sql(format!("find {label}: {e}")))?;
+                tx.execute(
+                    &format!("INSERT INTO {link_table} (book, value) VALUES (?1, ?2)"),
+                    params![book, value_id],
+                )
+                .map_err(|e| CalibreError::Sql(format!("link {label}: {e}")))?;
+            } else if column.datatype == "series" {
+                let (name, index) = match value {
+                    Value::String(name) => (name.as_str(), 1.0),
+                    Value::Object(map) => {
+                        let name = map.get("name").and_then(Value::as_str).ok_or_else(|| {
+                            CalibreError::Invalid("series value needs a name".into())
+                        })?;
+                        let index = map.get("index").and_then(Value::as_f64).unwrap_or(1.0);
+                        (name, index)
+                    }
+                    _ => {
+                        return Err(CalibreError::Invalid(
+                            "series value must be a name or {name, index}".into(),
+                        ))
+                    }
+                };
+                if !index.is_finite() || index < 0.0 {
+                    return Err(CalibreError::Invalid(
+                        "series index must be a non-negative number".into(),
+                    ));
+                }
+                tx.execute(
+                    &format!("INSERT OR IGNORE INTO {table} (value, link) VALUES (?1, '')"),
+                    params![name],
+                )
+                .map_err(|e| CalibreError::Sql(format!("ensure {label}: {e}")))?;
+                let value_id: i64 = tx
+                    .query_row(
+                        &format!("SELECT id FROM {table} WHERE value = ?1"),
+                        params![name],
+                        |r| r.get(0),
+                    )
+                    .map_err(|e| CalibreError::Sql(format!("find {label}: {e}")))?;
+                tx.execute(
+                    &format!("INSERT INTO {link_table} (book, value, extra) VALUES (?1, ?2, ?3)"),
+                    params![book, value_id, index],
+                )
+                .map_err(|e| CalibreError::Sql(format!("link {label}: {e}")))?;
+            } else {
+                let values: Vec<String> = match value {
+                    Value::String(text) => vec![text.clone()],
+                    Value::Array(list) => list
+                        .iter()
+                        .map(|item| {
+                            item.as_str()
+                                .filter(|text| !text.trim().is_empty())
+                                .map(str::to_string)
+                                .ok_or_else(|| {
+                                    CalibreError::Invalid(format!("{label} expects text values"))
+                                })
+                        })
+                        .collect::<Result<Vec<_>>>()?,
+                    _ => {
+                        return Err(CalibreError::Invalid(format!(
+                            "{label} expects text or a list of text"
+                        )))
+                    }
+                };
+                for text in values {
+                    tx.execute(
+                        &format!("INSERT OR IGNORE INTO {table} (value, link) VALUES (?1, '')"),
+                        params![text],
+                    )
+                    .map_err(|e| CalibreError::Sql(format!("ensure {label}: {e}")))?;
+                    let value_id: i64 = tx
+                        .query_row(
+                            &format!("SELECT id FROM {table} WHERE value = ?1"),
+                            params![text],
+                            |r| r.get(0),
+                        )
+                        .map_err(|e| CalibreError::Sql(format!("find {label}: {e}")))?;
+                    tx.execute(
+                        &format!(
+                            "INSERT OR IGNORE INTO {link_table} (book, value) VALUES (?1, ?2)"
+                        ),
+                        params![book, value_id],
+                    )
+                    .map_err(|e| CalibreError::Sql(format!("link {label}: {e}")))?;
+                }
+            }
+        }
+    } else {
+        let clear = value.is_null() || value.as_str().is_some_and(|s| s.trim().is_empty());
+        if clear {
+            tx.execute(
+                &format!("DELETE FROM {table} WHERE book = ?1"),
+                params![book],
+            )
+            .map_err(|e| CalibreError::Sql(format!("clear {label}: {e}")))?;
+        } else {
+            let sql_value = match column.datatype.as_str() {
+                "bool" => rusqlite::types::Value::Integer(i64::from(value.as_bool().ok_or_else(
+                    || CalibreError::Invalid(format!("{label} expects true/false")),
+                )?)),
+                "int" | "rating" => {
+                    let number = value.as_i64().ok_or_else(|| {
+                        CalibreError::Invalid(format!("{label} expects an integer"))
+                    })?;
+                    if column.datatype == "rating" && !(0..=10).contains(&number) {
+                        return Err(CalibreError::Invalid(
+                            "rating must be between 0 and 10".into(),
+                        ));
+                    }
+                    rusqlite::types::Value::Integer(number)
+                }
+                "float" => rusqlite::types::Value::Real(
+                    value.as_f64().filter(|n| n.is_finite()).ok_or_else(|| {
+                        CalibreError::Invalid(format!("{label} expects a number"))
+                    })?,
+                ),
+                "datetime" => rusqlite::types::Value::Text(
+                    value
+                        .as_str()
+                        .ok_or_else(|| {
+                            CalibreError::Invalid(format!("{label} expects a date string"))
+                        })?
+                        .to_string(),
+                ),
+                "comments" | "text" => rusqlite::types::Value::Text(
+                    value
+                        .as_str()
+                        .ok_or_else(|| CalibreError::Invalid(format!("{label} expects text")))?
+                        .to_string(),
+                ),
+                _ => {
+                    return Err(CalibreError::Invalid(format!(
+                        "{label} is not an editable scalar column"
+                    )))
+                }
+            };
+            tx.execute(
+                &format!("INSERT OR REPLACE INTO {table} (book, value) VALUES (?1, ?2)"),
+                params![book, sql_value],
+            )
+            .map_err(|e| CalibreError::Sql(format!("set {label}: {e}")))?;
+        }
+    }
+    tx.commit()
+        .map_err(|e| CalibreError::Sql(format!("commit {label}: {e}")))?;
+    Ok(())
+}
+
 /// Read the extended metadata for one book, or `None` if the book is gone.
 pub fn get_book_metadata(conn: &Connection, id: i64) -> Result<Option<BookMetadata>> {
     let last_modified: Option<String> = conn

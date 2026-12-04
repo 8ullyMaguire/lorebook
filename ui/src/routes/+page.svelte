@@ -21,6 +21,9 @@
   let selectedIds = $state<number[]>([]);
   let trashEntries = $state<TrashEntry[]>([]);
   let mergePreview = $state<MergePreview | null>(null);
+  let customValues = $state<Record<string, unknown>>({});
+  let columnsOpen = $state(false);
+  let columnForm = $state({ label: '', name: '', datatype: 'text', multiple: false, enumValues: '' });
   let bulkOpen = $state(false);
   let bulkMessage = $state<string | null>(null);
   let bulk = $state({
@@ -271,6 +274,75 @@
     editError = null;
     await library.select(id);
     detail = library.selected;
+    customValues = detail ? await library.customValues(id) : {};
+  }
+
+  /** Human-readable custom-column value, including the series shape. */
+  function showCustom(value: unknown): string {
+    if (value === null || value === undefined || value === '') return '\u2014';
+    if (Array.isArray(value)) return value.join(', ');
+    if (typeof value === 'object') {
+      const series = value as { name?: string; index?: number };
+      return series.name ? `${series.name} #${series.index ?? 1}` : JSON.stringify(value);
+    }
+    return String(value);
+  }
+
+  async function editCustom(column: import('$lib/api').CustomColumn) {
+    if (library.readOnly) return;
+    const current = customValues[column.label];
+    if (column.datatype === 'bool') {
+      const next = !Boolean(current);
+      if (await library.setCustomValue(detail!.id, column.label, next)) {
+        customValues = { ...customValues, [column.label]: next };
+      }
+      return;
+    }
+    const hint =
+      column.datatype === 'series'
+        ? 'Series as "Name #index" (empty clears)'
+        : column.datatype === 'datetime'
+          ? 'Date as YYYY-MM-DD (empty clears)'
+          : `${column.name} (empty clears)`;
+    const raw = prompt(hint, showCustom(current) === '\u2014' ? '' : showCustom(current));
+    if (raw === null) return;
+    let value: unknown = raw.trim();
+    if (column.datatype === 'int' || column.datatype === 'rating' || column.datatype === 'float') {
+      value = value === '' ? null : Number(value);
+    } else if (column.datatype === 'series') {
+      if (value === '') value = null;
+      else {
+        const [name, index] = String(value).split('#');
+        value = { name: name.trim(), index: Number(index ?? 1) || 1 };
+      }
+    } else if (column.isMultiple) {
+      value = commaList(String(value));
+    }
+    if (await library.setCustomValue(detail!.id, column.label, value)) {
+      customValues = await library.customValues(detail!.id);
+    }
+  }
+
+  async function addColumn(event: SubmitEvent) {
+    event.preventDefault();
+    const enums = commaList(columnForm.enumValues);
+    const id = await library.createColumn(
+      columnForm.label,
+      columnForm.name,
+      columnForm.datatype,
+      columnForm.multiple,
+      enums
+    );
+    if (id !== null) {
+      columnForm = { label: '', name: '', datatype: 'text', multiple: false, enumValues: '' };
+    }
+  }
+
+  async function removeColumn(label: string) {
+    if (!confirm(`Mark column ${label} for deletion? Calibre removes its tables on the next upgrade.`)) {
+      return;
+    }
+    await library.deleteColumn(label);
   }
 
   async function close() {
@@ -321,6 +393,7 @@
       >
         inbox{inbox.count > 0 ? ` (${inbox.count})` : ''}
       </button>
+      <button onclick={() => (columnsOpen = !columnsOpen)} class="secondary">columns</button>
       <button onclick={showTrash} class="secondary" disabled={library.loading}>trash</button>
       <button onclick={close} class="link">close</button>
     </header>
@@ -449,6 +522,44 @@
         <button class="secondary" onclick={() => (view = 'library')}>back to library</button>
       </section>
     {:else}
+    {#if columnsOpen}
+      <section class="column-manager">
+        <div class="inbox-head"><h2>Custom columns</h2></div>
+        {#each library.columns as column (column.id)}
+          <p class="meta">
+            <strong>{column.name}</strong> ({column.label}, {column.datatype}{column.isMultiple ? ', multiple' : ''})
+            {#if !library.readOnly}
+              <button class="link" onclick={() => removeColumn(column.label)}>delete</button>
+            {/if}
+          </p>
+        {:else}
+          <p class="empty">No custom columns yet.</p>
+        {/each}
+        {#if !library.readOnly}
+          <form class="bulk-form" onsubmit={addColumn}>
+            <label>label <input bind:value={columnForm.label} placeholder="mood" required /></label>
+            <label>name <input bind:value={columnForm.name} placeholder="Mood" required /></label>
+            <label>datatype
+              <select bind:value={columnForm.datatype}>
+                <option value="text">text</option>
+                <option value="series">series</option>
+                <option value="rating">rating</option>
+                <option value="int">int</option>
+                <option value="float">float</option>
+                <option value="bool">bool</option>
+                <option value="datetime">datetime</option>
+                <option value="comments">comments</option>
+                <option value="enumeration">enumeration</option>
+              </select>
+            </label>
+            <label class="check"><input type="checkbox" bind:checked={columnForm.multiple} /> multiple (text)</label>
+            <label>allowed values <input bind:value={columnForm.enumValues} placeholder="draft, final" /></label>
+            <button type="submit" disabled={library.loading}>create column</button>
+          </form>
+        {/if}
+        <button class="secondary" onclick={() => (columnsOpen = false)}>close</button>
+      </section>
+    {/if}
     <div class="body">
       <section class="list">
         {#if selectedIds.length > 0}
@@ -601,6 +712,15 @@
               <dt>Added</dt><dd>{fmt(detail.timestampMs)}</dd>
               <dt>Published</dt><dd>{fmt(detail.pubdateMs)}</dd>
               <dt>Calibre id</dt><dd>{detail.id}</dd>
+              {#each library.columns as column (column.id)}
+                <dt>{column.name}</dt>
+                <dd>
+                  {showCustom(customValues[column.label])}
+                  {#if !library.readOnly && column.editable}
+                    <button class="link" onclick={() => editCustom(column)}>edit</button>
+                  {/if}
+                </dd>
+              {/each}
             </dl>
             {#if detail.comments}
               <p class="comments">{detail.comments}</p>
@@ -723,7 +843,8 @@
     border-radius: var(--radius-md);
   }
   .bulk-form label { display: flex; flex-direction: column; gap: var(--space-1); color: var(--text-muted); font-size: var(--size-sm); }
-  .bulk-form input { padding: var(--space-1) var(--space-2); border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); }
+  .bulk-form input, .bulk-form select { padding: var(--space-1) var(--space-2); border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); }
+  .column-manager { padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--border); background: var(--surface-raised); }
   .bulk-form label.check { flex-direction: row; align-items: center; gap: var(--space-1); }
   .merge-preview {
     padding: var(--space-3);

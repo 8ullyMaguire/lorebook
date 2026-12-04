@@ -108,6 +108,49 @@ export function bulkUpdate(books: number[], edit: BulkEdit): Promise<{ updated: 
   return invoke<{ updated: number }>('bulk_update_books', { books, edit });
 }
 
+export interface CustomColumn {
+  id: number;
+  label: string;
+  name: string;
+  datatype: string;
+  isMultiple: boolean;
+  editable: boolean;
+  normalized: boolean;
+  enumValues: string[];
+}
+
+export function listColumns(): Promise<{ columns: CustomColumn[] }> {
+  return invoke<{ columns: CustomColumn[] }>('list_columns');
+}
+
+export function createColumn(
+  label: string,
+  name: string,
+  datatype: string,
+  multiple: boolean,
+  enumValues: string[]
+): Promise<{ id: number }> {
+  return invoke<{ id: number }>('create_column', {
+    label,
+    name,
+    datatype,
+    multiple,
+    enumValues
+  });
+}
+
+export function deleteColumn(label: string): Promise<{ deleted: boolean }> {
+  return invoke<{ deleted: boolean }>('delete_column', { label });
+}
+
+export function customValues(book: number): Promise<{ values: Record<string, unknown> }> {
+  return invoke<{ values: Record<string, unknown> }>('custom_values', { book });
+}
+
+export function setCustomValue(book: number, label: string, value: unknown): Promise<{ ok: boolean }> {
+  return invoke<{ ok: boolean }>('set_custom_value', { book, label, value });
+}
+
 export interface MergeSide {
   id: number;
   title: string;

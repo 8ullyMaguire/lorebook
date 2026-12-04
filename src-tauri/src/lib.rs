@@ -153,6 +153,62 @@ fn bulk_update_books(
     )
 }
 
+/// Custom-column commands.
+#[tauri::command]
+fn list_columns(state: State<AppState>) -> IpcResult<serde_json::Value> {
+    invoke(&state, "column.list", serde_json::json!({}))
+}
+
+#[tauri::command]
+fn create_column(
+    label: String,
+    name: String,
+    datatype: String,
+    multiple: bool,
+    enum_values: Vec<String>,
+    state: State<AppState>,
+) -> IpcResult<serde_json::Value> {
+    invoke(
+        &state,
+        "column.create",
+        serde_json::json!({
+            "label": label,
+            "name": name,
+            "datatype": datatype,
+            "multiple": multiple,
+            "enumValues": enum_values
+        }),
+    )
+}
+
+#[tauri::command]
+fn delete_column(label: String, state: State<AppState>) -> IpcResult<serde_json::Value> {
+    invoke(
+        &state,
+        "column.delete",
+        serde_json::json!({ "label": label }),
+    )
+}
+
+#[tauri::command]
+fn custom_values(book: i64, state: State<AppState>) -> IpcResult<serde_json::Value> {
+    invoke(&state, "column.values", serde_json::json!({ "book": book }))
+}
+
+#[tauri::command]
+fn set_custom_value(
+    book: i64,
+    label: String,
+    value: serde_json::Value,
+    state: State<AppState>,
+) -> IpcResult<serde_json::Value> {
+    invoke(
+        &state,
+        "column.set",
+        serde_json::json!({ "book": book, "label": label, "value": value }),
+    )
+}
+
 /// Diff two books before merging.
 #[tauri::command]
 fn merge_preview(keeper: i64, loser: i64, state: State<AppState>) -> IpcResult<serde_json::Value> {
@@ -355,6 +411,11 @@ pub fn run() {
             update_book,
             bulk_update_books,
             set_book_cover,
+            list_columns,
+            create_column,
+            delete_column,
+            custom_values,
+            set_custom_value,
             merge_preview,
             merge_books,
             trash_books,

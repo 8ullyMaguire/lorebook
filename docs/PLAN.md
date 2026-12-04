@@ -1,7 +1,7 @@
 # Lorebook — Implementation Plan
 
 **Status:** M1-M3 **backend**, the **P0 plugin kernel**, the **R0 custody
-wire**, and **R1.1-R1.4** are built and verified, except the live webview gate.
+wire**, and **R1.1-R1.5** are built and verified, except the live webview gate.
 **R1 is active**; extraction, read-only libraries and busy-timeout handling are
 done, and the book editor has landed. This
 plan is the execution contract for P0, R0
@@ -36,8 +36,8 @@ tree, not intentions.
 
 - Branch `m3-2-dedupe`. The R1.2 extraction slice is committed with this plan
   update (2026-12-05).
-- **177 tests pass** (`cargo test --workspace`): 177 passed, 0 failed, 0
-  ignored. Kernel 9; library plugin 14; scan plugin 8; scan unit 22 + integration
+- **178 tests pass** (`cargo test --workspace`): 178 passed, 0 failed, 0
+  ignored. Kernel 9; library plugin 15; scan plugin 8; scan unit 22 + integration
   32; extract 9; app wiring 3; calibre interop 29; the rest are the M1-M3
   suites.
 - `cargo clippy --workspace --all-targets` is warning-free; `svelte-check` is
@@ -274,6 +274,39 @@ managed import with the title and author intact. Locate closed the same day:
 `locate_source` refuses a format change and, without `force`, a content-hash
 change; the UI's "locate file" action retries only after the user confirms the
 mismatch.
+
+---
+
+## R1.5 — Custom columns (DONE 2026-12-05)
+
+**All non-composite Calibre datatypes:** text, comments, enumeration, series,
+rating, int, float, bool, datetime. Composite is refused with a product message
+until the template language exists (R2), so the UI never creates a column whose
+values nothing can compute.
+
+`custom_columns` is created the way Calibre itself creates it: a normalised
+column (text, enumeration, series, rating) gets a `custom_column_N` value table
+plus a `books_custom_column_N_link` link table, with Calibre's foreign-key
+triggers and both tag-browser views; a scalar column (comments, int, float,
+bool, datetime) gets one book-value table. Series links carry the `extra` index.
+`is_multiple` is honoured for text only, as Calibre does. Delete marks
+`mark_for_delete = 1`; Calibre drops the tables on its next upgrade, which is
+safer than half-dropping views and links from here.
+
+**Commands:** `column.list`, `column.create`, `column.delete`, `column.values`,
+`column.set`. Values are typed JSON: series is `{name, index}`, multiple text is
+an array, bool is true/false, rating is 0-10. Clearing is null/empty.
+
+**UI:** a columns manager (create with datatype and enumeration values, delete
+with confirmation) and per-book custom values in the detail pane with typed
+editing.
+
+**Verification:** library plugin 15 tests cover all ten datatypes, link-table
+creation, clearing, delete marking, a bad label and the composite refusal. Full
+suite 178; clippy clean; svelte-check 0/0; UI build ok. Mutation: allowing
+composite makes the composite-refusal assertion fail, then restored. External
+gate: `calibredb show_metadata 1` on a library this code wrote prints
+`Arc: Saga [2]`, `Mood: calm`, `Score: 4` — Calibre reads every value.
 
 ---
 

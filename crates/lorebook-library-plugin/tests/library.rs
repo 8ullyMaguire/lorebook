@@ -37,6 +37,11 @@ fn the_library_plugin_registers_its_commands_and_service() {
         "book.update",
         "book.set_cover",
         "book.bulk_update",
+        "column.list",
+        "column.create",
+        "column.delete",
+        "column.values",
+        "column.set",
         "book.merge_preview",
         "book.merge",
         "book.trash",
@@ -717,4 +722,210 @@ fn a_merge_with_overlapping_formats_is_refused_before_any_change() {
         "refused: {refused:?}"
     );
     assert!(library.get(b).unwrap().is_some(), "loser must survive");
+}
+
+#[test]
+fn custom_columns_cover_every_non_composite_datatype() {
+    let kernel = kernel_with_library();
+    let commands = kernel
+        .require_service::<CommandRegistry>("commands")
+        .unwrap();
+    let library = kernel
+        .service::<lorebook_library_plugin::LibraryService>("library")
+        .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("Calibre Library");
+    commands
+        .invoke("library.create", json!({"path": path.to_string_lossy()}))
+        .unwrap();
+    let id = library
+        .with_library(|library| {
+            lorebook_calibre::insert_book(library.conn(), "Columns", None, None, None)
+        })
+        .unwrap();
+
+    let columns = [
+        ("mood", "Mood", "text", false, json!([])),
+        ("moods", "Moods", "text", true, json!([])),
+        ("arc", "Arc", "series", false, json!([])),
+        ("score", "Score", "rating", false, json!([])),
+        ("pages", "Pages", "int", false, json!([])),
+        ("fav", "Favourite", "bool", false, json!([])),
+        ("weight", "Weight", "float", false, json!([])),
+        ("read_at", "Read at", "datetime", false, json!([])),
+        ("note", "Note", "comments", false, json!([])),
+        (
+            "status",
+            "Status",
+            "enumeration",
+            false,
+            json!(["draft", "final"]),
+        ),
+    ];
+    for (label, name, datatype, multiple, enum_values) in columns {
+        commands
+            .invoke(
+                "column.create",
+                json!({
+                    "label": label,
+                    "name": name,
+                    "datatype": datatype,
+                    "multiple": multiple,
+                    "enumValues": enum_values
+                }),
+            )
+            .unwrap_or_else(|e| panic!("create {label}: {e:?}"));
+    }
+
+    let listed = commands.invoke("column.list", json!({})).unwrap();
+    let labels: Vec<String> = listed["columns"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["label"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(labels.len(), 10, "labels: {labels:?}");
+    assert!(labels.contains(&"moods".to_string()));
+
+    commands
+        .invoke(
+            "column.set",
+            json!({"book": id, "label": "mood", "value": "calm"}),
+        )
+        .unwrap();
+    commands
+        .invoke(
+            "column.set",
+            json!({"book": id, "label": "moods", "value": ["quiet", "hopeful"]}),
+        )
+        .unwrap();
+    commands
+        .invoke(
+            "column.set",
+            json!({"book": id, "label": "arc", "value": {"name": "Saga", "index": 2.0}}),
+        )
+        .unwrap();
+    commands
+        .invoke(
+            "column.set",
+            json!({"book": id, "label": "score", "value": 8}),
+        )
+        .unwrap();
+    commands
+        .invoke(
+            "column.set",
+            json!({"book": id, "label": "pages", "value": 320}),
+        )
+        .unwrap();
+    commands
+        .invoke(
+            "column.set",
+            json!({"book": id, "label": "fav", "value": true}),
+        )
+        .unwrap();
+    commands
+        .invoke(
+            "column.set",
+            json!({"book": id, "label": "weight", "value": 1.5}),
+        )
+        .unwrap();
+    commands
+        .invoke(
+            "column.set",
+            json!({"book": id, "label": "read_at", "value": "2026-01-02"}),
+        )
+        .unwrap();
+    commands
+        .invoke(
+            "column.set",
+            json!({"book": id, "label": "note", "value": "hello"}),
+        )
+        .unwrap();
+    commands
+        .invoke(
+            "column.set",
+            json!({"book": id, "label": "status", "value": "final"}),
+        )
+        .unwrap();
+
+    let values = commands
+        .invoke("column.values", json!({"book": id}))
+        .unwrap();
+    let values = &values["values"];
+    assert_eq!(values["mood"], json!("calm"));
+    assert_eq!(values["moods"], json!(["quiet", "hopeful"]));
+    assert_eq!(values["arc"]["name"], json!("Saga"));
+    assert_eq!(values["arc"]["index"], json!(2.0));
+    assert_eq!(values["score"], json!(8));
+    assert_eq!(values["pages"], json!(320));
+    assert_eq!(values["fav"], json!(true));
+    assert_eq!(values["weight"], json!(1.5));
+    assert_eq!(values["read_at"], json!("2026-01-02"));
+    assert_eq!(values["note"], json!("hello"));
+    assert_eq!(values["status"], json!("final"));
+
+    let tables: i64 = library
+        .with_library(|library| {
+            library
+                .conn()
+                .query_row(
+                    "SELECT COUNT(*) FROM sqlite_master
+                     WHERE type = 'table' AND name GLOB 'custom_column_[0-9]*'",
+                    [],
+                    |r| r.get(0),
+                )
+                .map_err(Into::into)
+        })
+        .unwrap();
+    let links: i64 = library
+        .with_library(|library| {
+            library
+                .conn()
+                .query_row(
+                    "SELECT COUNT(*) FROM sqlite_master
+                     WHERE type = 'table' AND name LIKE 'books_custom_column_%_link'",
+                    [],
+                    |r| r.get(0),
+                )
+                .map_err(Into::into)
+        })
+        .unwrap();
+    assert_eq!(tables, 10, "one table per column");
+    assert_eq!(links, 4, "rating, text, multiple text and series get link tables");
+
+    commands
+        .invoke("column.delete", json!({"label": "note"}))
+        .unwrap();
+    let listed = commands.invoke("column.list", json!({})).unwrap();
+    assert_eq!(listed["columns"].as_array().unwrap().len(), 9);
+    let marked: i64 = library
+        .with_library(|library| {
+            library
+                .conn()
+                .query_row(
+                    "SELECT mark_for_delete FROM custom_columns WHERE label = 'note'",
+                    [],
+                    |r| r.get(0),
+                )
+                .map_err(Into::into)
+        })
+        .unwrap();
+    assert_eq!(marked, 1);
+
+    let composite = commands.invoke(
+        "column.create",
+        json!({"label": "made_of", "name": "Composite", "datatype": "composite"}),
+    );
+    assert!(
+        matches!(composite, Err(CommandError::Handler(_))),
+        "composite: {composite:?}"
+    );
+    let bad_label = commands.invoke(
+        "column.create",
+        json!({"label": "Bad", "name": "Bad", "datatype": "text"}),
+    );
+    assert!(
+        matches!(bad_label, Err(CommandError::Handler(_))),
+        "bad label: {bad_label:?}"
+    );
 }

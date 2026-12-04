@@ -3,8 +3,8 @@
 **Status:** direction, 2026-12-05. R0 is built except the live webview gate; the
 plugin kernel and the `lorebook.library` / `lorebook.scan` plugins are loaded by
 the Tauri shell. R1 is active: read-only libraries, busy-timeout handling,
-embedded metadata/cover extraction, the book editor, bulk edit, trash and merge are
-done; custom columns are next. This
+embedded metadata/cover extraction, the book editor, bulk edit, trash, merge and custom columns are done;
+metadata providers are next. This
 file owns product direction and stage order. `SPECIFICATION.md` owns the data
 model and the Calibre compatibility contract; `PLAN.md` owns the per-milestone
 implementation detail. Where this roadmap and the spec disagree, this file
@@ -268,13 +268,17 @@ into the keeper, overlap refused). **Proof:** library plugin 14 tests; full
 suite 177. Mutations: skipping the directory move fails the restore test;
 disabling the overlap check fails the merge preview test; both restored.
 
+**R1.5 — Custom columns. DONE 2026-12-05.** All non-composite datatypes create
+Calibre's own value/link tables and triggers; series carries the index, rating
+is 0-10, multiple text is supported, enumeration keeps its allowed values.
+Composite is refused until R2. Delete marks `mark_for_delete`. UI: columns
+manager plus typed per-book value editing. **Proof:** library plugin 15 tests;
+full suite 178; `calibredb show_metadata` reads `Arc: Saga [2]`, `Mood: calm`,
+`Score: 4`. Mutation: allowing composite fails the refusal test, then restored.
+
 **Remaining R1:**
 
-- **Bulk operations (rest).** Multi-select, bulk edit of series/tags/publisher/
-  languages, delete to trash, restore, merge duplicates with preview.
-- **Custom columns.** All non-composite Calibre datatypes, including series and
-  rating; a column editor that creates the Calibre tables and link tables.
-  Composite columns and user display templates are R2, because they depend on
+- **Custom columns (R2 part).** Composite columns and display templates wait for
   the template language.
 - **Metadata providers.** A registry with capability flags (`requiresKey`,
   covers, subjects, language, free-text), rate limits, caching and per-field

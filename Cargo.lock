@@ -1934,6 +1934,7 @@ version = "0.1.0"
 dependencies = [
  "lorebook-calibre",
  "rusqlite",
+ "serde_json",
 ]
 
 [[package]]

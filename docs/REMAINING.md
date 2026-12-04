@@ -1,6 +1,6 @@
 # Lorebook — what is left
 
-**As of 2026-12-05.** Branch `m3-2-dedupe`, 177 workspace tests pass, clippy
+**As of 2026-12-05.** Branch `m3-2-dedupe`, 178 workspace tests pass, clippy
 clean, `svelte-check` clean, UI build succeeds. R0 is complete except the live
 webview gate; R1.1 (read-only libraries), R1.2 (extraction and covers) and R1.3
 (the book editor) are done.
@@ -39,9 +39,12 @@ direction and stage definitions; `docs/PLAN.md` owns the detail and evidence;
       languages, trash, restore, and merge with a field-level preview.
       Done 2026-12-05: library plugin 14 tests; full suite 177; the
       directory-move and format-overlap mutations both go red.
-- [ ] **Custom columns.** All non-composite Calibre datatypes, including series
-      and rating. A real column editor that creates the Calibre column and link
-      tables. Composite columns and display templates stay R2.
+- [x] **Custom columns.** All non-composite Calibre datatypes, including series
+      and rating, with Calibre's own value/link tables and triggers; a columns
+      manager UI. Composite columns and display templates stay R2.
+      Done 2026-12-05: library plugin 15 tests; full suite 178;
+      `calibredb show_metadata` reads the values; composite-refusal mutation
+      goes red.
 - [ ] **Metadata providers.** Registry with capability flags (`requiresKey`,
       covers, subjects, language, free text), keys, rate limits, caching and
       per-field suggestions. Open Library, Google Books, Hardcover, DNB,

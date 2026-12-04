@@ -15,6 +15,7 @@ class LibraryStore {
   path = $state<string | null>(null);
   total = $state(0);
   books = $state<api.Book[]>([]);
+  columns = $state<api.CustomColumn[]>([]);
   selected = $state<api.Book | null>(null);
   readOnly = $state(false);
   loading = $state(false);
@@ -45,6 +46,7 @@ class LibraryStore {
       // the owner of the connection, and a future open path may infer it.
       this.readOnly = await api.libraryReadOnly();
       await this.reload();
+      await this.loadColumns();
     } catch (e) {
       this.fail(e);
     } finally {
@@ -60,6 +62,7 @@ class LibraryStore {
       this.path = path;
       this.readOnly = false;
       await this.reload();
+      await this.loadColumns();
     } catch (e) {
       this.fail(e);
     } finally {
@@ -114,6 +117,73 @@ class LibraryStore {
     } catch (e) {
       this.fail(e);
       return null;
+    } finally {
+      this.loading = false;
+    }
+  }
+
+  async loadColumns() {
+    try {
+      this.columns = (await api.listColumns()).columns;
+    } catch (e) {
+      this.fail(e);
+    }
+  }
+
+  async createColumn(
+    label: string,
+    name: string,
+    datatype: string,
+    multiple = false,
+    enumValues: string[] = []
+  ): Promise<number | null> {
+    this.loading = true;
+    this.error = null;
+    try {
+      const report = await api.createColumn(label, name, datatype, multiple, enumValues);
+      await this.loadColumns();
+      return report.id;
+    } catch (e) {
+      this.fail(e);
+      return null;
+    } finally {
+      this.loading = false;
+    }
+  }
+
+  async deleteColumn(label: string): Promise<boolean> {
+    this.loading = true;
+    this.error = null;
+    try {
+      await api.deleteColumn(label);
+      await this.loadColumns();
+      return true;
+    } catch (e) {
+      this.fail(e);
+      return false;
+    } finally {
+      this.loading = false;
+    }
+  }
+
+  async customValues(book: number): Promise<Record<string, unknown>> {
+    try {
+      return (await api.customValues(book)).values;
+    } catch (e) {
+      this.fail(e);
+      return {};
+    }
+  }
+
+  async setCustomValue(book: number, label: string, value: unknown): Promise<boolean> {
+    this.loading = true;
+    this.error = null;
+    try {
+      await api.setCustomValue(book, label, value);
+      return true;
+    } catch (e) {
+      this.fail(e);
+      return false;
     } finally {
       this.loading = false;
     }
