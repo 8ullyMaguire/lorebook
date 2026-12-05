@@ -1653,13 +1653,15 @@ top; malformed or chapter-start CFIs fall back to the chapter start. The iframe
 keeps scripts blocked under `sandbox="allow-same-origin"`, which only lets the
 parent read the document.
 
-**Proof:** `node --test tests/cfi.test.ts` → 3 passed (round-trip, chapter
-start, malformed input); dropping the final-odd-step guard fails the malformed
-case (`{chapter: 2, steps: [2], offset: 4}` instead of null); workspace 279
+**Proof:** `node --test tests/cfi.test.ts tests/ui-text.test.ts` → 4 passed
+(CFI round-trip, chapter start, malformed input, and no literal `\uXXXX`
+escapes in Svelte markup); dropping the final-odd-step guard fails the
+malformed case (`{chapter: 2, steps: [2], offset: 4}` instead of null), and
+writing `save to disk\u2026` into the markup fails the text guard; workspace 283
 passed, clippy clean, svelte-check 0/0, UI build ok. The click-through remains
 under the WebKitGTK gate.
 
-## R6.3 — Metadata exchange (PARTIAL 2026-12-05)
+## R6.3 — Metadata exchange (DONE 2026-12-05)
 
 `lorebook export` writes `[{book, metadata}]` and `lorebook apply-metadata FILE`
 reads the same shape back, carrying `expectedModified` so an edited book is
@@ -1669,8 +1671,9 @@ the CLI tests prove the round trip.
 **Proof:** `cargo test -p lorebook-cli metadata_export` → 1 passed (export,
 out-of-band title change, apply restores it). Workspace 240 passed, clippy
 clean. Mutation iterates zero items and the restored title assertion fails.
+Network exchange is out by scope; the file round trip is the whole feature.
 
-## R6.2 — Conversion export (PARTIAL 2026-12-05)
+## R6.2 — Conversion export (DONE 2026-12-05)
 
 `builtin.convert` runs the installed `ebook-convert` from the first usable
 source to an explicit output path. The target format is a closed allowlist
@@ -1682,6 +1685,22 @@ format, because that write belongs to the import pipeline.
 contains the chapter text; an `exe` target is refused). Workspace 232 passed,
 clippy clean. Mutation reports `bytes: 0` and the non-empty assertion fails;
 restored.
+
+## R6.4 — Send-to-device (DONE 2026-12-05)
+
+The selection bar gains `send to device…`: a directory picker, then
+`builtin.save_to_disk {books, template: "", dest}`. An empty rendered template
+is the one deliberate exception to `safe_relative`'s non-empty rule — it means
+"copy to the destination root" — while every non-empty template still refuses
+`.` and `..`. This is a filesystem transport for a mounted e-reader; it is not
+a device driver and does not invent an MTP protocol. OPDS remains the network
+path.
+
+**Proof:** `cargo test -p lorebook-builtins save_to_disk_renders` → 1 passed,
+now also asserting that the empty template puts the file directly in `device/`
+and not under an author/title directory. Removing the empty-template branch
+fails with `InvalidArgs("template rendered an empty path")`; restored. Workspace
+283 passed, clippy clean, svelte-check 0/0, UI build ok.
 
 ## R5.2 — General undo/redo (PARTIAL 2026-12-05)
 

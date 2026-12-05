@@ -413,4 +413,19 @@ fn save_to_disk_renders_a_template_and_refuses_traversal() {
         )
         .unwrap_err();
     assert!(refused.to_string().contains("unsafe"), "{refused}");
+
+    // An empty template is the send-to-device shape: copy each file to the
+    // destination root instead of creating an author/title directory.
+    let device = dir.path().join("device");
+    let flat = commands
+        .invoke(
+            "builtin.save_to_disk",
+            json!({ "books": [1], "template": "", "dest": device }),
+        )
+        .unwrap();
+    let files = flat["files"].as_array().unwrap();
+    assert_eq!(files.len(), 1);
+    let file = std::path::Path::new(files[0].as_str().unwrap());
+    assert_eq!(file.parent(), Some(device.as_path()));
+    assert!(file.exists());
 }

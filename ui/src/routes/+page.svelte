@@ -729,6 +729,23 @@
     }
   }
 
+  async function sendSelectedToDevice() {
+    if (selectedIds.length === 0) return;
+    const dest = await open({ directory: true, multiple: false, title: 'Send books to device' });
+    if (typeof dest !== 'string') return;
+    try {
+      const result = (await api.invokeCommand('builtin.save_to_disk', {
+        books: selectedIds,
+        template: '',
+        dest
+      })) as { files?: string[] };
+      const count = result.files?.length ?? 0;
+      bulkMessage = `Sent ${count} file${count === 1 ? '' : 's'} to the device.`;
+    } catch (e) {
+      bulkMessage = String(e);
+    }
+  }
+
   async function trashSelected() {
     if (selectedIds.length === 0) return;
     const count = selectedIds.length;
@@ -790,7 +807,7 @@
 
   /** Human-readable custom-column value, including the series shape. */
   function showCustom(value: unknown): string {
-    if (value === null || value === undefined || value === '') return '\u2014';
+    if (value === null || value === undefined || value === '') return '—';
     if (Array.isArray(value)) return value.join(', ');
     if (typeof value === 'object') {
       const series = value as { name?: string; index?: number };
@@ -848,7 +865,7 @@
   /** A custom value after the column's Calibre display format. */
   function showColumnValue(value: unknown, column?: api.CustomColumn): string {
     const text = showCustom(value);
-    if (!column || text === '\u2014') return text;
+    if (!column || text === '—') return text;
     if (column.dateFormat && typeof value === 'string') {
       return formatDate(value, column.dateFormat);
     }
@@ -874,7 +891,7 @@
         : column.datatype === 'datetime'
           ? 'Date as YYYY-MM-DD (empty clears)'
           : `${column.name} (empty clears)`;
-    const raw = prompt(hint, showCustom(current) === '\u2014' ? '' : showCustom(current));
+    const raw = prompt(hint, showCustom(current) === '—' ? '' : showCustom(current));
     if (raw === null) return;
     let value: unknown = raw.trim();
     if (column.datatype === 'int' || column.datatype === 'rating' || column.datatype === 'float') {
@@ -1335,7 +1352,7 @@
   }
 
   function fmt(ms: number | null) {
-    if (ms === null) return '\u2014';
+    if (ms === null) return '—';
     return new Date(ms).toISOString().slice(0, 10);
   }
 </script>
@@ -1427,12 +1444,12 @@
 
         {#each inbox.view.pairs as pair (pair.inboxItem)}
           <article class="pair">
-            <h3>{pair.bookTitle} <span class="versus">\u2194</span> {pair.otherBookTitle}</h3>
+            <h3>{pair.bookTitle} <span class="versus">↔</span> {pair.otherBookTitle}</h3>
             <p class="evidence">{pair.evidence}</p>
             <p class="meta">
-              {pair.reason} \u00b7 confidence {Math.round(pair.confidence * 100)}%
+              {pair.reason} · confidence {Math.round(pair.confidence * 100)}%
               {#if pair.bookFormat && pair.otherFormat}
-                \u00b7 {pair.bookFormat} + {pair.otherFormat}
+                · {pair.bookFormat} + {pair.otherFormat}
               {/if}
             </p>
             <div class="actions">
@@ -1477,7 +1494,7 @@
           {#each inbox.missing as source (source.source)}
             <article class="pair">
               <h3>{source.bookTitle}</h3>
-              <p class="meta">{source.format} \u00b7 {source.path}</p>
+              <p class="meta">{source.format} · {source.path}</p>
               <div class="actions">
                 {#if !library.readOnly}
                   <button
@@ -1505,8 +1522,8 @@
             <article class="pair">
               <h3>{entry.title}</h3>
               <p class="meta">
-                {entry.authors.join(', ') || '\u2014'} \u00b7 trashed {entry.trashedAt}
-                {#if !entry.hasFiles}\u00b7 metadata only{/if}
+                {entry.authors.join(', ') || '—'} · trashed {entry.trashedAt}
+                {#if !entry.hasFiles}· metadata only{/if}
               </p>
               <div class="actions">
                 <button onclick={() => restoreOne(entry.trashId)} disabled={library.loading}>
@@ -1657,17 +1674,20 @@
             <button class="secondary" onclick={saveSelectedToDisk} disabled={library.loading}>
               save to disk…
             </button>
+            <button class="secondary" onclick={sendSelectedToDevice} disabled={library.loading}>
+              send to device…
+            </button>
             <button class="danger" onclick={trashSelected} disabled={library.loading}>trash</button>
             <button class="secondary" onclick={() => (selectedIds = [])}>clear</button>
           </div>
           {#if mergePreview}
             <div class="merge-preview">
               <h3>
-                {mergePreview.keeper.title} \u2190 {mergePreview.loser.title}
+                {mergePreview.keeper.title} ← {mergePreview.loser.title}
               </h3>
               <p class="meta">
                 keeper: {mergePreview.keeper.title} ({mergePreview.keeper.formats.join(', ') || 'no files'})
-                \u00b7 loser: {mergePreview.loser.title} ({mergePreview.loser.formats.join(', ') || 'no files'})
+                · loser: {mergePreview.loser.title} ({mergePreview.loser.formats.join(', ') || 'no files'})
               </p>
               {#if mergePreview.reason}
                 <p class="error" role="alert">{mergePreview.reason}</p>
@@ -1886,14 +1906,14 @@
         {#if searchResults === null && library.pageCount > 1}
           <nav>
             <button onclick={() => (page = Math.max(0, page - 1))} disabled={page === 0}>
-              \u2039 Prev
+              ‹ Prev
             </button>
             <span>Page {page + 1} of {library.pageCount}</span>
             <button
               onclick={() => (page = Math.min(library.pageCount - 1, page + 1))}
               disabled={page + 1 >= library.pageCount}
             >
-              Next \u203a
+              Next ›
             </button>
           </nav>
         {/if}
@@ -1927,16 +1947,16 @@
             </form>
           {:else}
             <dl>
-              <dt>Authors</dt><dd>{displayValue(detail, 'authors', detail.authors.join(', ') || '\u2014')}</dd>
+              <dt>Authors</dt><dd>{displayValue(detail, 'authors', detail.authors.join(', ') || '—')}</dd>
               <dt>Series</dt>
-              <dd>{displayValue(detail, 'series', detail.series ? `${detail.series} #${detail.seriesIndex}` : '\u2014')}</dd>
-              <dt>Formats</dt><dd>{displayValue(detail, 'formats', detail.formats.join(', ') || '\u2014')}</dd>
-              <dt>Tags</dt><dd>{displayValue(detail, 'tags', detail.tags.join(', ') || '\u2014')}</dd>
-              <dt>Publisher</dt><dd>{displayValue(detail, 'publisher', detail.publisher ?? '\u2014')}</dd>
-              <dt>Languages</dt><dd>{displayValue(detail, 'languages', detail.languages.join(', ') || '\u2014')}</dd>
+              <dd>{displayValue(detail, 'series', detail.series ? `${detail.series} #${detail.seriesIndex}` : '—')}</dd>
+              <dt>Formats</dt><dd>{displayValue(detail, 'formats', detail.formats.join(', ') || '—')}</dd>
+              <dt>Tags</dt><dd>{displayValue(detail, 'tags', detail.tags.join(', ') || '—')}</dd>
+              <dt>Publisher</dt><dd>{displayValue(detail, 'publisher', detail.publisher ?? '—')}</dd>
+              <dt>Languages</dt><dd>{displayValue(detail, 'languages', detail.languages.join(', ') || '—')}</dd>
               <dt>Identifiers</dt>
               <dd>
-                {detail.identifiers.map((i) => `${i.scheme}: ${i.value}`).join(', ') || '\u2014'}
+                {detail.identifiers.map((i) => `${i.scheme}: ${i.value}`).join(', ') || '—'}
               </dd>
               <dt>Added</dt><dd>{fmt(detail.timestampMs)}</dd>
               <dt>Published</dt><dd>{fmt(detail.pubdateMs)}</dd>
@@ -1971,9 +1991,9 @@
                     <li>
                       <strong>{suggestion.title}</strong>
                       <span class="meta">
-                        {suggestion.authors.join(', ') || '\u2014'}
-                        {suggestion.year ? ` \u00b7 ${suggestion.year}` : ''}
-                        \u00b7 {suggestion.provider}
+                        {suggestion.authors.join(', ') || '—'}
+                        {suggestion.year ? ` · ${suggestion.year}` : ''}
+                        · {suggestion.provider}
                       </span>
                       <div class="pick">
                         <button class="link" onclick={() => useSuggestion(suggestion)}>use all</button>

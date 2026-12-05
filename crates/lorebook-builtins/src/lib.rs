@@ -320,7 +320,12 @@ fn save_to_disk(
                 .collect::<Vec<_>>()
                 .join(","),
         );
-        let relative = safe_relative(&template.render(&context))?;
+        let rendered = template.render(&context);
+        let relative = if rendered.trim().is_empty() {
+            PathBuf::new()
+        } else {
+            safe_relative(&rendered)?
+        };
         let directory = PathBuf::from(dest).join(&relative);
         std::fs::create_dir_all(&directory)
             .map_err(|e| CommandError::Handler(format!("create {}: {e}", directory.display())))?;

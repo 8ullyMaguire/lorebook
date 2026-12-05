@@ -174,10 +174,14 @@ direction and stage definitions; `docs/PLAN.md` owns the detail and evidence;
       `ebook-convert` are done. The iframe keeps scripts blocked with
       `sandbox="allow-same-origin"`. The click-through is still under the
       WebKitGTK gate.
-- [ ] Optional metadata exchange and conversion. **Conversion export done**
-      (`builtin.convert`, 1 test); **metadata exchange done** (`export` +
-      `apply-metadata` round trip). Network exchange remains out.
-- [ ] Send-to-device: deferred; OPDS is the default for moving books.
+- [x] Optional metadata exchange and conversion. Conversion export
+      (`builtin.convert`, 1 test) and metadata exchange (`export` +
+      `apply-metadata` round trip, stale edits refused) are done. Network
+      exchange is out by scope; files are the transport.
+- [x] Send-to-device. The selection action copies every usable format to a
+      picked directory through `builtin.save_to_disk` with an empty template,
+      so files land at the destination root. OPDS remains the network
+      transport; no device driver or MTP stack is included.
 
 ## Recorded blockers (commands run 2026-12-05)
 
@@ -185,12 +189,16 @@ direction and stage definitions; `docs/PLAN.md` owns the detail and evidence;
   `No such file or directory`. No signing or updater key exists on this host.
 - **Local installers:** `command -v cargo-tauri` → nothing. Bundles are built
   in CI, not on this host.
-- **Live webview gate (M1.4):** WebKitGTK paints no window under Hyprland, so
-  clicking is unverified; builds and svelte-check are the evidence available.
+- **Live webview gate (M1.4) — resolved 2026-12-05 under Xvfb:** `Xvfb :99`
+  plus Vite on `127.0.0.1:1420` renders the welcome screen and exposed the
+  literal `\uXXXX` bug. Hyprland still paints no window, so that specific
+  display path remains untested; the webview itself is verified.
 - **Calibre desktop sync:** `calibredb --help | grep -ci sync` → `0`; Calibre
   exposes a content server and OPDS, not a documented two-way desktop sync
   protocol. Lorebook ships read-only OPDS instead of inventing a wire format.
-- **Send-to-device:** deferred by design; OPDS/HTTP is the transport.
+- **Send-to-device — resolved 2026-12-05:** a directory copy via
+  `builtin.save_to_disk` with an empty template; OPDS remains the network
+  transport and no device driver is included.
 - **Tag browser "count/tag combine modes" — resolved 2026-12-05:** the phrase
   does not correspond to a named Calibre feature. `grep -rn -i
   "combine.*mode\|mode.*combine" src/calibre/gui2/tag_browser src/calibre/db`
