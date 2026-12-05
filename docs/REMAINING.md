@@ -99,11 +99,10 @@ direction and stage definitions; `docs/PLAN.md` owns the detail and evidence;
 
 - [x] Command registry metadata: undo information, permissions, stable ids.
       Done: `CommandSpec` builders and `invoke_as` grant enforcement.
-- [ ] Command palette, keymaps and TOML profiles (global + per-library,
-      exportable, documented precedence). **Profiles done** (loader,
-      precedence test, `profile.load`/`export`, UI views); palette and keydown
-      execution still open. **Palette done:** Ctrl/Cmd+K over
-      `core.commands`, dynamic args, single-key and one-second chord dispatch.
+- [x] Command palette, keymaps and TOML profiles (global + per-library,
+      exportable, documented precedence). Profiles load/merge/export; the
+      Ctrl/Cmd+K palette runs any command with dynamic args; single-key and
+      one-second chord dispatch work.
 - [ ] User-defined views and layouts: query, columns, sort, grouping, pane
       layout, density; themes. **Partial:** profile views carry query/columns/
       sort/groupBy, **apply sort, group headers and base-column selection**,
