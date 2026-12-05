@@ -315,6 +315,8 @@ export interface CustomColumn {
   normalized: boolean;
   enumValues: string[];
   template: string | null;
+  dateFormat: string | null;
+  numberFormat: string | null;
   position: number;
   hidden: boolean;
 }
@@ -357,6 +359,18 @@ export function renameColumn(label: string, name: string): Promise<null> {
 
 export function setColumnTemplate(label: string, template: string): Promise<{ changed: boolean }> {
   return invoke<{ changed: boolean }>('set_column_template', { label, template });
+}
+
+export function setColumnFormat(
+  label: string,
+  dateFormat: string | null,
+  numberFormat: string | null
+): Promise<{ changed: boolean }> {
+  return invoke<{ changed: boolean }>('set_column_format', {
+    label,
+    dateFormat,
+    numberFormat
+  });
 }
 
 export function deleteColumn(label: string): Promise<{ deleted: boolean }> {

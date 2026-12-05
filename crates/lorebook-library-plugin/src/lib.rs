@@ -819,6 +819,20 @@ impl LibraryService {
         })
     }
 
+    pub fn set_column_format(
+        &self,
+        label: &str,
+        date_format: Option<&str>,
+        number_format: Option<&str>,
+    ) -> Result<bool, LibraryError> {
+        if self.is_read_only()? {
+            return Err(LibraryError::ReadOnly);
+        }
+        self.with_library(|library| {
+            lorebook_calibre::set_column_format(library.conn(), label, date_format, number_format)
+        })
+    }
+
     pub fn delete_column(&self, label: &str) -> Result<bool, LibraryError> {
         if self.is_read_only()? {
             return Err(LibraryError::ReadOnly);
@@ -2151,6 +2165,37 @@ impl Plugin for LibraryPlugin {
                     let template = arg_string(&invocation, "template")?;
                     library
                         .set_composite_template(&label, &template)
+                        .map(|changed| json!({"changed": changed}))
+                        .map_err(command_error)
+                }
+            },
+        )?;
+
+        register(
+            ctx,
+            CommandSpec::new(
+                "column.set_format",
+                "Set a column's date or number display format",
+            )
+            .arg("label", true)
+            .arg("dateFormat", false)
+            .arg("numberFormat", false),
+            {
+                let library = library.clone();
+                move |invocation| {
+                    let label = arg_string(&invocation, "label")?;
+                    let date_format = invocation
+                        .args
+                        .get("dateFormat")
+                        .and_then(Value::as_str)
+                        .map(str::to_string);
+                    let number_format = invocation
+                        .args
+                        .get("numberFormat")
+                        .and_then(Value::as_str)
+                        .map(str::to_string);
+                    library
+                        .set_column_format(&label, date_format.as_deref(), number_format.as_deref())
                         .map(|changed| json!({"changed": changed}))
                         .map_err(command_error)
                 }

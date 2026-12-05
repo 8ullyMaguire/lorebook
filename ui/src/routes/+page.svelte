@@ -669,6 +669,65 @@
     return String(value);
   }
 
+  const MONTHS = [
+    'January', 'February', 'March', 'April', 'May', 'June',
+    'July', 'August', 'September', 'October', 'November', 'December'
+  ];
+
+  function formatDate(value: string, pattern: string): string {
+    const parts = value.slice(0, 10).split('-').map(Number);
+    if (parts.length !== 3 || parts.some((part) => !Number.isFinite(part))) return value;
+    const [year, month, day] = parts;
+    const pad = (number: number) => String(number).padStart(2, '0');
+    return pattern.replace(/yyyy|yy|MMMM|MMM|MM|dd/g, (token) => {
+      if (token === 'yyyy') return String(year);
+      if (token === 'yy') return String(year).slice(-2);
+      if (token === 'MMMM') return MONTHS[month - 1] ?? '';
+      if (token === 'MMM') return (MONTHS[month - 1] ?? '').slice(0, 3);
+      if (token === 'MM') return pad(month);
+      return pad(day);
+    });
+  }
+
+  function formatNumber(value: number, pattern: string): string {
+    const core = pattern.startsWith('$') ? pattern.slice(1) : pattern;
+    const match = core.match(/^\{0:(,?)(0?)(\d*)(?:\.(\d+))?([df])\}$/);
+    if (!match) return String(value);
+    const [, grouping, zero, widthText, precisionText, kind] = match;
+    const width = Number(widthText || 0);
+    const precision = precisionText === undefined ? null : Number(precisionText);
+    const sign = value < 0 ? '-' : '';
+    let number = Math.abs(value);
+    let text: string;
+    if (kind === 'd') {
+      text = String(Math.trunc(number));
+      if (width > text.length) {
+        text = (zero ? '0' : ' ').repeat(width - text.length) + text;
+      }
+    } else {
+      text = number.toFixed(precision ?? 2);
+    }
+    if (grouping) {
+      const [whole, fraction] = text.split('.');
+      const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+      text = fraction === undefined ? grouped : `${grouped}.${fraction}`;
+    }
+    return sign + text;
+  }
+
+  /** A custom value after the column's Calibre display format. */
+  function showColumnValue(value: unknown, column?: api.CustomColumn): string {
+    const text = showCustom(value);
+    if (!column || text === '\u2014') return text;
+    if (column.dateFormat && typeof value === 'string') {
+      return formatDate(value, column.dateFormat);
+    }
+    if (column.numberFormat && typeof value === 'number') {
+      return formatNumber(value, column.numberFormat);
+    }
+    return text;
+  }
+
   async function editCustom(column: import('$lib/api').CustomColumn) {
     if (library.readOnly) return;
     const current = customValues[column.label];
@@ -872,6 +931,21 @@
     }
   }
 
+  async function editColumnFormat(column: api.CustomColumn) {
+    const date = column.datatype === 'datetime';
+    const current = date
+      ? (column.dateFormat ?? 'dd MMM yyyy')
+      : (column.numberFormat ?? '{0:04d}');
+    const raw = prompt(
+      date
+        ? 'Date format (yyyy, yy, MMMM, MMM, MM, dd; separators / - . , : space)'
+        : 'Number format ({0:04d} for integers, {0:.2f} for floats)',
+      current
+    );
+    if (raw === null) return;
+    await library.setColumnFormat(column.label, date ? raw : null, date ? null : raw);
+  }
+
   async function removeColumn(label: string) {
     if (!confirm(`Mark column ${label} for deletion? Calibre removes its tables on the next upgrade.`)) {
       return;
@@ -938,6 +1012,10 @@
     new Map(library.columns.map((column) => [column.label.toLowerCase(), column]))
   );
 
+  const customColumnsByLabel = $derived(
+    new Map(library.columns.map((column) => [column.label, column]))
+  );
+
   const viewCustomLabels = $derived.by(() => {
     const requested = (activeView?.columns ?? []).map((column) => column.toLowerCase());
     return requested.filter((column) => customColumnsByLower.has(column));
@@ -964,7 +1042,7 @@
     if (column === 'title') return book.title;
     if (column === 'authors') return book.authors.join(', ') || '—';
     if (column === 'formats') return book.formats.join(' ') || '—';
-    return showCustom(customPage[book.id]?.[column]);
+    return showColumnValue(customPage[book.id]?.[column], customColumnsByLabel.get(column));
   }
 
   const viewGroups = $derived.by(() => {
@@ -1278,6 +1356,8 @@
               <button class="link" onclick={() => renameColumn(column)}>rename</button>
               {#if column.datatype === 'composite'}
                 <button class="link" onclick={() => editColumnTemplate(column)}>template</button>
+              {:else if column.datatype === 'datetime' || column.datatype === 'int' || column.datatype === 'float'}
+                <button class="link" onclick={() => editColumnFormat(column)}>format</button>
               {/if}
               <button class="link" onclick={() => removeColumn(column.label)}>delete</button>
             {/if}
@@ -1643,7 +1723,7 @@
               {#each library.columns as column (column.id)}
                 <dt>{column.name}</dt>
                 <dd style:color={colorFor(column.label, customValues[column.label])}>
-                  {showCustom(customValues[column.label])}
+                  {showColumnValue(customValues[column.label], column)}
                   {#if !library.readOnly && column.editable}
                     <button class="link" onclick={() => editCustom(column)}>edit</button>
                   {/if}

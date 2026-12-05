@@ -233,6 +233,25 @@ class LibraryStore {
     }
   }
 
+  async setColumnFormat(
+    label: string,
+    dateFormat: string | null,
+    numberFormat: string | null
+  ): Promise<boolean> {
+    this.loading = true;
+    this.error = null;
+    try {
+      await api.setColumnFormat(label, dateFormat, numberFormat);
+      await this.loadColumns();
+      return true;
+    } catch (e) {
+      this.fail(e);
+      return false;
+    } finally {
+      this.loading = false;
+    }
+  }
+
   async setColumnTemplate(label: string, template: string): Promise<boolean> {
     this.loading = true;
     this.error = null;

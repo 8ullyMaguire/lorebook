@@ -1473,6 +1473,10 @@ pub struct CustomColumn {
     pub enum_values: Vec<String>,
     /// Composite columns only: the template from `display.composite_template`.
     pub template: Option<String>,
+    /// Datetime columns only: `display.date_format`.
+    pub date_format: Option<String>,
+    /// Int and float columns only: `display.number_format`.
+    pub number_format: Option<String>,
     /// UI position from the additive `column_layout` table.
     pub position: i64,
     /// Whether the column manager currently hides this column.
@@ -1569,6 +1573,14 @@ pub fn list_custom_columns(conn: &Connection) -> Result<Vec<CustomColumn>> {
             .get("composite_template")
             .and_then(|value| value.as_str())
             .map(str::to_string);
+        let date_format = display_json
+            .get("date_format")
+            .and_then(|value| value.as_str())
+            .map(str::to_string);
+        let number_format = display_json
+            .get("number_format")
+            .and_then(|value| value.as_str())
+            .map(str::to_string);
         let enum_values = serde_json::from_str::<serde_json::Value>(&display)
             .ok()
             .and_then(|value| value.get("enum_values").cloned())
@@ -1590,6 +1602,8 @@ pub fn list_custom_columns(conn: &Connection) -> Result<Vec<CustomColumn>> {
             normalized,
             enum_values,
             template,
+            date_format,
+            number_format,
             position,
             hidden,
         });
@@ -1806,6 +1820,134 @@ pub fn set_composite_template(conn: &Connection, label: &str, template: &str) ->
         )
         .map_err(|e| CalibreError::Sql(format!("update composite template: {e}")))?;
     Ok(changed > 0)
+}
+
+/// Store Calibre's per-column display format. `date_format` applies to
+/// datetime columns, `number_format` to int/float columns; an empty string
+/// removes the key. Other `display` keys are preserved, and the format is
+/// validated before the row is touched.
+pub fn set_column_format(
+    conn: &Connection,
+    label: &str,
+    date_format: Option<&str>,
+    number_format: Option<&str>,
+) -> Result<bool> {
+    if date_format.is_none() && number_format.is_none() {
+        return Err(CalibreError::Invalid(
+            "give a date format or a number format".into(),
+        ));
+    }
+    let column = column_by_label(conn, label)?;
+    let display: String = conn
+        .query_row(
+            "SELECT display FROM custom_columns WHERE label = ?1",
+            params![label],
+            |r| r.get(0),
+        )
+        .map_err(|e| CalibreError::Sql(format!("read column display: {e}")))?;
+    let mut value = serde_json::from_str::<serde_json::Value>(&display)
+        .unwrap_or_else(|_| serde_json::json!({}));
+    if !value.is_object() {
+        value = serde_json::json!({});
+    }
+    let object = value.as_object_mut().expect("object was ensured");
+
+    if let Some(format) = date_format {
+        if column.datatype != "datetime" {
+            return Err(CalibreError::Invalid(format!(
+                "column {label:?} is {}, not datetime",
+                column.datatype
+            )));
+        }
+        let format = format.trim();
+        if format.is_empty() {
+            object.remove("date_format");
+        } else {
+            validate_date_format(format)?;
+            object.insert("date_format".into(), serde_json::json!(format));
+        }
+    }
+    if let Some(format) = number_format {
+        if !matches!(column.datatype.as_str(), "int" | "float") {
+            return Err(CalibreError::Invalid(format!(
+                "column {label:?} is {}, not int or float",
+                column.datatype
+            )));
+        }
+        let format = format.trim();
+        if format.is_empty() {
+            object.remove("number_format");
+        } else {
+            validate_number_format(format)?;
+            object.insert("number_format".into(), serde_json::json!(format));
+        }
+    }
+    let changed = conn
+        .execute(
+            "UPDATE custom_columns SET display = ?1 WHERE label = ?2",
+            params![value.to_string(), label],
+        )
+        .map_err(|e| CalibreError::Sql(format!("update column format: {e}")))?;
+    Ok(changed > 0)
+}
+
+/// Accept the tokens Calibre writes and the separators a date format uses.
+fn validate_date_format(format: &str) -> Result<()> {
+    let mut rest = format;
+    let mut saw_token = false;
+    while !rest.is_empty() {
+        let mut matched = false;
+        for token in ["yyyy", "MMMM", "MMM", "yy", "MM", "dd"] {
+            if let Some(after) = rest.strip_prefix(token) {
+                rest = after;
+                matched = true;
+                saw_token = true;
+                break;
+            }
+        }
+        if matched {
+            continue;
+        }
+        let Some(ch) = rest.chars().next() else { break };
+        if "/-.,: ".contains(ch) {
+            rest = &rest[ch.len_utf8()..];
+        } else {
+            return Err(CalibreError::Invalid(format!(
+                "date format {format:?} has unsupported token {ch:?}"
+            )));
+        }
+    }
+    if saw_token {
+        Ok(())
+    } else {
+        Err(CalibreError::Invalid(format!(
+            "date format {format:?} has no date tokens"
+        )))
+    }
+}
+
+/// Calibre stores a Python format string such as `${0:04d}`. This checks the
+/// shape Lorebook can render; other Python format forms are refused rather
+/// than stored and ignored.
+fn validate_number_format(format: &str) -> Result<()> {
+    let core = format.strip_prefix('$').unwrap_or(format);
+    let Some(body) = core.strip_prefix("{0:") else {
+        return Err(CalibreError::Invalid(format!(
+            "number format {format:?} must look like {{0:04d}}"
+        )));
+    };
+    let Some(body) = body.strip_suffix('}') else {
+        return Err(CalibreError::Invalid(format!(
+            "number format {format:?} must close with }}"
+        )));
+    };
+    if !body.is_empty() && (body.ends_with('d') || body.ends_with('f')) {
+        Ok(())
+    } else {
+        Err(CalibreError::Invalid(format!(
+            "number format {format:?} must end in d or f"
+        )))
+    }
 }
 
 /// Build the context a composite template sees for one book. Values are

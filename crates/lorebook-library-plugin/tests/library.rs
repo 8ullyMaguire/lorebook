@@ -1908,3 +1908,47 @@ fn two_libraries_stay_open_and_switch_without_reopening() {
         )
         .is_err());
 }
+
+#[test]
+fn column_set_format_is_a_kernel_command() {
+    let kernel = kernel_with_library();
+    let commands = kernel
+        .require_service::<CommandRegistry>("commands")
+        .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("Format Library");
+    commands
+        .invoke("library.create", json!({"path": path.to_string_lossy()}))
+        .unwrap();
+    commands
+        .invoke(
+            "column.create",
+            json!({"label": "when", "name": "When", "datatype": "datetime"}),
+        )
+        .unwrap();
+
+    let changed = commands
+        .invoke(
+            "column.set_format",
+            json!({"label": "when", "dateFormat": "yyyy/MM/dd"}),
+        )
+        .unwrap();
+    assert_eq!(changed, json!({"changed": true}));
+
+    let listed = commands.invoke("column.list", json!({})).unwrap();
+    let when = listed["columns"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|column| column["label"] == "when")
+        .unwrap();
+    assert_eq!(when["dateFormat"], json!("yyyy/MM/dd"));
+    assert!(when["numberFormat"].is_null());
+
+    let wrong = commands.invoke(
+        "column.set_format",
+        json!({"label": "when", "numberFormat": "{0:04d}"}),
+    );
+    assert!(matches!(wrong, Err(CommandError::Handler(_))));
+    assert!(wrong.unwrap_err().to_string().contains("not int or float"));
+}

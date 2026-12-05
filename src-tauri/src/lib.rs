@@ -531,6 +531,24 @@ fn set_column_template(
 }
 
 #[tauri::command]
+fn set_column_format(
+    label: String,
+    date_format: Option<String>,
+    number_format: Option<String>,
+    state: State<AppState>,
+) -> IpcResult<serde_json::Value> {
+    invoke(
+        &state,
+        "column.set_format",
+        serde_json::json!({
+            "label": label,
+            "dateFormat": date_format,
+            "numberFormat": number_format
+        }),
+    )
+}
+
+#[tauri::command]
 fn delete_column(label: String, state: State<AppState>) -> IpcResult<serde_json::Value> {
     invoke(
         &state,
@@ -809,6 +827,7 @@ pub fn run() {
             arrange_columns,
             rename_column,
             set_column_template,
+            set_column_format,
             delete_column,
             custom_values,
             set_custom_value,

@@ -1,6 +1,6 @@
 # Lorebook — what is left
 
-**As of 2026-12-05.** Branch `m3-2-dedupe`, 265 workspace tests pass, clippy
+**As of 2026-12-05.** Branch `m3-2-dedupe`, 272 workspace tests pass, clippy
 clean, `svelte-check` clean, UI build succeeds. R0 is complete except the live
 webview gate; R1.1 (read-only libraries), R1.2 (extraction and covers) and R1.3
 (the book editor) are done.
@@ -100,10 +100,11 @@ direction and stage definitions; `docs/PLAN.md` owns the detail and evidence;
       `count`/`tag` combine modes are not a Calibre feature; the phrase was
       removed from the spec rather than invented.
 - [ ] Full column editor: create/edit/delete/reorder/hide, display templates,
-      per-column formatting. **Partial:** create/delete/reorder/hide/rename are
-      done, and **composite template editing** is done via
-      `column.set_template`; datatype changes, built-in display templates and
-      per-column formatting are open.
+      per-column formatting. **Partial:** create/delete/reorder/hide/rename,
+      composite template editing (`column.set_template`) and **date/number
+      display formats** (`column.set_format`, applied in the table and detail
+      pane) are done; datatype changes, built-in display templates and
+      drag-to-reorder are open.
 
 ## R3 — Configurable surface
 

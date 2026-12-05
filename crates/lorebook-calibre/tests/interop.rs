@@ -617,3 +617,71 @@ fn the_library_newtype_remembers_read_only_mode() {
     let writable = cal::Library::open(&dir).expect("open writable");
     assert!(!writable.is_read_only());
 }
+
+#[test]
+fn column_display_formats_are_stored_without_losing_other_keys() {
+    let dir = tempfile::tempdir().unwrap();
+    let conn = cal::create_library(dir.path()).unwrap();
+    cal::create_custom_column(&conn, "when", "When", "datetime", false, &[])
+        .expect("create datetime column");
+    cal::create_custom_column(&conn, "words", "Words", "int", false, &[])
+        .expect("create int column");
+
+    assert!(
+        cal::set_column_format(&conn, "when", Some("yyyy/MM/dd"), None).expect("set date format")
+    );
+    assert!(
+        cal::set_column_format(&conn, "words", None, Some("{0:04d}")).expect("set number format")
+    );
+
+    // A format edit must merge into `display`, not replace the whole object.
+    let display: String = conn
+        .query_row(
+            "SELECT display FROM custom_columns WHERE label = 'when'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    let mut display: serde_json::Value = serde_json::from_str(&display).unwrap();
+    display
+        .as_object_mut()
+        .unwrap()
+        .insert("make_category".into(), serde_json::json!(true));
+    conn.execute(
+        "UPDATE custom_columns SET display = ?1 WHERE label = 'when'",
+        rusqlite::params![display.to_string()],
+    )
+    .unwrap();
+    cal::set_column_format(&conn, "when", Some("dd MMM yyyy"), None).unwrap();
+
+    let columns = cal::list_custom_columns(&conn).unwrap();
+    let when = columns
+        .iter()
+        .find(|column| column.label == "when")
+        .unwrap();
+    assert_eq!(when.date_format.as_deref(), Some("dd MMM yyyy"));
+    assert_eq!(when.number_format, None);
+    let words = columns
+        .iter()
+        .find(|column| column.label == "words")
+        .unwrap();
+    assert_eq!(words.number_format.as_deref(), Some("{0:04d}"));
+    assert_eq!(words.date_format, None);
+
+    let display: String = conn
+        .query_row(
+            "SELECT display FROM custom_columns WHERE label = 'when'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    let display: serde_json::Value = serde_json::from_str(&display).unwrap();
+    assert_eq!(display["make_category"], serde_json::json!(true));
+
+    let wrong_date = cal::set_column_format(&conn, "words", Some("yyyy"), None).unwrap_err();
+    assert!(wrong_date.to_string().contains("datetime"));
+    let wrong_number = cal::set_column_format(&conn, "when", None, Some("{0:04d}")).unwrap_err();
+    assert!(wrong_number.to_string().contains("int or float"));
+    let bad_date = cal::set_column_format(&conn, "when", Some("yyyy/QQ"), None).unwrap_err();
+    assert!(bad_date.to_string().contains("date format"));
+}
