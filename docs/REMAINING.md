@@ -164,6 +164,13 @@ direction and stage definitions; `docs/PLAN.md` owns the detail and evidence;
   exposes a content server and OPDS, not a documented two-way desktop sync
   protocol. Lorebook ships read-only OPDS instead of inventing a wire format.
 - **Send-to-device:** deferred by design; OPDS/HTTP is the transport.
+- **Tag browser "count/tag combine modes":** the phrase does not correspond to
+  a named Calibre feature. On a shallow clone of Calibre master,
+  `grep -rn -i "combine.*mode\|mode.*combine" src/calibre/gui2/tag_browser
+  src/calibre/db` exits 1 with no matches; the eight `combine` hits are
+  partition-collapse comments. Calibre 9.19 exposes hierarchy, counts and
+  sort modes, not a count/tag combine switch. Decision needed: drop the
+  phrase or define a Lorebook-specific mode.
 
 ## Standing rules for every turn
 
