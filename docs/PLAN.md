@@ -36,10 +36,13 @@ tree, not intentions.
 
 - Branch `m3-2-dedupe`. The R1.2 extraction slice is committed with this plan
   update (2026-12-05).
-- **262 tests pass** (`cargo test --workspace`): 223 passed, 0 failed, 0
-  ignored. Kernel 9; library plugin 23; CLI 2; profile 5; OPDS 3; builtins 2; reading 1; chapters 1; conversion 1; undo 1; chains 1; WASM 7; metadata exchange 1; EPUB split/merge 1; backfill 1; book text 2; save-to-disk 1; metadata 7; scan plugin 8; template 6; scan unit 22 + integration
-  32; extract 9; app wiring 3; calibre interop 29; the rest are the M1-M3
-  suites.
+- **262 tests pass** (`cargo test --workspace`): 262 passed, 0 failed, 2
+  ignored (the 10k performance gate and one metadata-network test). By
+  binary: app 3; builtins 5; calibre unit 21 + composite 2 + fts 1 + interop
+  29 + matches_calibre 3 + meta_view 12 + reading 2 + schema 3 + search 9;
+  CLI 4; core 8; extract 12; kernel 12; library plugin 1 unit + 30
+  integration; metadata 7; OPDS 3; parse 9; profile 7; scan 22 unit + 33
+  integration; scan plugin 9; template 8; WASM 7.
 - `cargo clippy --workspace --all-targets` is warning-free; `svelte-check` is
   clean and the UI production build succeeds.
 - Crates existing: `lorebook-core` (types, BLAKE3 hashing),
