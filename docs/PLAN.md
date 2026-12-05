@@ -36,7 +36,7 @@ tree, not intentions.
 
 - Branch `m3-2-dedupe`. The R1.2 extraction slice is committed with this plan
   update (2026-12-05).
-- **257 tests pass** (`cargo test --workspace`): 218 passed, 0 failed, 0
+- **258 tests pass** (`cargo test --workspace`): 219 passed, 0 failed, 0
   ignored. Kernel 9; library plugin 23; CLI 2; profile 5; OPDS 3; builtins 2; reading 1; chapters 1; conversion 1; undo 1; chains 1; WASM 7; metadata exchange 1; EPUB split/merge 1; backfill 1; book text 2; save-to-disk 1; metadata 7; scan plugin 8; template 6; scan unit 22 + integration
   32; extract 9; app wiring 3; calibre interop 29; the rest are the M1-M3
   suites.
@@ -380,9 +380,24 @@ passed; full workspace 201 passed, clippy clean, svelte-check 0/0, UI build
 ok. Mutation: forcing facet `depth` to 0 makes the nested tag assertion fail
 (`left: 0 right: 1`); restored.
 
+**Column colouring (2026-12-05).** Profiles carry `[[colors]]` rules: a column,
+a small condition (`eq`, case-insensitive `contains`, numeric `gte`/`lte`), a
+value and a CSS colour. The five `reading_status` rules from the specification
+are the defaults, so a new profile colours statuses out of the box. Global and
+library layers merge by `(column, op, value)`, letting a library retune one
+colour without redeclaring the set. The book-detail pane applies the first
+matching rule to each custom value.
+
+**Proof:** `cargo test -p lorebook-profile colour_rules` → 1 passed: a library
+overrides `Read`, keeps the other four defaults, and the numeric and contains
+conditions match as documented. Workspace 258 passed, clippy clean,
+svelte-check 0/0, UI build ok. Mutation makes an override a no-op and the
+`Read` assertion fails (`left: "#98c379" right: "#00ff00"`); restored.
+
 **Still open:** parent-node aggregation in the hierarchy (a tag whose children
-match should count once per book), count/tag combine modes, column colouring,
-and virtual libraries as a column/layout preset rather than a saved query.
+match should count once per book), count/tag combine modes, table-cell
+colouring, and virtual libraries as a column/layout preset rather than a saved
+query.
 
 ---
 

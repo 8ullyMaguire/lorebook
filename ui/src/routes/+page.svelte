@@ -559,6 +559,21 @@
     customValues = detail ? await library.customValues(id) : {};
   }
 
+  /** The first profile rule matching this column and value, if any. */
+  function colorFor(column: string, value: unknown): string | undefined {
+    if (typeof value !== 'string' || value === '') return undefined;
+    for (const rule of library.profile?.colors ?? []) {
+      if (rule.column !== column) continue;
+      if (rule.op === 'eq' && value === rule.value) return rule.color;
+      if (rule.op === 'contains' && value.toLowerCase().includes(rule.value.toLowerCase())) {
+        return rule.color;
+      }
+      if (rule.op === 'gte' && Number(value) >= Number(rule.value)) return rule.color;
+      if (rule.op === 'lte' && Number(value) <= Number(rule.value)) return rule.color;
+    }
+    return undefined;
+  }
+
   /** Human-readable custom-column value, including the series shape. */
   function showCustom(value: unknown): string {
     if (value === null || value === undefined || value === '') return '\u2014';
@@ -1477,7 +1492,7 @@
               <dt>Calibre id</dt><dd>{detail.id}</dd>
               {#each library.columns as column (column.id)}
                 <dt>{column.name}</dt>
-                <dd>
+                <dd style:color={colorFor(column.label, customValues[column.label])}>
                   {showCustom(customValues[column.label])}
                   {#if !library.readOnly && column.editable}
                     <button class="link" onclick={() => editCustom(column)}>edit</button>

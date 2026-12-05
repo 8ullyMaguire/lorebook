@@ -143,10 +143,18 @@ export interface ProfileView {
   groupBy: string | null;
 }
 
+export interface ColorRule {
+  column: string;
+  op: 'eq' | 'contains' | 'gte' | 'lte';
+  value: string;
+  color: string;
+}
+
 export interface Profile {
   ui: { theme: string; density: string };
   keys: Record<string, string>;
   views: ProfileView[];
+  colors: ColorRule[];
 }
 
 export interface CommandHistoryEntry {

@@ -13,12 +13,14 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Profile {
     pub ui: Ui,
     pub keys: BTreeMap<String, String>,
     pub views: Vec<View>,
+    #[serde(default)]
+    pub colors: Vec<ColorRule>,
     /// Sections a plugin owns. Unknown keys are preserved rather than rejected,
     /// so installing a plugin never invalidates a profile written for it.
     #[serde(flatten)]
@@ -32,6 +34,79 @@ pub struct Ui {
     pub density: String,
     #[serde(flatten)]
     pub extra: BTreeMap<String, toml::Value>,
+}
+
+/// One conditional colouring rule. `op` is a small condition builder rather
+/// than an expression language: it can be compared, contained, and ordered
+/// numerically, which covers status, rating and count columns.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ColorRule {
+    pub column: String,
+    #[serde(default)]
+    pub op: ColorOp,
+    pub value: String,
+    pub color: String,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ColorOp {
+    /// Exact string equality.
+    #[default]
+    Eq,
+    /// Case-insensitive substring.
+    Contains,
+    /// Numeric `value >= rule.value`.
+    Gte,
+    /// Numeric `value <= rule.value`.
+    Lte,
+}
+
+impl ColorRule {
+    pub fn matches(&self, raw: &str) -> bool {
+        match self.op {
+            ColorOp::Eq => raw == self.value,
+            ColorOp::Contains => raw.to_lowercase().contains(&self.value.to_lowercase()),
+            ColorOp::Gte => numbers(raw, &self.value).is_some_and(|(a, b)| a >= b),
+            ColorOp::Lte => numbers(raw, &self.value).is_some_and(|(a, b)| a <= b),
+        }
+    }
+}
+
+fn numbers(a: &str, b: &str) -> Option<(f64, f64)> {
+    Some((a.trim().parse().ok()?, b.trim().parse().ok()?))
+}
+
+/// The five `reading_status` rules the specification ships as defaults.
+pub fn default_colors() -> Vec<ColorRule> {
+    [
+        ("Unread", "#abb2bf"),
+        ("Read", "#98c379"),
+        ("Want To Read", "#61afef"),
+        ("Currently Reading", "#e5c07b"),
+        ("Did Not Finish", "#e06c75"),
+    ]
+    .into_iter()
+    .map(|(value, color)| ColorRule {
+        column: "reading_status".into(),
+        op: ColorOp::Eq,
+        value: value.into(),
+        color: color.into(),
+    })
+    .collect()
+}
+
+impl Default for Profile {
+    fn default() -> Self {
+        Self {
+            ui: Ui::default(),
+            keys: BTreeMap::new(),
+            views: Vec::new(),
+            colors: default_colors(),
+            extra: BTreeMap::new(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -71,6 +146,8 @@ struct RawProfile {
     keys: BTreeMap<String, String>,
     #[serde(default)]
     views: Vec<View>,
+    #[serde(default)]
+    colors: Vec<ColorRule>,
     #[serde(flatten)]
     extra: BTreeMap<String, toml::Value>,
 }
@@ -153,6 +230,15 @@ fn merge(profile: &mut Profile, layer: &RawProfile) {
         match profile.views.iter_mut().find(|v| v.name == view.name) {
             Some(existing) => *existing = view.clone(),
             None => profile.views.push(view.clone()),
+        }
+    }
+    for rule in &layer.colors {
+        let same = |existing: &ColorRule| {
+            existing.column == rule.column && existing.op == rule.op && existing.value == rule.value
+        };
+        match profile.colors.iter_mut().find(|existing| same(existing)) {
+            Some(existing) => *existing = rule.clone(),
+            None => profile.colors.push(rule.clone()),
         }
     }
     for (key, value) in &layer.extra {

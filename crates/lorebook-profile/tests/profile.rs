@@ -111,6 +111,7 @@ fn an_exported_profile_reloads_identically() {
             group_by: None,
             extra: Default::default(),
         }],
+        colors: lorebook_profile::default_colors(),
         extra: Default::default(),
     };
     let path = dir.path().join("out/profile.toml");
@@ -134,4 +135,57 @@ fn load_for_uses_the_library_relative_path() {
     );
     // A missing global file must not stop a library open.
     assert!(load_for(&library).is_ok());
+}
+
+
+#[test]
+fn colour_rules_ship_reading_status_defaults_and_merge_by_value() {
+    let dir = tempfile::tempdir().unwrap();
+    let global = dir.path().join("profile.toml");
+    write(
+        &global,
+        r##"
+[[colors]]
+column = "reading_status"
+value = "Read"
+color = "#00ff00"
+
+[[colors]]
+column = "rating"
+op = "gte"
+value = "7"
+color = "#98c379"
+"##,
+    );
+    let profile = load(&global, &dir.path().join("Library/.lorebook/profile.toml")).unwrap();
+    assert_eq!(profile.colors.len(), 6);
+    let read = profile
+        .colors
+        .iter()
+        .find(|rule| rule.column == "reading_status" && rule.value == "Read")
+        .unwrap();
+    assert_eq!(read.color, "#00ff00");
+    let unread = profile
+        .colors
+        .iter()
+        .find(|rule| rule.column == "reading_status" && rule.value == "Unread")
+        .unwrap();
+    assert_eq!(unread.color, "#abb2bf");
+    assert!(read.matches("Read"));
+    assert!(!read.matches("Currently Reading"));
+    let rating = lorebook_profile::ColorRule {
+        column: "rating".into(),
+        op: lorebook_profile::ColorOp::Gte,
+        value: "7".into(),
+        color: "#fff".into(),
+    };
+    assert!(rating.matches("9"));
+    assert!(!rating.matches("6"));
+    let contains = lorebook_profile::ColorRule {
+        column: "tags".into(),
+        op: lorebook_profile::ColorOp::Contains,
+        value: "fanfic".into(),
+        color: "#fff".into(),
+    };
+    assert!(contains.matches("FanFic.Favorites"));
 }
