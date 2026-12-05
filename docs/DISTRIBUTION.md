@@ -57,8 +57,8 @@ The release binary was built twice from a clean tree with
 Both builds produced the same SHA-256:
 
 ```
-a=7bd4bc157c017cc306bebea7e75c685fbb23e9be375c19c547cbf6a0d64107d9
-b=7bd4bc157c017cc306bebea7e75c685fbb23e9be375c19c547cbf6a0d64107d9
+a=c88c073e55baf1acddd22b4368ee41105db2c15e0cc2f96ea30836403f02c1a3
+b=c88c073e55baf1acddd22b4368ee41105db2c15e0cc2f96ea30836403f02c1a3
 release binary is bit-reproducible
 ```
 
