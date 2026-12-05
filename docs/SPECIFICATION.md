@@ -813,7 +813,7 @@ stale.
 
 ---
 
-## 8. Reading progress, and the Moon+ sync
+## 8. Reading progress (local only; no Calibre sync)
 
 You read EPUBs with Moon+ Reader Pro and keep a per-fic note of the last chapter
 read, and you asked how to track fanfiction reading progress. The answer is that
@@ -830,7 +830,7 @@ without one.
 
 **Three kinds of progress, because they answer different questions:**
 
-1. **Position** — a CFI plus a fraction. Synced with a reader (§8.2). Answers
+1. **Position** — a CFI plus a fraction. Kept by the local reader (§8.2). Answers
    "where was I".
 2. **Chapter** — the last chapter actually read, stored in `#read_progress`
    (§5.1). For serialised fanfic this is the number that matters: a position in
@@ -858,19 +858,17 @@ has to fake with tags:
 - *Oneshot*: `#writing_status` = Completed and `#chapter_count` = 1, so you can
   find the fic that are a single sitting.
 
-### 8.2 Syncing with Moon+ Reader Pro
+### 8.2 No Moon+ sync wire
 
-This is a two-way problem and the honest answer is that the app can be the
-authority without owning the reader.
+Calibre exposes a content server and OPDS, not a documented two-way desktop
+sync protocol. `calibredb --help | grep -ci sync` returns 0. Lorebook therefore
+does not claim Moon+ or Calibre position compatibility.
 
-- **App → reader:** the content server (§11) exposes an OPDS-style feed plus a
-  `/read-position/{book}` endpoint. A reader that can be taught a URL syncs
-  position; Moon+ supports OPDS, and its Calibre-sync integration is the
-  reference for what a compatible client expects.
-- **Reader → app:** Moon+ writes a Calibre-compatible sync if configured against
-  a Calibre content server. Because this app speaks the same protocol on the
-  same port shape, the existing integration is the integration — this is a
-  direct payoff of choosing Calibre's schema as the interop target.
+- **App → reader:** OPDS remains available as a read-only acquisition surface.
+  It does not carry a position protocol.
+- **Reader → app:** there is no Calibre-compatible sync endpoint. A future
+  Lorebook sync protocol would be a separately named product surface, not a
+  compatibility claim.
 - **Manual, always available:** set `#read_progress` by hand. For fanfic this is
   often the only option, because chapter numbers are site metadata rather than
   book structure, and no reader reports them.
@@ -1008,7 +1006,7 @@ preference. The three orderings that matter:
 | M10 | **Automation** | action chains as an event-capable pipeline, the mark-as-read template, run log (§7) | 3–4 d |
 | M11 | **Reading progress** | `reading_state` + `#read_progress`, derived views, stale-mark flag (§8) | 2–3 d |
 | M12 | **Analytics + consent** | tiered model, `telemetry::sink`, structural opt-out, and the *separate* exchange consent surface (§9) | 2–3 d |
-| M13 | **Content server** | OPDS + Calibre sync protocol, opt-in, localhost-bound (§11) | 4–5 d |
+| M13 | **Content server** | read-only OPDS, opt-in, localhost-bound; no Calibre sync protocol (§11) | 4–5 d |
 | M14 | **Format conversion** | EPUB/AZW3/MOBI readers and writers (§5.6) | 7–10 d |
 
 Total 61–83 days. Two useful stopping points: **M1–M3 (15–19 d)** is the minimum
@@ -1030,17 +1028,18 @@ updated chapters, and a native mobile client.
 ## 11. Content server
 
 **Direction 2026-12-05:** the server is optional but first-class in R4. v1 is
-read-only (browse, OPDS, position writes); editing stays in the desktop app
-until the surface is stable. The localhost/token defaults below still apply.
+read-only (browse and OPDS); editing stays in the desktop app. Calibre has no
+documented two-way desktop sync protocol, so Lorebook deliberately does not
+implement one. The localhost/token defaults below still apply.
 
-Optional, opt-in, and the reason for it is §8.2: OPDS plus Calibre's
-`/last_read_positions` sync protocol is what makes Moon+ work, and it is the
-only feature that puts a network listener on a local-first app.
+Optional, opt-in, and read-only: OPDS is the network interoperability surface.
+It is the only feature that puts a network listener on a local-first app.
+Position data stays local to Lorebook; there is no Moon+ `/last_read_positions`
+compatibility wire.
 
 Default: bound to `127.0.0.1`, off unless enabled, with a token. LAN binding
 requires a separate explicit confirmation and is the only path that gets a
-warning about unencrypted traffic. The server is read-only except for
-read-position writes.
+warning about unencrypted traffic. The server does not write.
 
 ---
 
@@ -1059,8 +1058,9 @@ read-position writes.
    authoring experience and gives up some isolation. I chose WASM; a Starlark
    tier for simple plugins is a reasonable hybrid if the toolchain proves
    hostile.
-4. **Should the content server be in v1 at all?** It is what makes the Moon+ sync
-   work. If that sync is the point, M11 moves much earlier and M12 goes last.
+4. **Should the content server be in v1 at all?** OPDS is useful on its own.
+   Calibre has no documented two-way desktop sync protocol, so Moon+ position
+   sync is not a reason to move M11 or M12.
 5. **What is the app called?** Not decided here, deliberately.
 6. **Does the analytics endpoint exist to be real?** §9 specifies sending
    aggregates somewhere. If there is no server to send them to, `shared` tier
