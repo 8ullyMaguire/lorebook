@@ -14,6 +14,15 @@ pub enum CalibreError {
     #[error("metadata.db is not a Calibre schema (no meta.version row)")]
     NotACalibreSchema,
 
+    /// The database is a Calibre library, but older than the schema this
+    /// build understands. Calibre can upgrade it; guessing at an old layout
+    /// cannot preserve the interop guarantee.
+    #[error(
+        "Calibre schema v{found} is older than the minimum supported v{minimum}; \
+         open this library once with a current Calibre to upgrade it"
+    )]
+    UnsupportedSchema { found: i64, minimum: i64 },
+
     /// The path is not readable or writable.
     #[error("io error: {0}")]
     Io(String),

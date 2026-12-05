@@ -36,10 +36,10 @@ tree, not intentions.
 
 - Branch `m3-2-dedupe`. The R1.2 extraction slice is committed with this plan
   update (2026-12-05).
-- **262 tests pass** (`cargo test --workspace`): 262 passed, 0 failed, 2
+- **263 tests pass** (`cargo test --workspace`): 263 passed, 0 failed, 2
   ignored (the 10k performance gate and one metadata-network test). By
   binary: app 3; builtins 5; calibre unit 21 + composite 2 + fts 1 + interop
-  29 + matches_calibre 3 + meta_view 12 + reading 2 + schema 3 + search 9;
+  30 + matches_calibre 3 + meta_view 12 + reading 2 + schema 3 + search 9;
   CLI 4; core 8; extract 12; kernel 12; library plugin 1 unit + 30
   integration; metadata 7; OPDS 3; parse 9; profile 7; scan 22 unit + 33
   integration; scan plugin 9; template 8; WASM 7.
@@ -570,7 +570,19 @@ whole path. Tests cover `C:\\Users\\...\\Author - Title (Series #1) (1965)
 passed, clippy clean. Mutation removes `\\` from the split set and the Windows
 author becomes `C:\\Users\\...\\Frank Herbert`.
 
-**Still open:** v25/v26 fixtures.
+**Version floor (2026-12-05).** D8 says support current Calibre and keep v27
+as a fixture; v27 is now the oldest layout the open path accepts
+(`MINIMUM_SCHEMA_VERSION = 27`). A v25/v26 library is refused with
+`UnsupportedSchema` and advice to open it once with a current Calibre, rather
+than read through queries written for a different column set. This is the
+explicit decision that replaces the v25/v26 fixture work.
+
+**Proof:** `cargo test -p lorebook-calibre --test interop
+refuses_a_library_older_than_the_supported_schema` → 1 passed: a real v27
+fixture with `PRAGMA user_version` set to 26 returns
+`UnsupportedSchema { found: 26, minimum: 27 }`. Mutation disables the version
+check and the test fails with `got Ok(Connection { ... })`; restored. Workspace
+263 passed, clippy clean, svelte-check 0/0, UI build ok.
 
 ---
 

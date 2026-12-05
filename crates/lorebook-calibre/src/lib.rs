@@ -232,6 +232,15 @@ pub fn verify_schema(conn: &Connection) -> Result<()> {
         .unwrap_or(false);
 
     if has_books && user_version > 0 {
+        // D8: support the current schema and the v27 fixture. Older layouts
+        // are refused with advice rather than read through queries written
+        // for a different column set; Calibre itself upgrades them.
+        if user_version < MINIMUM_SCHEMA_VERSION {
+            return Err(CalibreError::UnsupportedSchema {
+                found: user_version,
+                minimum: MINIMUM_SCHEMA_VERSION,
+            });
+        }
         tracing::info!(schema = user_version, "opened Calibre library");
         Ok(())
     } else {
@@ -3595,6 +3604,11 @@ const CREATE_SCHEMA: &str = include_str!("calibre_schema.sql");
 /// the same value a real one does, or Calibre treats it as an old library and
 /// runs its own migrations over our work.
 const CALIBRE_USER_VERSION: i64 = 27;
+
+/// The oldest Calibre layout this build reads. v27 is the fixture and v28 is
+/// what current Calibre upgrades it to; anything older is Calibre's job to
+/// migrate, not ours to guess at.
+pub const MINIMUM_SCHEMA_VERSION: i64 = 27;
 
 // ---------------------------------------------------------------------------
 // Library — an owned, open Calibre library

@@ -288,14 +288,15 @@ Open Library "dune" search; full suite 186. Mutation: disabling the enabled
 check fails the disabled test, then restored. **Still open:** XML and GraphQL
 adapters, per-field pick lists.
 
-**R1.7 — Library modes and schema harness. PARTIAL 2026-12-05.** Recent
+**R1.7 — Library modes and schema harness. DONE 2026-12-05.** Recent
 libraries persist in `recent.json` (deduplicated, 20 entries, override for
 tests); several libraries stay open with one active path (`library.switch`,
 `library.open_list`). The schema harness is real: our code creates v27,
 Calibre 9.19 upgrades it to v28, then our reads and writes still work and
 Calibre reads the new book back. Windows drive, mixed and UNC paths parse to
 the filename. **Proof:** interop script `15 passed, 0 failed`; parse 11 tests;
-workspace 256. **Still open:** v25/v26 fixtures.
+workspace 256. **Version floor:** v27 is the oldest accepted; v25/v26 are
+refused with advice, so the fixture work is no longer required.
 
 **R1.8 — 10k performance baseline. DONE 2026-12-04.** A committed ignored test
 builds 10,000 books and records insert throughput, cold open, warm page and deep
@@ -326,8 +327,8 @@ also caught that EPUB cover metadata names a manifest id, not a filename.
   suggestions. Start with Open Library, Google Books (key), Hardcover, DNB,
   K10plus and LOC; the registry is the API, not a hardcoded menu.
 - **Library modes.** Recent libraries, several open libraries and the Calibre
-  v27→v28 harness are done (R1.7); Windows/UNC path tests pass. Still open:
-  v25/v26 fixtures.
+  v27→v28 harness are done (R1.7); Windows/UNC path tests pass. The v27
+  version floor replaces the v25/v26 fixture work.
 - **Performance baseline.** Done (R1.8): `docs/perf-baseline.md`, executable
   ignored test, gate fixed before the run.
 - **Distribution.** macOS/Windows/Linux x64 (and Linux aarch64) CI, signed

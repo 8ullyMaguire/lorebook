@@ -117,6 +117,29 @@ fn a_calibre_book_has_no_source_rows_until_we_import_it() {
 }
 
 #[test]
+fn refuses_a_library_older_than_the_supported_schema() {
+    let db = copy_fixture("old-schema");
+    let dir = db.parent().expect("fixture dir").to_path_buf();
+    {
+        let conn = Connection::open(&db).expect("open copy");
+        // A v26 database is the boundary the product deliberately refuses:
+        // Calibre itself upgrades it, but the wire format our queries target
+        // did not exist yet. Changing only PRAGMA makes a real v27 schema look
+        // old, which is enough to exercise the open gate.
+        conn.pragma_update(None, "user_version", 26)
+            .expect("set version");
+    }
+
+    match cal::open_library(&dir) {
+        Err(cal::CalibreError::UnsupportedSchema { found, minimum }) => {
+            assert_eq!(found, 26);
+            assert_eq!(minimum, 27);
+        }
+        other => panic!("expected UnsupportedSchema, got {other:?}"),
+    }
+}
+
+#[test]
 fn rejects_a_directory_that_is_not_a_library() {
     let dir = std::env::temp_dir().join(format!("lorebook-notalib-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
