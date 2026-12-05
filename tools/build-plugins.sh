@@ -9,6 +9,11 @@ MANIFESTS="$ROOT/plugins/manifests"
 IDS=(duplicate-audit count-pages quality-check extract-isbn reading-list \
   clean-metadata author-book-count manage-series import-list reading-goal)
 
+# Keep the source path out of the wasm. Without this, the same source built in
+# a different checkout produces different bytes and the artifact check cannot
+# distinguish a real source change from a path change.
+export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$ROOT=/src --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo"
+
 mkdir -p "$BUNDLED"
 CARGO_TARGET_DIR="$TARGET" cargo build --locked \
   --manifest-path "$ROOT/Cargo.toml" \
