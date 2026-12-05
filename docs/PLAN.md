@@ -37,13 +37,13 @@ tree, not intentions.
 
 - Branch `m3-2-dedupe`. The R1.2 extraction slice is committed with this plan
   update (2026-12-05).
-- **283 tests pass** (`cargo test --workspace`): 283 passed, 0 failed, 3
+- **284 tests pass** (`cargo test --workspace`): 284 passed, 0 failed, 3
   ignored (the 10k performance gate and two metadata-network tests). By
   binary: app 3; builtins 6; calibre unit 21 + composite 3 + fts 1 + interop
   31 + matches_calibre 3 + meta_view 12 + reading 2 + schema 3 + search 9;
   CLI 4; core 8; extract 12; kernel 12; library plugin 1 unit + 34
   integration; metadata 12; OPDS 3; parse 9; profile 9; scan 22 unit + 33
-  integration; scan plugin 9; template 10; WASM 11.
+  integration; scan plugin 9; template 11; WASM 11.
 - `cargo clippy --workspace --all-targets` is warning-free; `svelte-check` is
   clean and the UI production build succeeds.
 - Crates existing: `lorebook-core` (types, BLAKE3 hashing),
@@ -357,9 +357,10 @@ type box once a column exists (`create_custom_column.py`: `self.column_type_box.
 `{field:function(args)}` chains with `|`, numeric formats such as
 `0>2.0f`, and `{{`/`}}` escapes. The registry is uppercase, lowercase,
 titlecase, capitalize, trim, substr, default/ifempty, `first_matching_cmp`,
-round, strlen, contains, startswith, endswith, replace, mod and
-format_number. Templates are validated at parse time, so an unknown function or
-bad format is an error before anything is stored.
+round, strlen, contains, startswith, endswith, replace, mod,
+format_number, select, list_count and list_item. Templates are validated at
+parse time, so an unknown function or bad format is an error before anything is
+stored.
 
 `create_composite_column` writes a Calibre composite `custom_columns` row
 with `display.composite_template` and no value table, exactly Calibre's shape.
@@ -421,8 +422,24 @@ arity is validated at parse time. Proof: `cargo test -p lorebook-template`
 → 10 passed; negating `contains` fails the fixture assertion; workspace 277
 passed, clippy clean, svelte-check 0/0, UI build ok.
 
-**Still open:** the rest of Calibre's function registry, save-to-disk
-templates and metadata mapping. Built-in display templates are done through
+**Identifier and list functions (2026-12-05).** `select(key)` reads Calibre's
+`id:value, id:value` identifier shape and matches the id case-insensitively;
+`list_count(separator)` and `list_item(index, separator)` split a multi-value
+field, with negative indexes counting from the end and an out-of-range index
+rendering empty. A lone comma is accepted as the separator argument, and quoted
+commas no longer split into extra arguments. `BookDto.display` now seeds
+`identifiers` from the book's metadata, so `{identifiers:select(isbn)}` works
+in a display template.
+
+**Proof:** `cargo test -p lorebook-template` → 11 passed (identifier lookup,
+case folding, missing scheme, comma separator, negative index, out-of-range);
+`cargo test -p lorebook-library-plugin built_in_column_templates` → 1 passed
+with `identifiers = "{identifiers:select(isbn)}"`; workspace 284 passed, clippy
+clean, svelte-check 0/0, UI build ok. Mutation drops the key comparison in
+`select` and the missing-scheme assertion fails; restored.
+
+**Still open:** the rest of Calibre's function registry and metadata mapping
+files. Save-to-disk templates and built-in display templates are done through
 `[ui.columnTemplates]`; composite columns exist and render.
 
 ---

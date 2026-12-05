@@ -2017,7 +2017,8 @@ fn built_in_column_templates_render_in_list_and_get() {
                     "authors": ["Frank Herbert"],
                     "series": "Dune",
                     "seriesIndex": 1.0,
-                    "tags": ["Classic"]
+                    "tags": ["Classic"],
+                    "identifiers": [{"scheme": "isbn", "value": "9780441172719"}]
                 }
             }),
         )
@@ -2031,6 +2032,7 @@ fn built_in_column_templates_render_in_list_and_get() {
 title = "{title:uppercase()}"
 authors = "{authors:replace(\" \", \"_\")}"
 series = "{series} #{series_index}"
+identifiers = "{identifiers:select(isbn)}"
 "#,
     )
     .unwrap();
@@ -2046,4 +2048,5 @@ series = "{series} #{series_index}"
     let fetched = commands.invoke("library.get", json!({"id": 1})).unwrap();
     assert_eq!(fetched["display"]["title"], json!("DUNE MESSIAH"));
     assert_eq!(fetched["display"]["series"], json!("Dune #1"));
+    assert_eq!(fetched["display"]["identifiers"], json!("9780441172719"));
 }

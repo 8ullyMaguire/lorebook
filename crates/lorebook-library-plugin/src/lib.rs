@@ -1048,6 +1048,14 @@ impl BookDto {
             self.publisher.clone().unwrap_or_default(),
         );
         context.insert("languages".into(), self.languages.join(","));
+        context.insert(
+            "identifiers".into(),
+            self.identifiers
+                .iter()
+                .map(|identifier| format!("{}:{}", identifier.scheme, identifier.value))
+                .collect::<Vec<_>>()
+                .join(","),
+        );
         context.insert("comments".into(), self.comments.clone().unwrap_or_default());
         context.insert(
             "timestamp".into(),

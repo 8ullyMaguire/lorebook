@@ -320,6 +320,9 @@ fn is_function(name: &str) -> bool {
             | "replace"
             | "mod"
             | "format_number"
+            | "select"
+            | "list_count"
+            | "list_item"
     )
 }
 
@@ -339,6 +342,8 @@ fn validate_args(name: &str, args: &str) -> Result<(), TemplateError> {
         "default" | "ifempty" => args.len() == 1,
         "contains" | "startswith" | "endswith" => args.len() == 1,
         "replace" => args.len() == 2,
+        "list_item" => args.len() == 2 && args[0].parse::<isize>().is_ok(),
+        "select" | "list_count" => args.len() == 1,
         "mod" | "format_number" => args.len() == 1,
         "first_matching_cmp" => args.len() >= 3 && (args.len() - 1).is_multiple_of(2),
         _ => args.is_empty(),
@@ -354,7 +359,30 @@ fn split_args(args: &str) -> Vec<&str> {
     if args.trim().is_empty() {
         return Vec::new();
     }
-    args.split(',').map(str::trim).collect()
+    // `{tags:list_count(,)}` passes the comma itself as the separator. A lone
+    // comma is therefore one argument, not two empty ones.
+    if args.trim() == "," {
+        return vec![","];
+    }
+    // Split on commas that are not inside quotes, so `list_item(0, ',')` keeps
+    // its separator as one argument.
+    let mut parts = Vec::new();
+    let mut start = 0;
+    let mut quote = None;
+    for (index, character) in args.char_indices() {
+        match quote {
+            Some(open) if character == open => quote = None,
+            Some(_) => {}
+            None if character == '\'' || character == '"' => quote = Some(character),
+            None if character == ',' => {
+                parts.push(args[start..index].trim());
+                start = index + 1;
+            }
+            None => {}
+        }
+    }
+    parts.push(args[start..].trim());
+    parts
 }
 
 fn apply_spec(value: &str, spec: Option<&str>) -> String {
@@ -440,6 +468,40 @@ fn apply_function(value: &str, name: &str, args: &[&str]) -> String {
                 Ok(number) => format!("{number:.digits$}"),
                 Err(_) => value.to_string(),
             }
+        }
+        "select" => {
+            let key = unquote(args[0]);
+            value
+                .split(',')
+                .filter_map(|pair| pair.split_once(':'))
+                .find(|(id, _)| id.trim().eq_ignore_ascii_case(key))
+                .map(|(_, found)| found.trim().to_string())
+                .unwrap_or_default()
+        }
+        "list_count" => value
+            .split(unquote(args[0]))
+            .filter(|item| !item.trim().is_empty())
+            .count()
+            .to_string(),
+        "list_item" => {
+            let items: Vec<&str> = value
+                .split(unquote(args[1]))
+                .map(str::trim)
+                .filter(|item| !item.is_empty())
+                .collect();
+            let index = args[0].parse::<isize>().unwrap_or(0);
+            let index = if index < 0 {
+                items.len() as isize + index
+            } else {
+                index
+            };
+            index
+                .try_into()
+                .ok()
+                .and_then(|index: usize| items.get(index))
+                .copied()
+                .unwrap_or("")
+                .to_string()
         }
         _ => value.to_string(),
     }
@@ -682,6 +744,63 @@ mod tests {
         assert_eq!(
             Template::parse("{title:contains()}").unwrap_err(),
             TemplateError::BadArguments("contains".into())
+        );
+    }
+
+    #[test]
+    fn identifier_and_list_functions_follow_calibre_semantics() {
+        let mut context = ctx();
+        context.insert(
+            "identifiers".into(),
+            "isbn:9780441172719, amazon:B000FC1PWA".into(),
+        );
+        context.insert("tags".into(), "space opera,adventure, ,dune".into());
+
+        assert_eq!(
+            Template::parse("{identifiers:select(isbn)}")
+                .unwrap()
+                .render(&context),
+            "9780441172719"
+        );
+        assert_eq!(
+            Template::parse("{identifiers:select(ISBN)}")
+                .unwrap()
+                .render(&context),
+            "9780441172719"
+        );
+        assert_eq!(
+            Template::parse("{identifiers:select(asin)}")
+                .unwrap()
+                .render(&context),
+            ""
+        );
+        assert_eq!(
+            Template::parse("{tags:list_count(,)}")
+                .unwrap()
+                .render(&context),
+            "3"
+        );
+        assert_eq!(
+            Template::parse("{tags:list_item(0,',')}")
+                .unwrap()
+                .render(&context),
+            "space opera"
+        );
+        assert_eq!(
+            Template::parse("{tags:list_item(-1,',')}")
+                .unwrap()
+                .render(&context),
+            "dune"
+        );
+        assert_eq!(
+            Template::parse("{tags:list_item(9,',')}")
+                .unwrap()
+                .render(&context),
+            ""
+        );
+        assert_eq!(
+            Template::parse("{tags:list_count()}").unwrap_err(),
+            TemplateError::BadArguments("list_count".into())
         );
     }
 
