@@ -1,9 +1,10 @@
 # Lorebook — what is left
 
 **As of 2026-12-05.** Branch `m3-2-dedupe`, 286 workspace tests pass, clippy
-clean, `svelte-check` clean, UI build succeeds. R0 is complete except the live
-webview gate. R1 is complete except signed distribution, which is blocked on a
-signing key; R2 is active.
+clean, `svelte-check` clean, UI build succeeds. R0 and R2-R6 are complete. R1
+is complete except signed distribution, which is blocked on a signing key.
+Two checklist rows remain: distribution signing and Calibre's nonexistent sync
+protocol, both recorded with their proving commands below.
 
 This file is the execution checklist, not the design. `docs/ROADMAP.md` owns the
 direction and stage definitions; `docs/PLAN.md` owns the detail and evidence;
