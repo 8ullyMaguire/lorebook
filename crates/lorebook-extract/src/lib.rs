@@ -830,8 +830,11 @@ fn join_zip_path(dir: &Path, href: &str) -> String {
     } else {
         dir.join(&href)
     };
+    // ZIP entry names always use `/`, while `PathBuf` uses `\` on Windows.
+    // Normalise before splitting so a nested media path is not one segment.
+    let joined = joined.to_string_lossy().replace('\\', "/");
     let mut parts: Vec<String> = Vec::new();
-    for part in joined.to_string_lossy().split('/') {
+    for part in joined.split('/') {
         match part {
             "" | "." => {}
             ".." => {
