@@ -158,6 +158,7 @@ export interface Profile {
     density: string;
     paneLayout: string;
     paneWidth: number;
+    saveTemplate: string;
   };
   keys: Record<string, string>;
   views: ProfileView[];

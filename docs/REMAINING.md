@@ -95,8 +95,8 @@ direction and stage definitions; `docs/PLAN.md` owns the detail and evidence;
       `startswith`, `endswith`, `replace`, `mod`, `format_number`) are done;
       **built-in display templates** (`[ui.columnTemplates]`) are done; the
       rest of the function registry and metadata mapping files are open;
-      **save-to-disk is done**
-      (`builtin.save_to_disk`).
+      **save-to-disk is done** (`builtin.save_to_disk`, with a profile
+      `[ui] saveTemplate` and a selection action).
 - [x] Tag browser with hierarchy, counts; column colouring; virtual libraries
       as saved queries with counts. Six facets with counts and dot-depth, UI
       browser, virtual-library counts, parent aggregation and column colouring

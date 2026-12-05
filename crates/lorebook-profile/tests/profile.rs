@@ -75,6 +75,7 @@ fn built_in_column_templates_are_profile_data() {
         r#"
 [ui]
 theme = "nord"
+saveTemplate = "{series}/{title}"
 
 [ui.columnTemplates]
 title = "{title:uppercase()}"
@@ -91,6 +92,7 @@ authors = "{authors:replace(\" \", \"_\")}"
         "{title:uppercase()}"
     );
     assert_eq!(profile.ui.column_templates.len(), 2);
+    assert_eq!(profile.ui.save_template, "{series}/{title}");
 }
 
 #[test]
@@ -136,6 +138,7 @@ fn an_exported_profile_reloads_identically() {
             pane_layout: "hidden".into(),
             pane_width: 300,
             column_templates: Default::default(),
+            save_template: "{authors}/{title}".into(),
             extra: Default::default(),
         },
         keys: [("gg".to_string(), "book.first".to_string())].into(),

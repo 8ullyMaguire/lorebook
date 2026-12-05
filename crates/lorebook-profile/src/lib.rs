@@ -40,6 +40,9 @@ pub struct Ui {
     /// means the raw value is shown.
     #[serde(default)]
     pub column_templates: BTreeMap<String, String>,
+    /// Default path template for `builtin.save_to_disk`.
+    #[serde(default = "default_save_template")]
+    pub save_template: String,
     #[serde(flatten)]
     pub extra: BTreeMap<String, toml::Value>,
 }
@@ -133,6 +136,10 @@ pub struct View {
     pub extra: BTreeMap<String, toml::Value>,
 }
 
+fn default_save_template() -> String {
+    "{authors}/{title}".into()
+}
+
 impl Default for Ui {
     fn default() -> Self {
         Self {
@@ -141,6 +148,7 @@ impl Default for Ui {
             pane_layout: "right".into(),
             pane_width: 352,
             column_templates: BTreeMap::new(),
+            save_template: default_save_template(),
             extra: BTreeMap::new(),
         }
     }
@@ -176,6 +184,8 @@ struct RawUi {
     pane_width: Option<u16>,
     #[serde(default)]
     column_templates: BTreeMap<String, String>,
+    #[serde(default)]
+    save_template: Option<String>,
     #[serde(flatten)]
     extra: BTreeMap<String, toml::Value>,
 }
@@ -349,6 +359,9 @@ fn merge(profile: &mut Profile, layer: &RawProfile) {
                 .ui
                 .column_templates
                 .insert(column.clone(), template.clone());
+        }
+        if let Some(save_template) = &ui.save_template {
+            profile.ui.save_template = save_template.clone();
         }
         for (key, value) in &ui.extra {
             profile.ui.extra.insert(key.clone(), value.clone());

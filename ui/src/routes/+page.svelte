@@ -601,6 +601,23 @@
   }
 
   /** Destructive: confirm the count before moving anything. */
+  async function saveSelectedToDisk() {
+    if (selectedIds.length === 0) return;
+    const dest = await open({ directory: true, multiple: false, title: 'Save books to disk' });
+    if (typeof dest !== 'string') return;
+    try {
+      const result = (await api.invokeCommand('builtin.save_to_disk', {
+        books: selectedIds,
+        template: library.profile?.ui.saveTemplate || '{authors}/{title}',
+        dest
+      })) as { files?: string[] };
+      const count = result.files?.length ?? 0;
+      bulkMessage = `Saved ${count} file${count === 1 ? '' : 's'}.`;
+    } catch (e) {
+      bulkMessage = String(e);
+    }
+  }
+
   async function trashSelected() {
     if (selectedIds.length === 0) return;
     const count = selectedIds.length;
@@ -1487,6 +1504,9 @@
             {#if selectedIds.length === 2}
               <button onclick={previewMerge} disabled={library.loading}>merge\u2026</button>
             {/if}
+            <button class="secondary" onclick={saveSelectedToDisk} disabled={library.loading}>
+              save to disk…
+            </button>
             <button class="danger" onclick={trashSelected} disabled={library.loading}>trash</button>
             <button class="secondary" onclick={() => (selectedIds = [])}>clear</button>
           </div>

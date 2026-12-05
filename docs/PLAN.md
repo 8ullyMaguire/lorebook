@@ -1816,8 +1816,17 @@ filename.
 lands under `<dest>/Three/`; a `../escape` template is refused. Workspace 245
 passed, clippy clean. Mutation allows `..` and the refusal assertion fails.
 
-**Still open:** metadata mapping files,
-and a save-to-disk UI action.
+**Selection action (2026-12-05).** The book-list selection bar has a save to
+disk action: it picks a directory, renders the profile's `[ui] saveTemplate`
+(default `{authors}/{title}`), and calls `builtin.save_to_disk` for the selected
+books. The profile value is data, so a user can choose `{author_sort}/{series}`
+without a rebuild; the command's path sanitisation and refusal rules are
+unchanged. Proof: `cargo test -p lorebook-profile` → 9 passed including the
+`saveTemplate` fixture; `svelte-check` 0/0 and the Vite build exit 0 for the
+new action; workspace 279 passed, clippy clean. The UI click itself remains
+under the WebKitGTK gate.
+
+**Still open:** metadata mapping files.
 
 ## R2.4b — Hierarchical tag browser (PARTIAL 2026-12-05)
 
