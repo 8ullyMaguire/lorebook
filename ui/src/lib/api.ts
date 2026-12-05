@@ -292,6 +292,14 @@ export function metadataSearch(
   return invoke<{ suggestions: Suggestion[] }>('metadata_search', { provider, query, key });
 }
 
+export function metadataApply(
+  book: number,
+  suggestion: Suggestion,
+  fields: string[]
+): Promise<Book> {
+  return invoke<Book>('metadata_apply', { book, suggestion, fields });
+}
+
 export interface CustomColumn {
   id: number;
   label: string;

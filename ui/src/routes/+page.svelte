@@ -721,6 +721,18 @@
     suggestions = [];
   }
 
+  async function applySuggestionField(
+    suggestion: import('$lib/api').Suggestion,
+    field: string
+  ) {
+    if (!detail) return;
+    const updated = await library.applySuggestion(detail.id, suggestion, [field]);
+    if (updated) {
+      detail = updated;
+      customValues = await library.customValues(updated.id);
+    }
+  }
+
   async function editColumnTemplate(column: api.CustomColumn) {
     const template = prompt('Composite template:', column.template ?? '');
     if (template === null) return;
@@ -1659,7 +1671,24 @@
                         {suggestion.year ? ` \u00b7 ${suggestion.year}` : ''}
                         \u00b7 {suggestion.provider}
                       </span>
-                      <button class="link" onclick={() => useSuggestion(suggestion)}>use</button>
+                      <div class="pick">
+                        <button class="link" onclick={() => useSuggestion(suggestion)}>use all</button>
+                        {#if suggestion.title}
+                          <button class="link" onclick={() => applySuggestionField(suggestion, 'title')}>title</button>
+                        {/if}
+                        {#if suggestion.authors.length > 0}
+                          <button class="link" onclick={() => applySuggestionField(suggestion, 'authors')}>authors</button>
+                        {/if}
+                        {#if suggestion.subjects.length > 0}
+                          <button class="link" onclick={() => applySuggestionField(suggestion, 'tags')}>tags</button>
+                        {/if}
+                        {#if suggestion.language}
+                          <button class="link" onclick={() => applySuggestionField(suggestion, 'language')}>language</button>
+                        {/if}
+                        {#if suggestion.isbn}
+                          <button class="link" onclick={() => applySuggestionField(suggestion, 'isbn')}>isbn</button>
+                        {/if}
+                      </div>
                     </li>
                   {/each}
                 </ul>
@@ -1938,6 +1967,7 @@
   .suggestions { list-style: none; padding: 0; margin: var(--space-2) 0; font-size: var(--size-sm); }
   .suggestions li { padding: var(--space-2) 0; border-bottom: 1px solid var(--border); display: flex; gap: var(--space-2); align-items: baseline; flex-wrap: wrap; }
   .suggestions strong { flex: 1; }
+  .suggestions .pick { display: flex; gap: var(--space-2); align-items: baseline; flex-wrap: wrap; }
   .search { display: flex; gap: var(--space-2); align-items: center; padding: var(--space-2) var(--space-3); }
   .search input { flex: 1; max-width: 34rem; }
   .search .meta { color: var(--text-muted); font-size: var(--size-sm); }

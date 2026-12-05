@@ -36,11 +36,11 @@ tree, not intentions.
 
 - Branch `m3-2-dedupe`. The R1.2 extraction slice is committed with this plan
   update (2026-12-05).
-- **264 tests pass** (`cargo test --workspace`): 264 passed, 0 failed, 2
+- **265 tests pass** (`cargo test --workspace`): 265 passed, 0 failed, 2
   ignored (the 10k performance gate and one metadata-network test). By
   binary: app 3; builtins 6; calibre unit 21 + composite 2 + fts 1 + interop
   30 + matches_calibre 3 + meta_view 12 + reading 2 + schema 3 + search 9;
-  CLI 4; core 8; extract 12; kernel 12; library plugin 1 unit + 30
+  CLI 4; core 8; extract 12; kernel 12; library plugin 1 unit + 31
   integration; metadata 7; OPDS 3; parse 9; profile 7; scan 22 unit + 33
   integration; scan plugin 9; template 8; WASM 7.
 - `cargo clippy --workspace --all-targets` is warning-free; `svelte-check` is
@@ -614,8 +614,22 @@ Open Library and Google Books fixture mapping, encoding, missing key); a live
 clippy clean; svelte-check 0/0; UI build ok. Mutation: disabling the
 `enabled` check makes the disabled-provider test fail, then restored.
 
-**Still open:** XML (DNB/K10plus) and GraphQL (Hardcover) adapters; per-field
-pick lists (the form takes a whole suggestion today).
+**Per-field suggestions (2026-12-05).** `metadata.apply {book, suggestion,
+fields}` applies only the fields the user picked. A selected title, author list
+or language replaces that field; tags merge with the book's existing tags; an
+ISBN replaces the old ISBN while every other identifier scheme survives. The
+edit carries `expectedModified`, so a book changed between lookup and apply is
+refused. The UI shows a `title`, `authors`, `tags`, `language` or `isbn` action
+on each suggestion; `use all` still pre-fills the editor form.
+
+**Proof:** `cargo test -p lorebook-library-plugin metadata_apply` → 1 passed:
+the first call changes title/tags/ISBN but leaves the old author and language,
+the second changes authors/language and leaves the earlier fields, and empty or
+unknown field sets are refused. Workspace 265 passed, clippy clean,
+svelte-check 0/0, UI build ok. Mutation applies every field regardless of the
+selection and the `Old Author` assertion fails; restored.
+
+**Still open:** XML (DNB/K10plus) and GraphQL (Hardcover) adapters.
 
 ---
 

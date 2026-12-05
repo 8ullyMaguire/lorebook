@@ -59,6 +59,7 @@ fn the_library_plugin_registers_its_commands_and_service() {
         "library.recent",
         "metadata.providers",
         "metadata.search",
+        "metadata.apply",
         "column.list",
         "column.create",
         "column.delete",
@@ -1620,6 +1621,118 @@ fn metadata_backfill_fills_only_blank_fields_from_a_provider() {
         .unwrap();
     assert!(again["books"][0]["fields"].as_array().unwrap().is_empty());
     assert_eq!(again["books"][0]["applied"], false);
+}
+
+#[test]
+fn metadata_apply_takes_only_the_selected_suggestion_fields() {
+    let dir = tempfile::tempdir().unwrap();
+    let library_path = dir.path().join("Library");
+    let conn = lorebook_calibre::create_library(&library_path).unwrap();
+    conn.execute(
+        "INSERT INTO books (title, sort) VALUES ('Old Title', 'Old Title')",
+        [],
+    )
+    .unwrap();
+    drop(conn);
+
+    let kernel = kernel_with_library();
+    let commands = kernel
+        .require_service::<CommandRegistry>("commands")
+        .unwrap();
+    commands
+        .invoke(
+            "library.open",
+            json!({"path": library_path.to_string_lossy()}),
+        )
+        .unwrap();
+    commands
+        .invoke(
+            "book.update",
+            json!({
+                "id": 1,
+                "edit": {
+                    "title": "Old Title",
+                    "authors": ["Old Author"],
+                    "tags": ["keep"],
+                    "languages": ["eng"],
+                    "identifiers": [
+                        {"scheme": "isbn", "value": "old-isbn"},
+                        {"scheme": "ao3", "value": "123"}
+                    ]
+                }
+            }),
+        )
+        .unwrap();
+
+    let suggestion = json!({
+        "provider": "fixture",
+        "id": "dune",
+        "title": "New Title",
+        "authors": ["New Author"],
+        "year": 1965,
+        "isbn": "9780441013593",
+        "language": "fre",
+        "subjects": ["one", "two"],
+        "coverUrl": null
+    });
+    let applied = commands
+        .invoke(
+            "metadata.apply",
+            json!({
+                "book": 1,
+                "suggestion": suggestion,
+                "fields": ["title", "tags", "isbn"]
+            }),
+        )
+        .unwrap();
+
+    assert_eq!(applied["title"], "New Title");
+    assert_eq!(applied["authors"], json!(["Old Author"]));
+    assert_eq!(applied["tags"], json!(["keep", "one", "two"]));
+    assert_eq!(applied["languages"], json!(["eng"]));
+    let identifiers = applied["identifiers"].as_array().unwrap();
+    assert_eq!(identifiers.len(), 2, "{identifiers:?}");
+    assert!(
+        identifiers
+            .iter()
+            .any(|identifier| identifier["scheme"] == "isbn"
+                && identifier["value"] == "9780441013593"),
+        "{identifiers:?}"
+    );
+    assert!(
+        identifiers
+            .iter()
+            .any(|identifier| identifier["scheme"] == "ao3" && identifier["value"] == "123"),
+        "unrelated identifiers must survive: {identifiers:?}"
+    );
+
+    let second = commands
+        .invoke(
+            "metadata.apply",
+            json!({
+                "book": 1,
+                "suggestion": suggestion,
+                "fields": ["authors", "language"]
+            }),
+        )
+        .unwrap();
+    assert_eq!(second["authors"], json!(["New Author"]));
+    assert_eq!(second["languages"], json!(["fre"]));
+    assert_eq!(second["title"], "New Title");
+    assert_eq!(second["tags"], json!(["keep", "one", "two"]));
+
+    assert!(commands
+        .invoke(
+            "metadata.apply",
+            json!({"book": 1, "suggestion": suggestion, "fields": []}),
+        )
+        .is_err());
+    assert!(commands
+        .invoke(
+            "metadata.apply",
+            json!({"book": 1, "suggestion": suggestion, "fields": ["publisher"]}),
+        )
+        .is_err());
 }
 
 #[test]

@@ -448,6 +448,20 @@ fn metadata_search(
     )
 }
 
+#[tauri::command]
+fn metadata_apply(
+    book: i64,
+    suggestion: serde_json::Value,
+    fields: Vec<String>,
+    state: State<AppState>,
+) -> IpcResult<serde_json::Value> {
+    invoke(
+        &state,
+        "metadata.apply",
+        serde_json::json!({"book": book, "suggestion": suggestion, "fields": fields}),
+    )
+}
+
 /// Custom-column commands.
 #[tauri::command]
 fn list_columns(state: State<AppState>) -> IpcResult<serde_json::Value> {
@@ -789,6 +803,7 @@ pub fn run() {
             recent_libraries,
             metadata_providers,
             metadata_search,
+            metadata_apply,
             list_columns,
             create_column,
             arrange_columns,

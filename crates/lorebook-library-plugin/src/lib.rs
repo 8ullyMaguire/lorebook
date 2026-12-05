@@ -1424,6 +1424,44 @@ impl Plugin for LibraryPlugin {
         register(
             ctx,
             CommandSpec::new(
+                "metadata.apply",
+                "Apply only the selected fields from a metadata suggestion",
+            )
+            .undoable()
+            .permission("library.write")
+            .arg("book", true)
+            .arg("suggestion", true)
+            .arg("fields", true),
+            {
+                let library = library.clone();
+                move |invocation| {
+                    let book = arg_i64(&invocation, "book")?;
+                    let suggestion: lorebook_metadata::Suggestion = serde_json::from_value(
+                        invocation.args.get("suggestion").cloned().ok_or_else(|| {
+                            CommandError::InvalidArgs("`suggestion` is required".into())
+                        })?,
+                    )
+                    .map_err(|e| CommandError::InvalidArgs(format!("`suggestion`: {e}")))?;
+                    let fields: Vec<String> =
+                        serde_json::from_value(invocation.args.get("fields").cloned().ok_or_else(
+                            || CommandError::InvalidArgs("`fields` is required".into()),
+                        )?)
+                        .map_err(|e| CommandError::InvalidArgs(format!("`fields`: {e}")))?;
+                    let current = library.get(book).map_err(command_error)?.ok_or_else(|| {
+                        CommandError::Handler(format!("book {book} does not exist"))
+                    })?;
+                    let edit = suggestion_edit(&current, &suggestion, &fields)?;
+                    library
+                        .update(book, &edit)
+                        .map(|book| json!(book))
+                        .map_err(command_error)
+                }
+            },
+        )?;
+
+        register(
+            ctx,
+            CommandSpec::new(
                 "metadata.backfill",
                 "Fill blank fields from a provider's first suggestion",
             )
@@ -2292,6 +2330,80 @@ fn arg_string(invocation: &CommandInvocation, key: &str) -> Result<String, Comma
         .and_then(Value::as_str)
         .map(ToOwned::to_owned)
         .ok_or_else(|| CommandError::InvalidArgs(format!("`{key}` must be a string")))
+}
+
+/// Build the edit for `metadata.apply`: unlike backfill, the user explicitly
+/// selected these fields, so a selected field replaces the current value while
+/// every other field is left alone. Tags merge (a suggestion rarely repeats the
+/// user's own tags), and an ISBN replaces the old ISBN while preserving other
+/// identifier schemes.
+fn suggestion_edit(
+    current: &BookDto,
+    suggestion: &lorebook_metadata::Suggestion,
+    fields: &[String],
+) -> Result<lorebook_calibre::BookEdit, CommandError> {
+    if fields.is_empty() {
+        return Err(CommandError::InvalidArgs(
+            "select at least one field to apply".into(),
+        ));
+    }
+    let mut edit = lorebook_calibre::BookEdit::default();
+    for field in fields {
+        match field.as_str() {
+            "title" => edit.title = Some(suggestion.title.clone()),
+            "authors" => {
+                if suggestion.authors.is_empty() {
+                    return Err(CommandError::InvalidArgs(
+                        "the suggestion has no authors".into(),
+                    ));
+                }
+                edit.authors = Some(suggestion.authors.clone());
+            }
+            "tags" => {
+                if suggestion.subjects.is_empty() {
+                    return Err(CommandError::InvalidArgs(
+                        "the suggestion has no subjects".into(),
+                    ));
+                }
+                let mut tags = current.tags.clone();
+                for subject in &suggestion.subjects {
+                    if !tags.iter().any(|tag| tag.eq_ignore_ascii_case(subject)) {
+                        tags.push(subject.clone());
+                    }
+                }
+                edit.tags = Some(tags);
+            }
+            "language" => {
+                let language = suggestion.language.as_ref().ok_or_else(|| {
+                    CommandError::InvalidArgs("the suggestion has no language".into())
+                })?;
+                edit.languages = Some(vec![language.clone()]);
+            }
+            "isbn" => {
+                let isbn = suggestion.isbn.as_ref().ok_or_else(|| {
+                    CommandError::InvalidArgs("the suggestion has no ISBN".into())
+                })?;
+                let mut identifiers: Vec<lorebook_calibre::MetadataIdentifier> = current
+                    .identifiers
+                    .iter()
+                    .filter(|identifier| !identifier.scheme.eq_ignore_ascii_case("isbn"))
+                    .cloned()
+                    .collect();
+                identifiers.push(lorebook_calibre::MetadataIdentifier {
+                    scheme: "isbn".into(),
+                    value: isbn.clone(),
+                });
+                edit.identifiers = Some(identifiers);
+            }
+            other => {
+                return Err(CommandError::InvalidArgs(format!(
+                    "unknown field {other:?}; choose title, authors, tags, language or isbn"
+                )));
+            }
+        }
+    }
+    edit.expected_modified = current.last_modified.clone();
+    Ok(edit)
 }
 
 fn backfill_edit(

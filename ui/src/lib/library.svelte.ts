@@ -153,6 +153,26 @@ class LibraryStore {
     }
   }
 
+  /** Apply selected fields from one suggestion, keeping the selection in sync. */
+  async applySuggestion(
+    id: number,
+    suggestion: api.Suggestion,
+    fields: string[]
+  ): Promise<api.Book | null> {
+    this.loading = true;
+    this.error = null;
+    try {
+      this.selected = await api.metadataApply(id, suggestion, fields);
+      await this.reload();
+      return this.selected;
+    } catch (e) {
+      this.fail(e);
+      return null;
+    } finally {
+      this.loading = false;
+    }
+  }
+
   async loadColumns() {
     try {
       this.columns = (await api.listColumns()).columns;
