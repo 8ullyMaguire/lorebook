@@ -178,7 +178,8 @@ impl Plugin for ScanPlugin {
             ctx,
             CommandSpec::new("scan.import", "Import one source into the library")
                 .arg("source", true)
-                .arg("mode", false),
+                .arg("mode", false)
+                .arg("index_text", false),
             {
                 let library = library.clone();
                 let events = events.clone();
@@ -199,11 +200,26 @@ impl Plugin for ScanPlugin {
                         .path()
                         .map_err(|error| CommandError::Handler(error.to_string()))?
                         .ok_or_else(|| CommandError::Handler("no library is open".into()))?;
+                    let index_text = invocation
+                        .args
+                        .get("index_text")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false);
                     let outcome = with_scan(&library, |conn| {
                         scan_crate::import_source(conn, source, Path::new(&root), mode)
                     })?;
-                    let value = serde_json::to_value(&outcome)
+                    let mut value = serde_json::to_value(&outcome)
                         .map_err(|error| CommandError::Handler(error.to_string()))?;
+                    if index_text {
+                        match library.index_text(outcome.book) {
+                            Ok(chars) => value["indexedChars"] = json!(chars),
+                            Err(error) => {
+                                if let Some(warnings) = value["warnings"].as_array_mut() {
+                                    warnings.push(json!(error.to_string()));
+                                }
+                            }
+                        }
+                    }
                     events.emit("scan.imported", value.clone());
                     Ok(value)
                 }

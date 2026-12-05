@@ -36,7 +36,7 @@ tree, not intentions.
 
 - Branch `m3-2-dedupe`. The R1.2 extraction slice is committed with this plan
   update (2026-12-05).
-- **256 tests pass** (`cargo test --workspace`): 217 passed, 0 failed, 0
+- **257 tests pass** (`cargo test --workspace`): 218 passed, 0 failed, 0
   ignored. Kernel 9; library plugin 23; CLI 2; profile 5; OPDS 3; builtins 2; reading 1; chapters 1; conversion 1; undo 1; chains 1; WASM 7; metadata exchange 1; EPUB split/merge 1; backfill 1; book text 2; save-to-disk 1; metadata 7; scan plugin 8; template 6; scan unit 22 + integration
   32; extract 9; app wiring 3; calibre interop 29; the rest are the M1-M3
   suites.
@@ -1587,7 +1587,7 @@ search "spice", snippet has `[spice]`, status 1/1). Workspace 244 passed,
 clippy clean, svelte-check 0/0. Mutation skips the insert and the text search
 finds zero hits.
 
-**Still open:** off-thread bulk indexing with progress, indexing on import,
+**Still open:** progress reporting during a bulk sweep,
 EPUB asset extraction, and PDF text-layout quality.
 
 ## R2.3b — Save to disk (PARTIAL 2026-12-05)
@@ -1688,7 +1688,20 @@ two TXT books index in one sweep and "beta" finds exactly the second.
 Workspace 250 passed, clippy clean, svelte-check 0/0, UI build ok. Mutation
 iterates zero ids and the indexed count fails.
 
-**Still open:** progress reporting and import-time auto-indexing.
+**Import-time indexing (2026-12-05).** `scan.import {source, mode?, index_text?}`
+can index the imported book's text in the same command. The import itself is
+unchanged; after the source is copied (or linked), `LibraryService::index_text`
+extracts outside the lock and writes the FTS row, returning `indexedChars`.
+An extraction failure becomes a warning on the import result, never a failed
+import.
+
+**Proof:** `cargo test -p lorebook-scan-plugin importing_with_index` → 1
+passed: a TXT book imports with `index_text: true`, reports a positive
+`indexedChars`, and `fts.text_search "beta"` finds it immediately. Workspace
+257 passed, clippy clean. Mutation skips the indexing branch and the
+`indexedChars` assertion fails.
+
+**Still open:** progress reporting during a bulk sweep.
 
 ## R3.1 — Command metadata and permissions (DONE 2026-12-05)
 

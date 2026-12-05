@@ -300,3 +300,37 @@ fn a_read_only_library_refuses_scan_writes_but_still_lists_the_inbox() {
     drop(library);
     drop(books);
 }
+
+#[test]
+fn importing_with_index_text_makes_the_book_searchable_immediately() {
+    let kernel = kernel();
+    let commands = kernel
+        .require_service::<CommandRegistry>("commands")
+        .unwrap();
+    let library = open_empty_library(&commands);
+    let books = tempfile::tempdir().unwrap();
+    fs::write(
+        books.path().join("Anon - Field Notes.txt"),
+        b"alpha beta gamma delta",
+    )
+    .unwrap();
+
+    commands
+        .invoke("scan.run", json!({"path": books.path().to_string_lossy()}))
+        .unwrap();
+    let outcome = commands
+        .invoke("scan.import", json!({"source": 1, "index_text": true}))
+        .unwrap();
+    assert!(outcome["indexedChars"].as_i64().unwrap() > 0, "{outcome}");
+
+    let hits = commands
+        .invoke(
+            "fts.text_search",
+            json!({"query": "beta", "limit": 10, "offset": 0}),
+        )
+        .unwrap();
+    assert_eq!(hits["total"], json!(1), "{hits}");
+
+    drop(library);
+    drop(books);
+}
