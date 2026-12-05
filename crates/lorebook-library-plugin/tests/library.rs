@@ -1704,8 +1704,22 @@ fn text_index_all_sweeps_every_readable_source() {
             json!({"path": library_path.to_string_lossy()}),
         )
         .unwrap();
+    let events = kernel
+        .require_service::<lorebook_kernel::EventBus>("events")
+        .unwrap();
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let sink = seen.clone();
+    events.on("fts.index.progress", move |event| {
+        sink.lock().unwrap().push((
+            event.payload["done"].clone(),
+            event.payload["total"].clone(),
+        ));
+    });
     let report = commands.invoke("fts.index_all", json!({})).unwrap();
     assert_eq!(report["indexed"], 2);
+    let seen = seen.lock().unwrap().clone();
+    assert_eq!(seen.first(), Some(&(json!(0), json!(2))), "{seen:?}");
+    assert_eq!(seen.last(), Some(&(json!(2), json!(2))), "{seen:?}");
     assert!(report["failed"].as_array().unwrap().is_empty());
     let page = commands
         .invoke("fts.text_search", json!({"query": "beta"}))

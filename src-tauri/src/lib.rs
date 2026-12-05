@@ -25,7 +25,7 @@ use lorebook_kernel::{CommandRegistry, CorePlugin, Kernel};
 use lorebook_library_plugin::{BookDto, BookPage, LibraryPlugin};
 use lorebook_scan_plugin::ScanPlugin;
 use serde::de::DeserializeOwned;
-use tauri::{Manager, State};
+use tauri::{Emitter, Manager, State};
 
 /// Tauri managed state: the plugin kernel. The open library is a service
 /// provided by `lorebook.library`, not a second state store here.
@@ -741,7 +741,17 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
-            app.manage(AppState::default());
+            let state = AppState::default();
+            if let Ok(events) = state
+                .kernel
+                .require_service::<lorebook_kernel::EventBus>("events")
+            {
+                let handle = app.handle().clone();
+                events.on("fts.index.progress", move |event| {
+                    let _ = handle.emit("lorebook://fts-progress", event.payload.clone());
+                });
+            }
+            app.manage(state);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

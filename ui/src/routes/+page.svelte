@@ -9,6 +9,7 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
   import { open } from '@tauri-apps/plugin-dialog';
+  import { listen } from '@tauri-apps/api/event';
   import * as api from '$lib/api';
   import { library, PAGE_SIZE } from '$lib/library.svelte';
   import { inbox } from '$lib/inbox.svelte';
@@ -345,6 +346,16 @@
       // Progress is decoration; a library without the additive table still lists.
     }
   }
+
+  onMount(() => {
+    let unlisten: (() => void) | undefined;
+    void listen<{ done: number; total: number }>('lorebook://fts-progress', (event) => {
+      textIndexMessage = `indexed ${event.payload.done}/${event.payload.total}`;
+    }).then((off) => {
+      unlisten = off;
+    });
+    return () => unlisten?.();
+  });
 
   onMount(async () => {
     try {
@@ -1430,6 +1441,7 @@
               type="button"
               class="secondary"
               onclick={async () => {
+                textIndexMessage = 'indexing…';
                 try {
                   const report = await api.ftsIndexAll();
                   textIndexMessage = `indexed ${report.indexed} books`;

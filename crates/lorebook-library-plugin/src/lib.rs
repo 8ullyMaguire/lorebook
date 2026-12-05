@@ -507,6 +507,15 @@ impl LibraryService {
     /// Index every book with a readable source. Errors are collected per book
     /// so one bad file does not abort the sweep.
     pub fn index_all_text(&self) -> Result<(i64, Vec<Value>), LibraryError> {
+        self.index_all_text_with(|_, _| {})
+    }
+
+    /// The sweep with a progress callback; `done` is the number already
+    /// attempted and `total` is fixed before the first book.
+    pub fn index_all_text_with<F>(&self, mut progress: F) -> Result<(i64, Vec<Value>), LibraryError>
+    where
+        F: FnMut(i64, i64),
+    {
         let ids: Vec<i64> = self.with_library(|library| {
             let mut stmt = library.conn().prepare(
                 "SELECT DISTINCT book FROM book_sources
@@ -516,14 +525,17 @@ impl LibraryService {
             let rows = stmt.query_map([], |r| r.get(0))?;
             Ok(rows.collect::<std::result::Result<Vec<i64>, _>>()?)
         })?;
+        let total = ids.len() as i64;
         let mut indexed = 0;
         let mut failed = Vec::new();
-        for id in ids {
+        for (done, id) in ids.into_iter().enumerate() {
+            progress(done as i64, total);
             match self.index_text(id) {
                 Ok(_) => indexed += 1,
                 Err(error) => failed.push(json!({"book": id, "error": error.to_string()})),
             }
         }
+        progress(total, total);
         Ok((indexed, failed))
     }
 
@@ -1751,8 +1763,14 @@ impl Plugin for LibraryPlugin {
             ),
             {
                 let library = library.clone();
+                let events = ctx.require::<EventBus>("events")?;
                 move |_invocation| {
-                    let (indexed, failed) = library.index_all_text().map_err(command_error)?;
+                    let (indexed, failed) = library
+                        .index_all_text_with(|done, total| {
+                            events
+                                .emit("fts.index.progress", json!({"done": done, "total": total}));
+                        })
+                        .map_err(command_error)?;
                     Ok(json!({"indexed": indexed, "failed": failed}))
                 }
             },

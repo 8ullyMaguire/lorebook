@@ -1673,8 +1673,7 @@ search "spice", snippet has `[spice]`, status 1/1). Workspace 244 passed,
 clippy clean, svelte-check 0/0. Mutation skips the insert and the text search
 finds zero hits.
 
-**Still open:** progress reporting during a bulk sweep,
-EPUB asset extraction, and PDF text-layout quality.
+**Still open:** EPUB asset extraction and PDF text-layout quality.
 
 ## R2.3b — Save to disk (PARTIAL 2026-12-05)
 
@@ -1822,7 +1821,16 @@ passed: a TXT book imports with `index_text: true`, reports a positive
 257 passed, clippy clean. Mutation skips the indexing branch and the
 `indexedChars` assertion fails.
 
-**Still open:** progress reporting during a bulk sweep.
+**Bulk progress (2026-12-05).** The sweep reports `(done, total)` through
+`index_all_text_with`; the `fts.index_all` command forwards each step as the
+`fts.index.progress` kernel event, and the Tauri shell relays it to the UI as
+`lorebook://fts-progress`. The text search panel shows `indexed n/total` while
+the sweep runs.
+
+**Proof:** `cargo test -p lorebook-library-plugin text_index_all` → 1 passed:
+the test subscribes to the kernel event bus, sees `(0, 2)` first and `(2, 2)`
+last. Workspace 262 passed, clippy clean, svelte-check 0/0, UI build ok.
+Mutation renames the event and the listener sees an empty list; restored.
 
 ## R3.1 — Command metadata and permissions (DONE 2026-12-05)
 

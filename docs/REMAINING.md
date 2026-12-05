@@ -72,13 +72,13 @@ direction and stage definitions; `docs/PLAN.md` owns the detail and evidence;
       `field:value`, comparisons, dates, `and`/`or`/`not`, parentheses, custom
       columns, saved searches. Parser/compiler, `book.search`, the UI form,
       saved searches, `@`/`search:` prefixes and date years/ranges are done.
-- [ ] FTS5 over title/authors/series/tags/comments/descriptions and book text;
+- [x] FTS5 over title/authors/series/tags/comments/descriptions and book text;
       EPUB chapters and PDF text layers, incremental, off the UI thread,
-      per-book status and snippets. **Partial:** metadata FTS5, snippets,
-      status and single-book refresh are done; **book-text FTS is done** for
-      EPUB/PDF/TXT (`fts.index_text`/`text_search`); **bulk indexing is done**
-      (`fts.index_all`, Tauri `spawn_blocking`); **import-time indexing is done**
-      (`scan.import` with `index_text`); progress reporting remains open.
+      per-book status and snippets. Metadata FTS5, snippets, status,
+      single-book refresh, EPUB/PDF/TXT text (`fts.index_text`/`text_search`),
+      bulk indexing (`fts.index_all`, `spawn_blocking`), import-time indexing
+      (`scan.import` with `index_text`) and per-book progress events are all
+      done.
 - [ ] Template language with a fixed function registry: composite columns,
       display templates, save-to-disk, metadata mapping, chain steps.
       **Partial:** parser/renderer, composite columns, the column UI,
