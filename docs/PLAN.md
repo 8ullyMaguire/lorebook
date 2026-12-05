@@ -405,12 +405,17 @@ matching rule to each custom value.
 overrides `Read`, keeps the other four defaults, and the numeric and contains
 conditions match as documented. Workspace 258 passed, clippy clean,
 svelte-check 0/0, UI build ok. Mutation makes an override a no-op and the
-`Read` assertion fails (`left: "#98c379" right: "#00ff00"`); restored.
+`Read` assertion fails (`left: "#98c379" right: "#00ff00"`); restored. The
+table-cell pass is UI-only and checked by svelte-check and the production
+build.
+
+**Table colouring (2026-12-05).** The same first-match rule colours the table
+cell when a view displays a custom column, so `reading_status` is colour-coded
+both in the detail pane and in the list.
 
 **Still open:** parent-node aggregation in the hierarchy (a tag whose children
-match should count once per book), count/tag combine modes, table-cell
-colouring, and virtual libraries as a column/layout preset rather than a saved
-query.
+match should count once per book), count/tag combine modes, and virtual
+libraries as a column/layout preset rather than a saved query.
 
 ---
 

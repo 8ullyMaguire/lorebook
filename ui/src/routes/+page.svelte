@@ -1503,7 +1503,10 @@
                 />
               </td>
               {#each viewColumns as column (column)}
-                <td class:formats={column === 'formats'}>
+                <td
+                  class:formats={column === 'formats'}
+                  style:color={colorFor(column, customPage[book.id]?.[column])}
+                >
                   {#if column === 'title'}
                     {book.title}
                     {#if snippets[book.id]}<div class="snippet">{snippets[book.id]}</div>{/if}
