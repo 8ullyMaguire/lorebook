@@ -67,6 +67,33 @@ columns = ["title"]
 }
 
 #[test]
+fn built_in_column_templates_are_profile_data() {
+    let dir = tempfile::tempdir().unwrap();
+    let library = dir.path().join("Library");
+    write(
+        &library.join(".lorebook/profile.toml"),
+        r#"
+[ui]
+theme = "nord"
+
+[ui.columnTemplates]
+title = "{title:uppercase()}"
+authors = "{authors:replace(\" \", \"_\")}"
+"#,
+    );
+    let profile = load(
+        &dir.path().join("missing.toml"),
+        &lorebook_profile::library_profile_path(&library),
+    )
+    .unwrap();
+    assert_eq!(
+        profile.ui.column_templates.get("title").unwrap(),
+        "{title:uppercase()}"
+    );
+    assert_eq!(profile.ui.column_templates.len(), 2);
+}
+
+#[test]
 fn a_library_profile_works_without_a_global_one() {
     let dir = tempfile::tempdir().unwrap();
     let library = dir.path().join("Library");
@@ -108,6 +135,7 @@ fn an_exported_profile_reloads_identically() {
             density: "dense".into(),
             pane_layout: "hidden".into(),
             pane_width: 300,
+            column_templates: Default::default(),
             extra: Default::default(),
         },
         keys: [("gg".to_string(), "book.first".to_string())].into(),

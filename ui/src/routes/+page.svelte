@@ -1069,10 +1069,14 @@
     return customColumnsByLower.get(column.toLowerCase())?.name ?? column;
   }
 
+  function displayValue(book: Book, column: string, fallback: string): string {
+    return book.display?.[column] ?? fallback;
+  }
+
   function bookCell(book: Book, column: string): string {
-    if (column === 'title') return book.title;
-    if (column === 'authors') return book.authors.join(', ') || '—';
-    if (column === 'formats') return book.formats.join(' ') || '—';
+    if (column === 'title') return displayValue(book, 'title', book.title);
+    if (column === 'authors') return displayValue(book, 'authors', book.authors.join(', ') || '—');
+    if (column === 'formats') return displayValue(book, 'formats', book.formats.join(' ') || '—');
     return showColumnValue(customPage[book.id]?.[column], customColumnsByLabel.get(column));
   }
 
@@ -1668,7 +1672,7 @@
                   style:color={colorFor(column, customPage[book.id]?.[column])}
                 >
                   {#if column === 'title'}
-                    {book.title}
+                    {displayValue(book, 'title', book.title)}
                     {#if snippets[book.id]}<div class="snippet">{snippets[book.id]}</div>{/if}
                     {#if readingProgress[book.id] !== undefined}
                       <div
@@ -1727,7 +1731,7 @@
 
       <aside class="detail">
         {#if detail}
-          <h2>{detail.title}</h2>
+          <h2>{displayValue(detail, 'title', detail.title)}</h2>
           {#if editing}
             <form class="edit" onsubmit={saveEdit}>
               <label>Title<input bind:value={form.title} required /></label>
@@ -1753,13 +1757,13 @@
             </form>
           {:else}
             <dl>
-              <dt>Authors</dt><dd>{detail.authors.join(', ') || '\u2014'}</dd>
+              <dt>Authors</dt><dd>{displayValue(detail, 'authors', detail.authors.join(', ') || '\u2014')}</dd>
               <dt>Series</dt>
-              <dd>{detail.series ? `${detail.series} #${detail.seriesIndex}` : '\u2014'}</dd>
-              <dt>Formats</dt><dd>{detail.formats.join(', ') || '\u2014'}</dd>
-              <dt>Tags</dt><dd>{detail.tags.join(', ') || '\u2014'}</dd>
-              <dt>Publisher</dt><dd>{detail.publisher ?? '\u2014'}</dd>
-              <dt>Languages</dt><dd>{detail.languages.join(', ') || '\u2014'}</dd>
+              <dd>{displayValue(detail, 'series', detail.series ? `${detail.series} #${detail.seriesIndex}` : '\u2014')}</dd>
+              <dt>Formats</dt><dd>{displayValue(detail, 'formats', detail.formats.join(', ') || '\u2014')}</dd>
+              <dt>Tags</dt><dd>{displayValue(detail, 'tags', detail.tags.join(', ') || '\u2014')}</dd>
+              <dt>Publisher</dt><dd>{displayValue(detail, 'publisher', detail.publisher ?? '\u2014')}</dd>
+              <dt>Languages</dt><dd>{displayValue(detail, 'languages', detail.languages.join(', ') || '\u2014')}</dd>
               <dt>Identifiers</dt>
               <dd>
                 {detail.identifiers.map((i) => `${i.scheme}: ${i.value}`).join(', ') || '\u2014'}

@@ -1,6 +1,6 @@
 # Lorebook — what is left
 
-**As of 2026-12-05.** Branch `m3-2-dedupe`, 277 workspace tests pass, clippy
+**As of 2026-12-05.** Branch `m3-2-dedupe`, 279 workspace tests pass, clippy
 clean, `svelte-check` clean, UI build succeeds. R0 is complete except the live
 webview gate. R1 is complete except signed distribution, which is blocked on a
 signing key; R2 is active.
@@ -93,8 +93,9 @@ direction and stage definitions; `docs/PLAN.md` owns the detail and evidence;
       with scalar custom fields**, **`for ... rof` loops over multi-value
       fields** and **string/comparison functions** (`strlen`, `contains`,
       `startswith`, `endswith`, `replace`, `mod`, `format_number`) are done;
-      the rest of the function registry, display templates and mapping files
-      are open; **save-to-disk is done**
+      **built-in display templates** (`[ui.columnTemplates]`) are done; the
+      rest of the function registry and metadata mapping files are open;
+      **save-to-disk is done**
       (`builtin.save_to_disk`).
 - [x] Tag browser with hierarchy, counts; column colouring; virtual libraries
       as saved queries with counts. Six facets with counts and dot-depth, UI
@@ -106,8 +107,10 @@ direction and stage definitions; `docs/PLAN.md` owns the detail and evidence;
       per-column formatting. **Partial:** create/delete/reorder/hide/rename,
       composite template editing (`column.set_template`) and **date/number
       display formats** (`column.set_format`, applied in the table and detail
-      pane), and **drag-to-reorder** (`column.arrange`) are done; datatype
-      changes and built-in display templates are open.
+      pane), **drag-to-reorder** (`column.arrange`) and **built-in display
+      templates** (`[ui.columnTemplates]`, rendered by `library.list`,
+      `book.search` and `library.get`) are done; datatype changes remain open
+      because Calibre's own editor replaces rather than retypes a column.
 
 ## R3 — Configurable surface
 

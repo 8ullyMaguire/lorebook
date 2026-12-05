@@ -36,6 +36,10 @@ pub struct Ui {
     pub pane_layout: String,
     /// Detail-pane width in CSS pixels; the UI clamps it for safety.
     pub pane_width: u16,
+    /// Display templates for built-in columns, keyed by column name. Empty
+    /// means the raw value is shown.
+    #[serde(default)]
+    pub column_templates: BTreeMap<String, String>,
     #[serde(flatten)]
     pub extra: BTreeMap<String, toml::Value>,
 }
@@ -136,6 +140,7 @@ impl Default for Ui {
             density: "comfortable".into(),
             pane_layout: "right".into(),
             pane_width: 352,
+            column_templates: BTreeMap::new(),
             extra: BTreeMap::new(),
         }
     }
@@ -169,6 +174,8 @@ struct RawUi {
     pane_layout: Option<String>,
     #[serde(default)]
     pane_width: Option<u16>,
+    #[serde(default)]
+    column_templates: BTreeMap<String, String>,
     #[serde(flatten)]
     extra: BTreeMap<String, toml::Value>,
 }
@@ -336,6 +343,12 @@ fn merge(profile: &mut Profile, layer: &RawProfile) {
         }
         if let Some(pane_width) = ui.pane_width {
             profile.ui.pane_width = pane_width;
+        }
+        for (column, template) in &ui.column_templates {
+            profile
+                .ui
+                .column_templates
+                .insert(column.clone(), template.clone());
         }
         for (key, value) in &ui.extra {
             profile.ui.extra.insert(key.clone(), value.clone());

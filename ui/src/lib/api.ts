@@ -31,6 +31,8 @@ export interface Book {
   identifiers: { scheme: string; value: string }[];
   comments: string | null;
   lastModified: string | null;
+  /** Rendered built-in column templates, keyed by column name. */
+  display?: Record<string, string>;
 }
 
 /** A partial edit, as `BookEdit` in `lorebook-calibre`. */

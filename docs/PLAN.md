@@ -36,12 +36,12 @@ tree, not intentions.
 
 - Branch `m3-2-dedupe`. The R1.2 extraction slice is committed with this plan
   update (2026-12-05).
-- **277 tests pass** (`cargo test --workspace`): 277 passed, 0 failed, 3
+- **279 tests pass** (`cargo test --workspace`): 279 passed, 0 failed, 3
   ignored (the 10k performance gate and two metadata-network tests). By
   binary: app 3; builtins 6; calibre unit 21 + composite 3 + fts 1 + interop
   31 + matches_calibre 3 + meta_view 12 + reading 2 + schema 3 + search 9;
-  CLI 4; core 8; extract 12; kernel 12; library plugin 1 unit + 33
-  integration; metadata 12; OPDS 3; parse 9; profile 8; scan 22 unit + 33
+  CLI 4; core 8; extract 12; kernel 12; library plugin 1 unit + 34
+  integration; metadata 12; OPDS 3; parse 9; profile 9; scan 22 unit + 33
   integration; scan plugin 9; template 10; WASM 7.
 - `cargo clippy --workspace --all-targets` is warning-free; `svelte-check` is
   clean and the UI production build succeeds.
@@ -323,9 +323,23 @@ command writes, lists and refuses the wrong type). Workspace 272 passed,
 clippy clean, svelte-check 0/0, UI build ok. Mutation replaces `display`
 instead of merging it and the `make_category` assertion fails; restored.
 
-**Still open:** changing a column's datatype after creation, display templates
-on built-in columns, and drag-and-drop ordering (buttons are the current
-surface).
+**Built-in display templates (2026-12-05).** `[ui.columnTemplates]` in a
+profile maps a built-in column name to a template. The merged profile is read
+once per page, templates are parsed before the query, and each book carries a
+`display` map rendered from its own title, authors, tags, series, formats and
+metadata. `library.list`, `book.search` and `library.get` all return it; the
+table and detail pane prefer the rendered value and fall back to the raw one.
+A malformed template is a profile error naming the column, not a blank cell.
+Drag-to-reorder for custom columns uses `column.arrange` from the previous
+slice. Proof: `cargo test -p lorebook-profile built_in_column` → 1 passed;
+`cargo test -p lorebook-library-plugin built_in_column` → 1 passed (uppercase
+title, underscore author, `Dune #1` series through both list and get); forcing
+`with_display` to return early fails that test; workspace 279 passed, clippy
+clean, svelte-check 0/0, UI build ok.
+
+**Still open:** changing a column's datatype after creation (Calibre's own
+column editor does not offer that either; a replacement column is the
+operation).
 
 ---
 
@@ -399,9 +413,9 @@ arity is validated at parse time. Proof: `cargo test -p lorebook-template`
 → 10 passed; negating `contains` fails the fixture assertion; workspace 277
 passed, clippy clean, svelte-check 0/0, UI build ok.
 
-**Still open:** the rest of Calibre's function registry, display templates on
-built-in columns, save-to-disk templates and metadata mapping. Composite
-columns exist and render; the template language is not complete.
+**Still open:** the rest of Calibre's function registry, save-to-disk
+templates and metadata mapping. Built-in display templates are done through
+`[ui.columnTemplates]`; composite columns exist and render.
 
 ---
 
@@ -1803,7 +1817,7 @@ filename.
 lands under `<dest>/Three/`; a `../escape` template is refused. Workspace 245
 passed, clippy clean. Mutation allows `..` and the refusal assertion fails.
 
-**Still open:** display templates as column formats, metadata mapping files,
+**Still open:** metadata mapping files,
 and a save-to-disk UI action.
 
 ## R2.4b — Hierarchical tag browser (PARTIAL 2026-12-05)

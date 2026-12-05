@@ -2267,6 +2267,7 @@ dependencies = [
  "lorebook-kernel",
  "lorebook-metadata",
  "lorebook-profile",
+ "lorebook-template",
  "rusqlite",
  "serde",
  "serde_json",

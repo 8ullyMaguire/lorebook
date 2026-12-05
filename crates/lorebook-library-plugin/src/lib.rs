@@ -10,8 +10,10 @@ use lorebook_kernel::{
     CommandError, CommandInvocation, CommandRegistry, CommandSpec, Context, EventBus, KernelError,
     Plugin, ServiceName,
 };
+use lorebook_template::Template;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 use std::sync::Mutex;
 use thiserror::Error;
@@ -445,12 +447,29 @@ impl LibraryService {
         ))
     }
 
+    /// Parse the built-in column display templates from the merged profile.
+    /// A malformed template is a visible profile error, not an empty cell.
+    fn display_templates(&self) -> Result<BTreeMap<String, Template>, LibraryError> {
+        let profile = self.profile()?;
+        let mut templates = BTreeMap::new();
+        for (column, source) in &profile.ui.column_templates {
+            let template = Template::parse_program(source)
+                .map_err(|e| LibraryError::Profile(format!("column template {column}: {e}")))?;
+            templates.insert(column.clone(), template);
+        }
+        Ok(templates)
+    }
+
     pub fn list_page(&self, limit: i64, offset: i64) -> Result<BookPage, LibraryError> {
+        let templates = self.display_templates()?;
         self.with_library(|library| {
             let books = lorebook_calibre::list_books_page(library.conn(), limit, offset)?;
             let total = lorebook_calibre::count_books(library.conn())?;
             Ok(BookPage {
-                books: books.iter().map(BookDto::from).collect(),
+                books: books
+                    .iter()
+                    .map(|book| BookDto::from(book).with_display(&templates))
+                    .collect(),
                 total,
                 offset: offset.max(0),
                 limit: limit.clamp(1, PAGE_MAX_LIMIT),
@@ -459,10 +478,15 @@ impl LibraryService {
     }
 
     pub fn search(&self, query: &str, limit: i64, offset: i64) -> Result<BookPage, LibraryError> {
+        let templates = self.display_templates()?;
         self.with_library(|library| {
             let page = lorebook_calibre::search_books(library.conn(), query, limit, offset)?;
             Ok(BookPage {
-                books: page.books.iter().map(BookDto::from).collect(),
+                books: page
+                    .books
+                    .iter()
+                    .map(|book| BookDto::from(book).with_display(&templates))
+                    .collect(),
                 total: page.total,
                 offset: offset.max(0),
                 limit: limit.clamp(1, PAGE_MAX_LIMIT),
@@ -619,13 +643,16 @@ impl LibraryService {
     }
 
     pub fn get(&self, id: i64) -> Result<Option<BookDto>, LibraryError> {
+        let templates = self.display_templates()?;
         self.with_library(|library| {
             let book = lorebook_calibre::get_book(library.conn(), id)?;
             let Some(book) = book else {
                 return Ok(None);
             };
             let meta = lorebook_calibre::get_book_metadata(library.conn(), id)?;
-            Ok(Some(BookDto::from_parts(&book, meta.as_ref())))
+            Ok(Some(
+                BookDto::from_parts(&book, meta.as_ref()).with_display(&templates),
+            ))
         })
     }
 
@@ -958,6 +985,10 @@ pub struct BookDto {
     pub identifiers: Vec<lorebook_calibre::MetadataIdentifier>,
     pub comments: Option<String>,
     pub last_modified: Option<String>,
+    /// Rendered built-in column templates, keyed by column name. Empty when
+    /// the profile defines no templates.
+    #[serde(default)]
+    pub display: BTreeMap<String, String>,
 }
 
 fn ms(t: Option<std::time::SystemTime>) -> Option<i64> {
@@ -985,7 +1016,52 @@ impl BookDto {
             identifiers: meta.map(|m| m.identifiers.clone()).unwrap_or_default(),
             comments: meta.and_then(|m| m.comments.clone()),
             last_modified: meta.and_then(|m| m.last_modified.clone()),
+            display: BTreeMap::new(),
         }
+    }
+
+    fn with_display(mut self, templates: &BTreeMap<String, Template>) -> Self {
+        if templates.is_empty() {
+            return self;
+        }
+        let mut context = HashMap::new();
+        context.insert("title".into(), self.title.clone());
+        context.insert("sort".into(), self.sort.clone().unwrap_or_default());
+        context.insert(
+            "author_sort".into(),
+            self.author_sort.clone().unwrap_or_default(),
+        );
+        context.insert("authors".into(), self.authors.join(" & "));
+        context.insert("tags".into(), self.tags.join(","));
+        context.insert("series".into(), self.series.clone().unwrap_or_default());
+        context.insert(
+            "series_index".into(),
+            if self.series_index == 0.0 {
+                String::new()
+            } else {
+                self.series_index.to_string()
+            },
+        );
+        context.insert("formats".into(), self.formats.join(","));
+        context.insert(
+            "publisher".into(),
+            self.publisher.clone().unwrap_or_default(),
+        );
+        context.insert("languages".into(), self.languages.join(","));
+        context.insert("comments".into(), self.comments.clone().unwrap_or_default());
+        context.insert(
+            "timestamp".into(),
+            self.timestamp_ms.map(|v| v.to_string()).unwrap_or_default(),
+        );
+        context.insert(
+            "pubdate".into(),
+            self.pubdate_ms.map(|v| v.to_string()).unwrap_or_default(),
+        );
+        self.display = templates
+            .iter()
+            .map(|(column, template)| (column.clone(), template.render(&context)))
+            .collect();
+        self
     }
 }
 

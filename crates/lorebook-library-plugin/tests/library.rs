@@ -1987,3 +1987,63 @@ fn profile_reorder_views_is_a_kernel_command() {
     let unknown = commands.invoke("profile.reorder_views", json!({"names": ["B", "missing"]}));
     assert!(matches!(unknown, Err(CommandError::Handler(_))));
 }
+
+#[test]
+fn built_in_column_templates_render_in_list_and_get() {
+    let kernel = kernel_with_library();
+    let commands = kernel
+        .require_service::<CommandRegistry>("commands")
+        .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("Templates");
+    commands
+        .invoke("library.create", json!({"path": path.to_string_lossy()}))
+        .unwrap();
+    let opened = lorebook_calibre::Library::open(&path).unwrap();
+    opened
+        .conn()
+        .execute(
+            "INSERT INTO books (title, sort) VALUES ('Dune Messiah', 'Dune Messiah')",
+            [],
+        )
+        .unwrap();
+    drop(opened);
+    commands
+        .invoke(
+            "book.update",
+            json!({
+                "id": 1,
+                "edit": {
+                    "authors": ["Frank Herbert"],
+                    "series": "Dune",
+                    "seriesIndex": 1.0,
+                    "tags": ["Classic"]
+                }
+            }),
+        )
+        .unwrap();
+    std::fs::create_dir_all(path.join(".lorebook")).unwrap();
+    std::fs::write(
+        path.join(".lorebook/profile.toml"),
+        r#"
+[ui]
+[ui.columnTemplates]
+title = "{title:uppercase()}"
+authors = "{authors:replace(\" \", \"_\")}"
+series = "{series} #{series_index}"
+"#,
+    )
+    .unwrap();
+
+    let listed = commands
+        .invoke("library.list", json!({"limit": 10, "offset": 0}))
+        .unwrap();
+    let book = &listed["books"][0];
+    assert_eq!(book["display"]["title"], json!("DUNE MESSIAH"));
+    assert_eq!(book["display"]["authors"], json!("Frank_Herbert"));
+    assert_eq!(book["display"]["series"], json!("Dune #1"));
+
+    let fetched = commands.invoke("library.get", json!({"id": 1})).unwrap();
+    assert_eq!(fetched["display"]["title"], json!("DUNE MESSIAH"));
+    assert_eq!(fetched["display"]["series"], json!("Dune #1"));
+}
