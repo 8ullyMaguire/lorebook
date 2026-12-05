@@ -1548,7 +1548,7 @@ restored.
 **Still open:** Metadata Backfill (network-backed, needs a provider key),
 EpubMerge/EpubSplit, and plugin-level undo for these writes.
 
-## R6.1 — Reading progress and an EPUB reader (PARTIAL 2026-12-05)
+## R6.1 — Reading progress and an EPUB reader (DONE 2026-12-05)
 
 `reading_state` (already additive) now has `get_reading_state` /
 `set_reading_state`: one row per book+format+device, validated fraction, upsert,
@@ -1633,8 +1633,22 @@ UI build ok. Mutation disables the MOBI/AZW3 selection and the command returns
 `book has no readable EPUB, MOBI or AZW3`; restored.
 Mutation skips `inject_css` and the `<style>` assertion fails; restored.
 
-**Still open:** text-level CFI (we locate the chapter start, not a character
-offset). AZW3/MOBI reads now go through `ebook-convert` into a temporary EPUB.
+**Text-level CFI (2026-12-05).** `ui/src/lib/cfi.ts` encodes and decodes the
+subset of EPUB CFI needed for a text position: `/6/{itemref}` selects the spine
+item, `!/4` enters the body, odd/even steps walk to a text node, and `:offset`
+is a character offset in that node. The reader finds the first visible text at
+the iframe's top (`caretRangeFromPoint`, then a text-node walk), builds the path
+from the DOM, and saves it after a 600 ms scroll pause. On load it walks the
+same path, places a collapsed range at the offset and scrolls that range to the
+top; malformed or chapter-start CFIs fall back to the chapter start. The iframe
+keeps scripts blocked under `sandbox="allow-same-origin"`, which only lets the
+parent read the document.
+
+**Proof:** `node --test tests/cfi.test.ts` → 3 passed (round-trip, chapter
+start, malformed input); dropping the final-odd-step guard fails the malformed
+case (`{chapter: 2, steps: [2], offset: 4}` instead of null); workspace 279
+passed, clippy clean, svelte-check 0/0, UI build ok. The click-through remains
+under the WebKitGTK gate.
 
 ## R6.3 — Metadata exchange (PARTIAL 2026-12-05)
 

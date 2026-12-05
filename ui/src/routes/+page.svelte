@@ -14,6 +14,7 @@
   import { library, PAGE_SIZE } from '$lib/library.svelte';
   import { inbox } from '$lib/inbox.svelte';
   import type { Book, MergePreview, TrashEntry } from '$lib/api';
+  import { chapterCfi, chapterFromCfi, decodeTextCfi, encodeTextCfi } from '$lib/cfi';
 
   let page = $state(0);
   let detail = $state<Book | null>(null);
@@ -59,6 +60,9 @@
   let chapters = $state<api.Chapter[]>([]);
   let readerIndex = $state(0);
   let readerError = $state('');
+  let readerFrame = $state<HTMLIFrameElement | null>(null);
+  let pendingCfi = $state('');
+  let scrollTimer: ReturnType<typeof setTimeout> | null = null;
   let viewName = $state('');
   let viewSort = $state('');
   let viewGroup = $state('');
@@ -82,17 +86,21 @@
     readerIndex = 0;
     readerError = '';
     try {
-      chapters = await api.bookChapters(book.id);
-      const saved = await api.getReadingState(book.id, 'EPUB', readingDevice());
-      if (saved && chapters.length > 0) {
+      const [loaded, saved] = await Promise.all([
+        api.bookChapters(book.id),
+        api.getReadingState(book.id, 'EPUB', readingDevice())
+      ]);
+      pendingCfi = saved?.cfi ?? '';
+      chapters = loaded;
+      if (saved && loaded.length > 0) {
         const fromCfi = chapterFromCfi(saved.cfi);
         readerIndex =
           fromCfi === null
             ? Math.min(
-                chapters.length - 1,
-                Math.max(0, Math.round(saved.posFrac * chapters.length) - 1)
+                loaded.length - 1,
+                Math.max(0, Math.round(saved.posFrac * loaded.length) - 1)
               )
-            : Math.min(chapters.length - 1, Math.max(0, fromCfi));
+            : Math.min(loaded.length - 1, Math.max(0, fromCfi));
       }
     } catch (e) {
       readerError = String(e);
@@ -102,19 +110,38 @@
 
   async function saveProgress() {
     if (!readerBook || chapters.length === 0) return;
+    const cfi = readerFrame?.contentDocument
+      ? (textCfiAtTop(readerFrame.contentDocument, readerIndex) ?? chapterCfi(readerIndex))
+      : chapterCfi(readerIndex);
     try {
       await api.setReadingState(
         readerBook.id,
         'EPUB',
         readingDevice(),
         (readerIndex + 1) / chapters.length,
-        '',
+        cfi,
         readerIndex
       );
       readingProgress = {
         ...readingProgress,
         [readerBook.id]: (readerIndex + 1) / chapters.length
       };
+    } catch (e) {
+      readerError = String(e);
+    }
+  }
+
+  async function saveChapterPosition(index: number) {
+    if (!readerBook || chapters.length === 0) return;
+    try {
+      await api.setReadingState(
+        readerBook.id,
+        'EPUB',
+        readingDevice(),
+        (index + 1) / chapters.length,
+        chapterCfi(index),
+        index
+      );
     } catch (e) {
       readerError = String(e);
     }
@@ -127,14 +154,95 @@
       return;
     }
     readerIndex = next;
-    await saveProgress();
+    pendingCfi = '';
+    await saveChapterPosition(next);
   }
 
-  /** Parse the chapter step out of our chapter-start CFI. */
-  function chapterFromCfi(cfi: string): number | null {
-    const match = /^epubcfi\(\/6\/(\d+)(?:!|$)/.exec(cfi);
-    if (!match) return null;
-    return Math.ceil(Number(match[1]) / 2) - 1;
+  /** Build a text-node CFI for the first visible text at the iframe's top. */
+  function textCfiAtTop(doc: Document, chapter: number): string | null {
+    const body = doc.body;
+    if (!body) return null;
+    let node: Node | null = null;
+    let offset = 0;
+    const caretAt = (doc as Document & {
+      caretRangeFromPoint?: (x: number, y: number) => Range | null;
+    }).caretRangeFromPoint;
+    if (typeof caretAt === 'function') {
+      const caret = caretAt.call(doc, 8, 8) ?? caretAt.call(doc, 24, 24);
+      if (caret?.startContainer.nodeType === Node.TEXT_NODE) {
+        node = caret.startContainer;
+        offset = caret.startOffset;
+      }
+    }
+    if (!node) {
+      const walker = doc.createTreeWalker(body, NodeFilter.SHOW_TEXT);
+      while (walker.nextNode()) {
+        const candidate = walker.currentNode;
+        const range = doc.createRange();
+        range.selectNodeContents(candidate);
+        const rect = range.getBoundingClientRect();
+        if (rect.bottom > 0 && rect.top < (doc.defaultView?.innerHeight ?? 0)) {
+          node = candidate;
+          offset = 0;
+          break;
+        }
+      }
+    }
+    if (!node || node.nodeType !== Node.TEXT_NODE) return null;
+    const steps: number[] = [];
+    let current: Node | null = node;
+    while (current && current !== body) {
+      const parent: Node | null = current.parentNode;
+      if (!parent) return null;
+      let ordinal = 0;
+      for (let child = parent.firstChild; child && child !== current; child = child.nextSibling) {
+        ordinal += 1;
+      }
+      steps.unshift(current.nodeType === Node.TEXT_NODE ? 2 * ordinal + 1 : 2 * ordinal + 2);
+      current = parent;
+    }
+    return steps.length > 0 ? encodeTextCfi(chapter, steps, offset) : null;
+  }
+
+  /** Scroll the iframe to a text CFI generated by `textCfiAtTop`. */
+  function scrollToTextCfi(doc: Document, cfi: string) {
+    const parsed = decodeTextCfi(cfi);
+    if (!parsed || parsed.chapter !== readerIndex || !doc.body) return;
+    let node: Node | null = doc.body;
+    for (const step of parsed.steps) {
+      const ordinal = step % 2 === 0 ? step / 2 - 1 : (step - 1) / 2;
+      node = node?.childNodes[ordinal] ?? null;
+      if (!node) return;
+    }
+    if (node.nodeType !== Node.TEXT_NODE) return;
+    const length = node.textContent?.length ?? 0;
+    const range = doc.createRange();
+    range.setStart(node, Math.min(parsed.offset, length));
+    range.collapse(true);
+    const rect = range.getBoundingClientRect();
+    const win = doc.defaultView;
+    if (win) win.scrollTo(0, Math.max(0, win.scrollY + rect.top - 8));
+  }
+
+  function onReaderLoad() {
+    const frame = readerFrame;
+    const doc = frame?.contentDocument;
+    if (!doc || !frame?.contentWindow) {
+      readerError = 'The reader document is not accessible.';
+      return;
+    }
+    if (pendingCfi) {
+      scrollToTextCfi(doc, pendingCfi);
+      pendingCfi = '';
+    }
+    frame.contentWindow.addEventListener(
+      'scroll',
+      () => {
+        if (scrollTimer) clearTimeout(scrollTimer);
+        scrollTimer = setTimeout(() => void saveProgress(), 600);
+      },
+      { passive: true }
+    );
   }
 
   function closeReader() {
@@ -1911,9 +2019,11 @@
           {/each}
         </select>
         <iframe
+          bind:this={readerFrame}
           title={chapters[readerIndex]?.title ?? 'Chapter'}
-          sandbox=""
+          sandbox="allow-same-origin"
           srcdoc={chapters[readerIndex]?.html ?? ''}
+          onload={onReaderLoad}
         ></iframe>
         <div class="reader-bar">
           <button class="secondary" onclick={() => goChapter(-1)} disabled={readerIndex === 0}>previous</button>

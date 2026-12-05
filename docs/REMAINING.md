@@ -159,11 +159,13 @@ direction and stage definitions; `docs/PLAN.md` owns the detail and evidence;
 
 ## R6 — Reading and ecosystem
 
-- [ ] EPUB reader and reading progress (`reading_state`). **Partial:**
-      chapter-level EPUB reader, per-device fractions, **inlined image assets**,
-      **chapter-start CFI positions**, **progress bars in the book list**,
-      **sanitized reader stylesheets** and **AZW3/MOBI reading via
-      `ebook-convert`** are done; text-level CFI remains open.
+- [x] EPUB reader and reading progress (`reading_state`). Chapter-level EPUB
+      reader, per-device fractions, inlined image assets, chapter-start and
+      **text-node CFI positions** (`ui/src/lib/cfi.ts`, 3 Node tests), progress
+      bars, sanitized reader stylesheets and AZW3/MOBI reading via
+      `ebook-convert` are done. The iframe keeps scripts blocked with
+      `sandbox="allow-same-origin"`. The click-through is still under the
+      WebKitGTK gate.
 - [ ] Optional metadata exchange and conversion. **Conversion export done**
       (`builtin.convert`, 1 test); **metadata exchange done** (`export` +
       `apply-metadata` round trip). Network exchange remains out.

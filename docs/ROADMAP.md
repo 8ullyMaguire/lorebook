@@ -517,10 +517,11 @@ edits. 1 CLI test; mutation applies no items. Network exchange remains out.
 format is added to the book. 1 test (EPUB→TXT); mutation zeroes the byte count.
 Metadata exchange and in-library conversion remain open.
 
-**R6.1 — Reader and progress. PARTIAL 2026-12-05.** `reading_state` read/write
+**R6.1 — Reader and progress. DONE 2026-12-05.** `reading_state` read/write
 functions + commands; `epub_chapters` + `book.chapters`; sandboxed reader modal
-with per-device fraction. 3 tests + 1 extended assertion; mutation removes the
-upsert. CFI positions, assets, AZW3/MOBI and list progress remain open.
+with per-device fraction, chapter-start and text-node CFI, inlined images, list
+progress and AZW3/MOBI conversion. 3 Node CFI tests; mutation removes the
+odd-step guard.
 
 ## R6 — Reading and ecosystem
 
