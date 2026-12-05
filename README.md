@@ -32,7 +32,9 @@ decisions recorded in §7.
 
 **M1-M3 backend, the plugin kernel, and the library and scan plugins are built.**
 286 tests pass. **R0 is complete**; **R1 is
-complete except signed distribution**, which waits on a signing key. Its
+complete except the published distribution**: the updater key, signed
+artifact path and release workflow exist, but no tagged release is published
+yet and the reproducibility/aarch64 checks remain open. Its
 read-only-library and extraction slices are done. The custody
 wire runs from a
 folder through embedded metadata (with the filename as fallback) and dedupe

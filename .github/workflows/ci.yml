@@ -64,6 +64,8 @@ jobs:
   release:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: test
+    permissions:
+      contents: write
     strategy:
       fail-fast: false
       matrix:
@@ -106,13 +108,16 @@ jobs:
       - name: Tauri CLI
         run: cargo install tauri-cli --version "^2" --locked
 
-      - name: Build the bundle
-        run: cargo tauri build --target ${{ matrix.target }} --config src-tauri/tauri.conf.json
-
-      - uses: actions/upload-artifact@v4
+      - name: Build and publish the bundle
+        uses: tauri-apps/tauri-action@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
-          name: lorebook-${{ matrix.target }}
-          path: |
-            target/${{ matrix.target }}/release/bundle/**
-            target/${{ matrix.target }}/release/lorebook
-            target/${{ matrix.target }}/release/lorebook.exe
+          tagName: ${{ github.ref_name }}
+          releaseName: Lorebook ${{ github.ref_name }}
+          releaseDraft: true
+          prerelease: false
+          updaterJsonPreferNsis: true
+          args: --target ${{ matrix.target }}

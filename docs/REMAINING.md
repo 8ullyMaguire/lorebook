@@ -2,9 +2,11 @@
 
 **As of 2026-12-05.** Branch `m3-2-dedupe`, 286 workspace tests pass, clippy
 clean, `svelte-check` clean, UI build succeeds. R0 and R2-R6 are complete. R1
-is complete except signed distribution, which is blocked on a signing key.
-Two checklist rows remain: distribution signing and Calibre's nonexistent sync
-protocol, both recorded with their proving commands below.
+is complete except the distribution row: the updater key exists and a signed
+Linux AppImage was produced locally, but no tagged release has been published
+and the reproducible-build/aarch64 checks remain open. Two checklist rows
+remain: distribution and Calibre's nonexistent sync protocol, both recorded
+with their proving commands below.
 
 This file is the execution checklist, not the design. `docs/ROADMAP.md` owns the
 direction and stage definitions; `docs/PLAN.md` owns the detail and evidence;
@@ -68,10 +70,17 @@ direction and stage definitions; `docs/PLAN.md` owns the detail and evidence;
       import throughput, startup; committed in `docs/perf-baseline.md` with an
       executable gate. Done 2026-12-04: 0.238 ms/book insert, 2 ms cold open,
       1 ms warm page, 74 ms deep page; gate-forced failure proves it can fail.
-- [ ] **Distribution.** Partial: CI on Linux/macOS/Windows and tag-only bundle
-      jobs exist; release binary builds in 2m 03s. **Still open:** signed
-      builds, update path, reproducible-build check. Blocker: no signing or
-      updater key on this host (`ls ~/.tauri/lorebook.key` → missing).
+- [ ] **Distribution.** Key generated 2026-12-05; public key committed,
+      private key/password in `~/.tauri` (600), GitHub Actions secrets set.
+      `createUpdaterArtifacts` and `tauri_plugin_updater` are wired; CI uses
+      `tauri-action@v1` to sign, upload and draft a release. **Proof:** local
+      `cargo tauri build --bundles appimage` produced
+      `Lorebook_0.1.0_amd64.AppImage` (114.51 MiB) plus `.AppImage.sig`;
+      `tests/release-config.test.ts` guards the flag, endpoint, key shape and
+      CI secret names.
+      **Still open:** publish the first tagged draft so `latest.json` exists,
+      OS code signing (notarisation/Authenticode), reproducible-build check,
+      Linux aarch64. The old missing-key blocker is closed.
 - [x] **Packaging proof.** 100 mixed EPUB/PDF/CBZ import with metadata and
       covers, counts asserted and mutation-checked; `calibredb` opens the
       packaged library. The Calibre 9.19 interop matrix also covers a
@@ -190,10 +199,13 @@ direction and stage definitions; `docs/PLAN.md` owns the detail and evidence;
 
 ## Recorded blockers (commands run 2026-12-05)
 
-- **Distribution signing / updater:** `ls ~/.tauri/lorebook.key` →
-  `No such file or directory`. No signing or updater key exists on this host.
-- **Local installers:** `command -v cargo-tauri` → nothing. Bundles are built
-  in CI, not on this host.
+- **Published release:** `gh api repos/8ullyMaguire/lorebook/releases/latest` →
+  `Not Found (HTTP 404)`. No tag has been pushed, so
+  `releases/latest/download/latest.json` has nothing behind it yet. This is
+  operational, not a missing key.
+- **Local installers:** `command -v cargo-tauri` →
+  `~/.local/share/cargo/bin/cargo-tauri`; signed AppImage bundling works on
+  this host.
 - **Live webview gate (M1.4) — resolved 2026-12-05 under Xvfb:** `Xvfb :99`
   plus Vite on `127.0.0.1:1420` renders the welcome screen and exposed the
   literal `\uXXXX` bug. Hyprland still paints no window, so that specific

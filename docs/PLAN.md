@@ -592,21 +592,34 @@ what surfaced it.
 
 ---
 
-## R1.9 — Distribution (PARTIAL 2026-12-04)
+## R1.9 — Distribution (PARTIAL 2026-12-05)
 
 `.github/workflows/ci.yml` runs fmt, clippy, the full Rust suite and the UI
 check/build on Linux, macOS and Windows for every push and pull request, plus a
 tag-only bundle job for x86_64 Linux, aarch64 macOS and x86_64 Windows. The
-release binary was built here: `cargo build --release -p lorebook` took 2m 03s;
-the Tauri CLI is not installed locally, so the installer path is CI-only.
+release binary was built here: `cargo build --release -p lorebook` took 2m 03s.
 
-**Proof:** `cargo fmt --all -- --check` → exit 0 (after formatting two
-previously unformatted files), release build exit 0. `docs/DISTRIBUTION.md`
-records what is and is not covered.
+**Signing and updater (2026-12-05).** The Tauri updater keypair was generated
+at `~/.tauri/lorebook.key` (private, mode 600) and
+`~/.tauri/lorebook.key.pub`; the public key is committed in
+`src-tauri/tauri.conf.json`, the two signing secrets are set on
+`8ullyMaguire/lorebook`, `bundle.createUpdaterArtifacts` is true, and
+`tauri_plugin_updater` is registered in `run()`. The release job now uses
+`tauri-apps/tauri-action@v1` to sign, upload and create a draft release with
+`latest.json`.
 
-**Real blocker:** signing keys and updater keys do not exist on this host;
-`ls ~/.tauri/lorebook.key` → `No such file or directory`. Signed installers,
-the updater manifest and the reproducible-build comparison stay open.
+**Proof:** `cargo tauri signer sign ...` → “Your file was signed successfully”;
+`cargo tauri build --bundles appimage` → one 114.51 MiB AppImage plus one
+updater signature; `cargo tauri build --no-bundle` exit 0. Tauri CLI v2.13.0 is
+installed at `~/.local/share/cargo/bin/cargo-tauri`. `node --test
+tests/release-config.test.ts` guards the artifact flag, endpoint, public-key
+shape and CI secret names (2 tests; forcing `createUpdaterArtifacts` to false
+fails the first).
+
+**Remaining:** no published release yet
+(`gh api repos/8ullyMaguire/lorebook/releases/latest` → 404), OS
+notarisation/Authenticode credentials, the reproducible-build comparison and
+Linux aarch64. `docs/DISTRIBUTION.md` records each one.
 
 ---
 
