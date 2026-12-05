@@ -151,7 +151,12 @@ export interface ColorRule {
 }
 
 export interface Profile {
-  ui: { theme: string; density: string };
+  ui: {
+    theme: string;
+    density: string;
+    paneLayout: string;
+    paneWidth: number;
+  };
   keys: Record<string, string>;
   views: ProfileView[];
   colors: ColorRule[];

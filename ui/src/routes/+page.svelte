@@ -304,6 +304,9 @@
     const root = document.documentElement;
     root.dataset.theme = library.profile?.ui.theme || 'system';
     root.dataset.density = library.profile?.ui.density || 'comfortable';
+    root.dataset.pane = library.profile?.ui.paneLayout || 'right';
+    const width = library.profile?.ui.paneWidth ?? 352;
+    root.style.setProperty('--detail-width', `${Math.min(800, Math.max(200, width))}px`);
   });
 
   $effect(() => {
@@ -1109,7 +1112,7 @@
   <main class="library">
     {#if library.profile}
       <p class="meta profile-meta">
-        profile: {library.profile.ui.theme} · {library.profile.ui.density}
+        profile: {library.profile.ui.theme} · {library.profile.ui.density} · panes: {library.profile.ui.paneLayout}
         {#if Object.keys(library.profile.keys).length > 0}
           · keys: {Object.entries(library.profile.keys).map(([key, command]) => `${key}=${command}`).join(', ')}
         {/if}
@@ -1918,7 +1921,10 @@
   .empty { color: var(--text-faint); padding: var(--space-4); }
   nav { display: flex; gap: var(--space-4); align-items: center; justify-content: center; padding: var(--space-3); }
   nav button:disabled { color: var(--text-faint); cursor: default; }
-  .detail { width: 22rem; border-left: 1px solid var(--border); padding: var(--space-4); overflow: auto; }
+  .detail { width: var(--detail-width, 22rem); border-left: 1px solid var(--border); padding: var(--space-4); overflow: auto; }
+  :global(html[data-pane="left"]) .body { flex-direction: row-reverse; }
+  :global(html[data-pane="left"]) .detail { border-left: 0; border-right: 1px solid var(--border); }
+  :global(html[data-pane="hidden"]) .detail { display: none; }
   .detail h2 { margin-top: 0; font-size: var(--size-lg); }
   dl { display: grid; grid-template-columns: 6rem 1fr; gap: 0.35rem var(--space-3); }
   dt { color: var(--text-muted); }

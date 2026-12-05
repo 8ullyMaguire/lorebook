@@ -32,6 +32,10 @@ pub struct Profile {
 pub struct Ui {
     pub theme: String,
     pub density: String,
+    /// `left`, `right` or `hidden`. The detail pane follows the library page.
+    pub pane_layout: String,
+    /// Detail-pane width in CSS pixels; the UI clamps it for safety.
+    pub pane_width: u16,
     #[serde(flatten)]
     pub extra: BTreeMap<String, toml::Value>,
 }
@@ -130,6 +134,8 @@ impl Default for Ui {
         Self {
             theme: "system".into(),
             density: "comfortable".into(),
+            pane_layout: "right".into(),
+            pane_width: 352,
             extra: BTreeMap::new(),
         }
     }
@@ -159,6 +165,10 @@ struct RawUi {
     theme: Option<String>,
     #[serde(default)]
     density: Option<String>,
+    #[serde(default)]
+    pane_layout: Option<String>,
+    #[serde(default)]
+    pane_width: Option<u16>,
     #[serde(flatten)]
     extra: BTreeMap<String, toml::Value>,
 }
@@ -273,6 +283,12 @@ fn merge(profile: &mut Profile, layer: &RawProfile) {
         }
         if let Some(density) = &ui.density {
             profile.ui.density = density.clone();
+        }
+        if let Some(pane_layout) = &ui.pane_layout {
+            profile.ui.pane_layout = pane_layout.clone();
+        }
+        if let Some(pane_width) = ui.pane_width {
+            profile.ui.pane_width = pane_width;
         }
         for (key, value) in &ui.extra {
             profile.ui.extra.insert(key.clone(), value.clone());

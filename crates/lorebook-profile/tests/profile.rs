@@ -17,6 +17,8 @@ fn later_layers_override_scalars_merge_keys_and_views_by_name() {
 [ui]
 theme = "dark"
 density = "compact"
+paneLayout = "left"
+paneWidth = 420
 
 [keys]
 "j" = "book.next"
@@ -52,6 +54,8 @@ columns = ["title"]
     let profile = load(&global, &lorebook_profile::library_profile_path(&library)).unwrap();
     assert_eq!(profile.ui.theme, "light");
     assert_eq!(profile.ui.density, "compact");
+    assert_eq!(profile.ui.pane_layout, "left");
+    assert_eq!(profile.ui.pane_width, 420);
     assert_eq!(profile.keys.get("j").unwrap(), "book.next");
     assert_eq!(profile.keys.get("g g").unwrap(), "book.first");
     assert_eq!(profile.views.len(), 2);
@@ -77,6 +81,8 @@ fn a_library_profile_works_without_a_global_one() {
     .unwrap();
     assert_eq!(profile.ui.theme, "sepia");
     assert_eq!(profile.ui.density, "comfortable");
+    assert_eq!(profile.ui.pane_layout, "right");
+    assert_eq!(profile.ui.pane_width, 352);
 }
 
 #[test]
@@ -100,6 +106,8 @@ fn an_exported_profile_reloads_identically() {
         ui: lorebook_profile::Ui {
             theme: "nord".into(),
             density: "dense".into(),
+            pane_layout: "hidden".into(),
+            pane_width: 300,
             extra: Default::default(),
         },
         keys: [("gg".to_string(), "book.first".to_string())].into(),

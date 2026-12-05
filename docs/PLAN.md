@@ -1831,7 +1831,19 @@ padding and size. An absent profile leaves the system preference in charge.
 **Proof:** svelte-check 0/0 and `node node_modules/vite/bin/vite.js build`
 succeed; this is presentation state, so the Rust suite is unchanged at 261.
 
-**Still open:** pane layout and drag-to-reorder.
+**Pane layout and width (2026-12-05).** `ui.paneLayout` accepts `right`
+(default), `left` or `hidden`, and `ui.paneWidth` sets the detail pane's width
+in pixels (the page clamps it to 200-800). The values are profile data applied
+as `data-pane` and the `--detail-width` custom property; no Rust library code
+changes.
+
+**Proof:** `cargo test -p lorebook-profile later_layers` → 1 passed: a global
+`paneLayout = "left"`/`paneWidth = 420` survives the library layer, and a
+profile with no pane keys falls back to right/352. Workspace 265 passed,
+clippy clean, svelte-check 0/0, UI build ok. Mutation skips the pane-layout
+merge and the test reports `left: "right"`; restored.
+
+**Still open:** drag-to-reorder.
 
 ## R2.1c — Date years and ranges (DONE 2026-12-05)
 
