@@ -64,8 +64,9 @@ custom column set. That means:
   first source; a provider registry fills gaps; the user accepts per field.
 - **Library management, not just listing.** Edit, bulk edit, merge, delete to
   trash, restore, multi-library, read-only libraries on a NAS.
-- **Interop beyond the desktop.** OPDS and the Calibre sync protocol make the
-  library usable from phones and e-readers. A server is optional, not required.
+- **Interop beyond the desktop.** Read-only OPDS makes the library usable from
+  phones and e-readers. Calibre has no documented two-way desktop sync protocol,
+  so Lorebook does not claim one. A server is optional, not required.
 - **Accessibility and translation.** Keyboard-first, screen-reader labels,
   scalable UI, translatable strings. A configurable app cannot be
   English-only and mouse-only.
@@ -429,8 +430,9 @@ byte-for-byte.
 #**R4.1 — Read-only OPDS. PARTIAL 2026-12-05.** New `lorebook-opds` crate:
 navigation + paged acquisition feeds, search, downloads, per-device Basic/query
 keys, path containment. CLI `serve`. 3 OPDS tests + 1 binary smoke test;
-mutation bypasses auth and the 401 fails. By-author navigation, thumbnails and
-Calibre sync remain open.
+mutation bypasses auth and the 401 fails. By-author navigation and thumbnails
+remain open. Calibre sync is a deliberate non-goal: no documented two-way
+desktop protocol exists.
 
 ## R4 — Interop: server, OPDS and readers
 
@@ -441,15 +443,14 @@ computer, without making the desktop app depend on a server.
   auth; localhost by default, LAN binding behind an explicit confirmation.
 - OPDS 1.x navigation, acquisition and search; per-device keys; cover and
   format links.
-- Calibre sync protocol: `/last_read_positions` read/write and the aliases a
-  Moon+ Reader Pro client expects; position writes are the only write in v1.
+- No Calibre sync protocol: Calibre exposes OPDS/content-server surfaces, not a
+  documented two-way desktop sync protocol. OPDS is the interop boundary.
 - A read-only web client for browse/search/download; no editing.
 - Users, roles and view-only grants only if multi-user is enabled; a single
   user can run without accounts.
 
-**Proof:** an OPDS client lists and downloads a book; Moon+ writes a position
-and the desktop shows it; a view-only user gets 403 on writes; a read-only
-server cannot mutate `metadata.db`.
+**Proof:** an OPDS client lists and downloads a book; a view-only user gets 403
+on writes; a read-only server cannot mutate `metadata.db`.
 
 #**R5.5 — Metadata backfill. DONE 2026-12-05.** `metadata.backfill` fills only
 blank authors/tags/languages/ISBN from a provider's first suggestion, with
@@ -464,11 +465,12 @@ the runtime check.
 
 **R5.4 — WASM host. PARTIAL 2026-12-05.** New `lorebook-wasm`: manifest
 capabilities, namespace enforcement, fuel metering, JSON ABI, startup scan of
-the plugin directory. 7 tests; mutations disable the capability gate and the
-state reload. `state.persist` keeps a bounded key/value map in a sibling
-`*.state.json`; scoped `commands.call:<pattern>` invocation; a `plugins.list`
-catalog backs the installed-plugins settings panel. A file/network capability
-set and signing policy remain open.
+the plugin directory. 17 tests including ten embedded artifacts; mutations
+disable the capability gate and the state reload. `state.persist` keeps a
+bounded key/value map in a sibling `*.state.json`; scoped
+`commands.call:<pattern>` invocation; `plugins.list`, `plugins.install_bundled`,
+`plugins.reload` and `plugins.uninstall` back the settings panel. A file/network
+capability set and signing policy remain open.
 
 **R5.3 — Chains and macros. PARTIAL 2026-12-05.** `chain.run` plus persisted
 `chain.save/list/delete/run_saved` over additive `command_chains`; failures name
@@ -626,9 +628,9 @@ that produced them.
 - **R3:** a TOML profile adds a column, a view, a keybinding and a chain with no
   code change; the palette executes every command; the CLI and UI return the
   same rows; config round-trips.
-- **R4:** an OPDS client lists and downloads; Moon+ writes a position the
-  desktop reads; a view-only user cannot write; the server cannot mutate a
-  read-only library.
+- **R4:** an OPDS client lists and downloads; a view-only user cannot write; the
+  server cannot mutate a read-only library. Calibre sync is explicitly out of
+  scope.
 - **R5:** a plugin adds a command and a provider; a denied capability is
   refused; a chain runs on a selection and an event; undo restores the state.
 - **R6:** a CFI survives a reflow; an exchange suggestion is accepted per field

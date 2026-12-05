@@ -37,13 +37,14 @@ tree, not intentions.
 
 - Branch `m3-2-dedupe`. The R1.2 extraction slice is committed with this plan
   update (2026-12-05).
-- **286 tests pass** (`cargo test --workspace`): 286 passed, 0 failed, 3
+- **320 tests pass** (`cargo test --workspace`): 320 passed, 0 failed, 3
   ignored (the 10k performance gate and two metadata-network tests). By
   binary: app 3; builtins 6; calibre unit 21 + composite 3 + fts 1 + interop
   31 + matches_calibre 3 + meta_view 12 + reading 2 + schema 3 + search 9;
-  CLI 4; core 8; extract 12; kernel 12; library plugin 1 unit + 35
+  CLI 4; core 8; extract 12; kernel 17; library plugin 1 unit + 35
   integration; metadata 12; OPDS 3; parse 9; profile 9; scan 22 unit + 33
-  integration; scan plugin 9; template 12; WASM 11.
+  integration; scan plugin 9; template 12; WASM 17; plugin SDK 3; first-party
+  plugins 20.
 - `cargo clippy --workspace --all-targets` is warning-free; `svelte-check` is
   clean and the UI production build succeeds.
 - Crates existing: `lorebook-core` (types, BLAKE3 hashing),
@@ -1449,7 +1450,7 @@ means writing it from imagination.
 | M10 | Action chains as an event pipeline, run log | M7, M8 |
 | M11 | `reading_state` + `#read_progress` | M5 |
 | M12 | Tiered analytics + separate exchange consent | M9 |
-| M13 | OPDS + Calibre sync protocol, localhost-bound | M9, M11 |
+| M13 | Read-only OPDS, localhost-bound; no Calibre sync protocol | M9, M11 |
 | M14 | EPUB/AZW3/MOBI readers and writers | M2 |
 
 **M7 is the gating decision for M8.** Do not build the built-in plugins first
@@ -1572,14 +1573,18 @@ lorebook-cli serve_starts` starts the real binary and reads `/opds?key=` over
 TCP. Workspace 225 passed, clippy clean. Mutation returns `true` from
 `authorized`: the 401 assertion fails; restored.
 
-**Still open:** OPDS by-author/by-tag navigation, acquisition thumbnails, and
-the Calibre sync protocol.
+**Still open:** OPDS by-author/by-tag navigation and acquisition thumbnails.
+Calibre sync is not an open feature: Calibre has no documented two-way desktop
+sync protocol, so OPDS is the deliberate interoperability boundary.
 
-## R4.2 — Calibre sync protocol (PLAN)
+## R4.2 — Calibre sync boundary (DECIDED — OPDS ONLY, 2026-12-05)
 
-A strict superset of the OPDS surface behind an explicit opt-in, with a
-documented subset. It must never write to a Calibre table from the server; the
-desktop remains the only writer.
+Calibre exposes OPDS and a content server, not a documented two-way desktop
+sync protocol (`calibredb --help | grep -ci sync` returns 0). The earlier
+`/last_read_positions` plan is superseded. Lorebook serves read-only OPDS and
+does not invent a Calibre-compatible position wire. A future Lorebook sync
+protocol would be a separately named product surface, never a compatibility
+claim.
 
 ## R5.1 — Built-in tools as a plugin (PARTIAL 2026-12-05)
 
@@ -1833,15 +1838,19 @@ return an empty map and the reload assertion fails.
 
 **Settings catalog (2026-12-05).** `CatalogPlugin` registers `plugins.list`,
 which scans the plugin directory, parses every `*.toml` manifest and reports
-whether the sibling `.wasm` exists. Malformed manifests are returned under
-`errors` instead of disappearing. The desktop loads the catalog before the
-plugin modules, and the header's `plugins` panel shows id, name, version,
-capabilities, path and module presence, with a reload button. The scan does
-not instantiate modules, so a module that fails to load is still visible.
-Proof: `cargo test -p lorebook-wasm the_catalog` → 1 passed (one valid
-manifest, one broken manifest, one orphan module); emptying the capabilities
-fails the assertion; workspace 280 passed, clippy clean, svelte-check 0/0,
-UI build ok.
+whether the sibling `.wasm` exists and whether the kernel has it active.
+Malformed manifests are returned under `errors` instead of disappearing. The
+desktop loads the catalog before the plugin modules, and the header's `plugins`
+panel shows id, name, version, capabilities, path, module presence and active
+state, with install-bundled, reload and uninstall actions. The install path
+writes `<id>.toml` and `<id>.wasm` atomically, loads the module, and removes the
+files if loading fails. Uninstall unloads before deleting and keeps state unless
+asked to purge it. The scan does not instantiate modules, so a module that fails
+to load is still visible.
+Proof: `cargo test -p lorebook-wasm --test wasm` -> 14 passed, including
+install/reload/uninstall and invalid-id refusal; `cargo test -p lorebook-wasm
+--test bundled` -> 3 passed (all ten artifacts, commands, capability denial);
+workspace 320 passed, clippy clean, svelte-check 0/0, UI build ok.
 
 **Command invocation (2026-12-05).** `commands.call:<pattern>` lets a module
 invoke another kernel command through the `invoke` import. The grant is scoped:

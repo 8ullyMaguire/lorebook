@@ -2,7 +2,7 @@
 
 **Status:** implemented foundation, 2026-12-05. Crate:
 `crates/lorebook-kernel`. Tests: `cargo test -p lorebook-kernel --test kernel`
-(9 passing). This document owns the plugin architecture; `docs/ROADMAP.md` owns
+(17 passing). This document owns the plugin architecture; `docs/ROADMAP.md` owns
 the stage order and `docs/SPECIFICATION.md` owns the data model.
 
 ## 1. Why a kernel and not a plugin folder
@@ -152,15 +152,32 @@ library and scan command is now a one-line adapter over a command id.
 - **Native dylib loading.** Built-in plugins are compiled in. Dynamic native
   loading is a platform-specific, unsafe surface and is not needed to prove the
   model.
-- **WASM / third-party plugins.** That is the separate host in R5. The kernel's
-  `Plugin` trait is the shape the host adapts to; a WASM plugin is a manifest,
-  a set of commands and services, and capability checks.
-- **Capabilities.** Built-ins are trusted. External plugins get
-  deny-by-default capabilities at the host boundary in R5.
 - **Async activation.** `apply` is synchronous and must not block. Long work
   belongs in commands or a background job service, not in activation.
 - **A reactive UI layer.** The UI consumes the command/event surface; it does
   not observe the kernel's internals.
+
+## 5.1 The WASM host
+
+`lorebook-wasm` adapts a `.wasm` module plus `<id>.toml` manifest to the same
+`Plugin` trait. The manifest grants capabilities; the host import checks them at
+every call. Commands must live under the plugin id's namespace. Each invocation
+gets a fresh store and 5,000,000 fuel. `commands.register`, `events.emit`,
+`state.persist` and scoped `commands.call:<pattern>` are the grantable surface;
+there is no filesystem or network import.
+
+`CatalogPlugin` owns the settings path: `plugins.list`,
+`plugins.install_bundled`, `plugins.reload` and `plugins.uninstall`. The app
+embeds ten first-party artifacts and writes them atomically on install. The
+catalog reports both module presence and kernel activation state. A successful
+load registers a disposer for every command, so unload/reload cannot leave a
+duplicate registration behind.
+
+The ten modules are `duplicate-audit`, `count-pages`, `quality-check`,
+`extract-isbn`, `reading-list`, `clean-metadata`, `author-book-count`,
+`manage-series`, `import-list` and `reading-goal`. They are Lorebook-native
+reimplementations of the jobs of popular Calibre plugins, not binary-compatible
+Calibre plugins.
 
 ## 6. Tests that pin the contract
 
@@ -177,6 +194,11 @@ library and scan command is now a one-line adapter over a command id.
 | `a_service_type_mismatch_is_an_error_not_a_panic` | Typed services fail cleanly |
 | `a_failed_apply_runs_the_effects_it_registered` | Failed `apply` leaves nothing behind |
 | `a_plugin_cannot_provide_a_service_it_did_not_declare` | `provides` is enforced |
+| `a_kernel_without_core_keeps_dependents_loaded_and_inactive` | Removing the core degrades gracefully |
+| `a_replacement_core_activates_dependents` | A replacement core reactivates the graph |
+| `core_can_be_unloaded_and_reinstalled` | The core is replaceable like any plugin |
+| `unloading_core_removes_services_and_commands` | No stale services/commands survive |
+| `a_runtime_plugin_name_can_be_unloaded` | Runtime ids route through `unload_name` |
 
 Mutation check: reversing the effect loop (`rev()` removed) makes
 `effects_revert_in_lifo_order` fail with `left: ["first", "second"]`. That is

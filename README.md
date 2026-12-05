@@ -31,21 +31,18 @@ fanfiction-first manager. The fanfiction column set is a preset. See
 decisions recorded in §7.
 
 **M1-M3 backend, the plugin kernel, and the library and scan plugins are built.**
-286 tests pass. **R0 is complete**; **R1 is
-complete except the published distribution**: the updater key, signed
-artifact path and release workflow exist, but no tagged release is published
-yet and the reproducibility/aarch64 checks remain open. Its
-read-only-library and extraction slices are done. The custody
-wire runs from a
-folder through embedded metadata (with the filename as fallback) and dedupe
-into the inbox, a managed
-import copies a file into the Calibre book layout with its cover, a missing
-file can be
-located again, and a read-only library refuses every write. `calibredb` itself
-lists a managed import. The UI has scan, inbox, missing-file, locate,
-read-only and metadata-warning views. M1.4 remains environment-blocked because
-WebKitGTK does not
-paint under this Hyprland session.
+320 tests pass. **R0 is complete**; **R1 is
+complete except the first published release**: the updater key, signed artifact
+path, in-app update panel and manifest validator exist, and the release binary
+is bit-reproducible, but no tagged release is published yet. The aarch64 build
+remains open. Its read-only-library and extraction slices are done. The custody
+wire runs from a folder through embedded metadata (with the filename as
+fallback) and dedupe into the inbox, a managed import copies a file into the
+Calibre book layout with its cover, a missing file can be located again, and a
+read-only library refuses every write. `calibredb` itself lists a managed
+import. The UI has scan, inbox, missing-file, locate, read-only and
+metadata-warning views. M1.4 remains environment-blocked because WebKitGTK does
+not paint under this Hyprland session.
 
 Done:
 - Open an existing Calibre library; create a new one Calibre can open.
@@ -65,11 +62,16 @@ Done:
 - Tauri v2 shell and SvelteKit UI: open or create a library, page through its
   books, see one book's detail, scan a folder, resolve an inbox pair, and see
   missing files.
-- Plugin kernel (`crates/lorebook-kernel`, 9 tests): revertible effects,
+- Plugin kernel (`crates/lorebook-kernel`, 17 tests): revertible effects,
   declared service dependencies, dependency-driven activation, cycle and
-  duplicate detection. `lorebook.core` is a plugin providing `commands`,
-  `events` and `config`; the Tauri shell loads it and exposes
-  `kernel_commands` / `kernel_invoke`.
+  duplicate detection, plus core replacement/unload/reinstall. `lorebook.core`
+  is a plugin providing `commands`, `events` and `config`; the Tauri shell
+  loads it and exposes `kernel_commands` / `kernel_invoke`.
+- WASM plugin host and ten first-party modules: duplicate audit, page count,
+  quality check, ISBN extraction, reading lists, metadata cleanup, author
+  counts, series management, import-list resolution and reading goals. The
+  header's `plugins` panel installs, reloads and uninstalls them; manifests
+  grant only the commands each module calls.
 - `lorebook.library` owns the open library and publishes `library.open`,
   `library.create`, `library.close`, `library.path`, `library.list`,
   `library.get` as commands. The Tauri commands are thin adapters over those
@@ -102,7 +104,7 @@ Verified:
 
 | claim | measured |
 |---|---|
-| 117 cargo tests (audit) | **117 passed, 0 failed, 0 ignored** on 2026-10-04; **286 passed** on 2026-12-05 after the plugin kernel, library/scan plugins, parser wiring, dedupe-to-inbox, import, read-only, extraction and editor work |
+| 117 cargo tests (audit) | **117 passed, 0 failed, 0 ignored** on 2026-10-04; **320 passed** on 2026-12-05 after the plugin kernel, library/scan plugins, parser wiring, dedupe-to-inbox, import, read-only, extraction, editor, WASM host and first-party plugins |
 | clippy clean | `cargo clippy --workspace --all-targets`, no output |
 | tree clean | 0 modified |
 
@@ -178,7 +180,7 @@ Done:
   "through" would be to drop a file the user still has. The loser keeps its own
   path, hash, kind and state when it does move.
 
-Verified: 286 cargo tests, clippy clean across the workspace, and the 15-check
+Verified: 320 cargo tests, clippy clean across the workspace, and the 15-check
 real-Calibre interop suite still passes.
 
 **The bug that was hiding under two broken tests.** `calibre_schema.sql` never
@@ -245,7 +247,7 @@ fixtures/                  a real Calibre 9.15 metadata.db, used by the tests
 
 ```sh
 cargo build
-cargo test          # 286 tests, no external dependencies needed
+cargo test          # 320 tests, no external dependencies needed
 ```
 
 The end-to-end interop test needs `calibre` on `PATH` and exits 77 (skip)

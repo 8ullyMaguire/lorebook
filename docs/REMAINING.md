@@ -1,12 +1,13 @@
 # Lorebook — what is left
 
-**As of 2026-12-05.** Branch `m3-2-dedupe`, 286 workspace tests pass, clippy
+**As of 2026-12-05.** Branch `m3-2-dedupe`, 320 workspace tests pass, clippy
 clean, `svelte-check` clean, UI build succeeds. R0 and R2-R6 are complete. R1
-is complete except the distribution row: the updater key exists and a signed
-Linux AppImage was produced locally, but no tagged release has been published
-and the reproducible-build/aarch64 checks remain open. Two checklist rows
-remain: distribution and Calibre's nonexistent sync protocol, both recorded
-with their proving commands below.
+is complete except distribution: the updater key exists, a signed Linux
+AppImage was produced locally, the in-app update panel and manifest validator
+are wired, and the release binary is bit-reproducible. The first tagged release
+is still pending. Calibre sync is a recorded product boundary, not an open
+feature: Calibre exposes OPDS/content-server surfaces, not a documented
+two-way desktop sync protocol.
 
 This file is the execution checklist, not the design. `docs/ROADMAP.md` owns the
 direction and stage definitions; `docs/PLAN.md` owns the detail and evidence;
@@ -72,15 +73,17 @@ direction and stage definitions; `docs/PLAN.md` owns the detail and evidence;
       1 ms warm page, 74 ms deep page; gate-forced failure proves it can fail.
 - [ ] **Distribution.** Key generated 2026-12-05; public key committed,
       private key/password in `~/.tauri` (600), GitHub Actions secrets set.
-      `createUpdaterArtifacts` and `tauri_plugin_updater` are wired; CI uses
-      `tauri-action@v1` to sign, upload and draft a release. **Proof:** local
-      `cargo tauri build --bundles appimage` produced
+      `createUpdaterArtifacts`, `tauri_plugin_updater`, the in-app update panel,
+      and the manifest validator are wired. CI uses `tauri-action@v1` to sign,
+      upload and draft a release, then validates the draft before publishing.
+      **Proof:** local `cargo tauri build --bundles appimage` produced
       `Lorebook_0.1.0_amd64.AppImage` (114.51 MiB) plus `.AppImage.sig`;
       `tests/release-config.test.ts` guards the flag, endpoint, key shape and
-      CI secret names.
-      **Still open:** publish the first tagged draft so `latest.json` exists,
-      OS code signing (notarisation/Authenticode), reproducible-build check,
-      Linux aarch64. The old missing-key blocker is closed.
+      CI secret names; `tests/release-manifest.test.ts` rejects missing
+      platforms/assets/signatures and wrong-tag URLs.
+      **Still open:** publish the first tagged draft so `latest.json` exists;
+      OS code signing (notarisation/Authenticode); Linux aarch64. The
+      reproducible-binary gate is measured and green.
 - [x] **Packaging proof.** 100 mixed EPUB/PDF/CBZ import with metadata and
       covers, counts asserted and mutation-checked; `calibredb` opens the
       packaged library. The Calibre 9.19 interop matrix also covers a
@@ -156,7 +159,11 @@ direction and stage definitions; `docs/PLAN.md` owns the detail and evidence;
 - [x] Optional read-only HTTP server (`lorebook serve`, per-device keys).
 - [x] OPDS 1.x with per-device keys (navigation, all, search, download;
       3 tests + binary smoke test).
-- [ ] Calibre sync protocol.
+- [x] **Calibre sync boundary.** `calibredb --help | grep -ci sync` returns 0;
+      Calibre exposes OPDS/content-server surfaces, not a documented two-way
+      desktop sync protocol. Lorebook ships read-only OPDS and does not invent
+      a compatibility wire. A future Lorebook sync protocol would be a separate
+      product surface.
 - [x] Users/roles/view-only grants. V1's access model is per-device keys, and
       the HTTP/OPDS surface is read-only; there are no accounts or admin roles.
       The desktop works with no server at all. Accounts are a later feature if
@@ -165,13 +172,19 @@ direction and stage definitions; `docs/PLAN.md` owns the detail and evidence;
 ## R5 — Automation and plugins
 
 - [x] WASM plugin host, deny-by-default capabilities, event bus, persistent
-      state, scoped command invocation. `lorebook-wasm` has 11 tests;
+      state, scoped command invocation. `lorebook-wasm` has 17 tests;
       `commands.register`, `events.emit`, `state.persist` and
       `commands.call:<pattern>` are granted explicitly; state lives in a
       sibling `*.state.json`. A `plugins.list` catalog backs the
-      installed-plugins settings panel. A file/network capability set and
-      signing policy remain open; the panel is read-only and does not grant
-      capabilities.
+      installed-plugins settings panel. `plugins.install_bundled`,
+      `plugins.reload` and `plugins.uninstall` manage the ten first-party
+      modules; the panel shows active/inactive state. A file/network
+      capability set and signing policy remain open.
+- [x] First-party modules: `duplicate-audit`, `count-pages`, `quality-check`,
+      `extract-isbn`, `reading-list`, `clean-metadata`, `author-book-count`,
+      `manage-series`, `import-list`, `reading-goal`. `lorebook-plugin-sdk` has
+      3 tests; `lorebook-first-party-plugins` has 20 pure tests; the bundled
+      host integration loads all ten artifacts and checks capability denial.
 - [x] Action chains, undo/redo, command history, macros. Undo/redo (SQLite
       sessions), `chain.*` saved chains, persistent history and the chain
       editor are done.

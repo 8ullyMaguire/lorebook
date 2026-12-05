@@ -25,8 +25,9 @@ gh secret set TAURI_SIGNING_PRIVATE_KEY_PASSWORD --repo 8ullyMaguire/lorebook < 
 ```
 
 `src-tauri/tauri.conf.json` sets `bundle.createUpdaterArtifacts` to `true`.
-`src-tauri/src/lib.rs` registers `tauri_plugin_updater`; the app can therefore
-use the updater, although no in-app "check for updates" control exists yet.
+`src-tauri/src/lib.rs` registers `tauri_plugin_updater`; the header's
+`updates` panel exposes check, notes, download/install, progress, and restart.
+The plugin is no longer inert from the app's perspective.
 
 The release job uses `tauri-apps/tauri-action@v1` with the two signing secrets.
 It builds the matrix, uploads the installers and `.sig` files, generates
@@ -48,47 +49,40 @@ Finished 1 updater signature at: .../Lorebook_0.1.0_amd64.AppImage.sig
 `cargo tauri build --no-bundle` also succeeds, which checks the frontend embed
 and the updater plugin configuration without producing installers.
 
-## What is reproducible today
+## Reproducibility (measured 2026-12-05)
 
-- `crates/` and `src-tauri/` build with the pinned `rust-version` (1.98) and
-  committed `Cargo.lock`.
-- `ui/pnpm-lock.yaml` is committed and the UI builds with
-  `node node_modules/vite/bin/vite.js build` (or `pnpm --dir ui build` on this
-  host).
-- `.github/workflows/ci.yml` runs fmt, clippy, the full Rust suite and the UI
-  check/build on Linux, macOS and Windows for every push and pull request.
-- The release job signs updater artifacts and generates the update manifest.
-
-Local proof of a release binary:
+The release binary was built twice from a clean tree with
+`tools/reproducible-build.sh`: distinct target roots, fixed
+`SOURCE_DATE_EPOCH`, path remapping, `--locked`, and no incremental cache.
+Both builds produced the same SHA-256:
 
 ```
-CARGO_TARGET_DIR=/home/alvaro/.cargo-target/lorebook \
-  cargo build --release -p lorebook
+a=7bd4bc157c017cc306bebea7e75c685fbb23e9be375c19c547cbf6a0d64107d9
+b=7bd4bc157c017cc306bebea7e75c685fbb23e9be375c19c547cbf6a0d64107d9
+release binary is bit-reproducible
 ```
 
-Measured locally on 2026-12-04: 2m 03s, release binary at
-`/home/alvaro/.cargo-target/lorebook/release/lorebook`.
+The gate covers the release binary only. The AppImage/installer wrapper is
+produced by the Tauri bundler and is not part of this comparison. `SOURCE_DATE_EPOCH`
+is the last commit timestamp; both target directories are remapped to `/target`.
+The CI `reproducible` job runs the same script on tags and manual dispatches.
 
-The Tauri CLI is installed at `~/.local/share/cargo/bin/cargo-tauri`
-(`cargo install tauri-cli --version "^2" --locked`, 2m 58s). The 2026-12-05
-signed AppImage build used the same `CARGO_TARGET_DIR` and completed with one
-bundle and one updater signature.
+Pinned inputs still matter: `Cargo.lock` and `pnpm-lock.yaml` are committed, and
+the release matrix uses the same Rust toolchain family. The measurement proves
+the binary, not the installer, and does not replace OS code signing.
 
 ## What is not done
 
 - **OS code signing.** The Tauri minisign key signs updater artifacts; it is
   not macOS notarisation or Windows Authenticode. Those credentials are still
   external.
-- **First published release.** The CI path is wired but no tagged draft has
-  been published yet, so the `latest.json` endpoint has nothing behind it.
-- **In-app update UI.** The updater plugin is registered but no command or
-  button calls `check()`. That is a small follow-up, not a signing blocker.
-- **Reproducible-build check.** `Cargo.lock` and `pnpm-lock.yaml` pin inputs,
-  but no rebuild-and-compare gate runs. Absolute paths and build timestamps in
-  the binary are not normalised.
 - **Linux aarch64.** The matrix builds x86_64 Linux, aarch64 macOS and x86_64
   Windows. No cross-compilation or aarch64 runner.
+- **A real update install round trip from an older installed build.** The UI
+  and updater adapter are wired and tested; a same-version `0.1.0` app checking
+  a published `0.1.0` release should report up-to-date, not install.
+- **Forgejo publication.** The Forgejo host was not resolvable during this
+  work; GitHub is the release host.
 
-The key-generation blocker is closed. The remaining release chores need a
-published tag, OS credentials, or a reproducibility design; they are not code
-defects in the current update path.
+The key-generation blocker is closed. The remaining release chores are external
+credentials or a deliberate product boundary, not defects in the update path.
