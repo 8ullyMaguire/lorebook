@@ -36,7 +36,7 @@ tree, not intentions.
 
 - Branch `m3-2-dedupe`. The R1.2 extraction slice is committed with this plan
   update (2026-12-05).
-- **259 tests pass** (`cargo test --workspace`): 220 passed, 0 failed, 0
+- **260 tests pass** (`cargo test --workspace`): 221 passed, 0 failed, 0
   ignored. Kernel 9; library plugin 23; CLI 2; profile 5; OPDS 3; builtins 2; reading 1; chapters 1; conversion 1; undo 1; chains 1; WASM 7; metadata exchange 1; EPUB split/merge 1; backfill 1; book text 2; save-to-disk 1; metadata 7; scan plugin 8; template 6; scan unit 22 + integration
   32; extract 9; app wiring 3; calibre interop 29; the rest are the M1-M3
   suites.
@@ -316,9 +316,9 @@ on built-in columns, per-column formatting rules, and drag-and-drop ordering
 `lorebook-template` is a fixed-registry language: literal text, `{field}`,
 `{field:function(args)}` chains with `|`, numeric formats such as
 `0>2.0f`, and `{{`/`}}` escapes. The registry is uppercase, lowercase,
-titlecase, capitalize, trim, substr, default/ifempty and round. Templates are
-validated at parse time, so an unknown function or bad format is an error
-before anything is stored.
+titlecase, capitalize, trim, substr, default/ifempty, `first_matching_cmp`
+and round. Templates are validated at parse time, so an unknown function or
+bad format is an error before anything is stored.
 
 `create_composite_column` writes a Calibre composite `custom_columns` row
 with `display.composite_template` and no value table, exactly Calibre's shape.
@@ -332,10 +332,23 @@ passed; full workspace 211 passed, clippy clean, svelte-check 0/0, UI build
 ok. Mutation: removing the parse-before-insert makes the invalid-template
 assertion fail; restored.
 
-**Still open:** conditionals/loops in templates, the rest of Calibre's
-function registry, display templates on built-in columns, save-to-disk
-templates and metadata mapping. Composite columns exist and render; the
-template language is not complete.
+**Comparisons (2026-12-05).** `first_matching_cmp(limit, result, ..., default)`
+returns the result for the first limit greater than the field's numeric value,
+else the trailing default; the field itself is the implicit left side, so
+`{word_count:first_matching_cmp(1000,"short",50000,"medium","long")}` works
+without a nested expression syntax. Arguments are validated at parse time
+(odd count, at least one limit/result pair), and a non-numeric value falls back
+to the default rather than erroring a rendered cell.
+
+**Proof:** `cargo test -p lorebook-template` → 7 passed: the 1200-word fixture
+is medium, 1200 against 500/999 is long, and a malformed call is a parse
+error. Workspace 260 passed, clippy clean. Mutation skips the comparison loop
+and the result is `long` instead of `medium`; restored.
+
+**Still open:** loops in templates, the rest of Calibre's function registry,
+display templates on built-in columns, save-to-disk templates and metadata
+mapping. Composite columns exist and render; the template language is not
+complete.
 
 ---
 

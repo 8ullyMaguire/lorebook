@@ -152,6 +152,7 @@ fn is_function(name: &str) -> bool {
             | "substr"
             | "default"
             | "ifempty"
+            | "first_matching_cmp"
             | "round"
     )
 }
@@ -170,6 +171,7 @@ fn validate_args(name: &str, args: &str) -> Result<(), TemplateError> {
         "substr" => args.len() == 2 && args.iter().all(|a| a.parse::<usize>().is_ok()),
         "round" => args.len() == 1 && args[0].parse::<usize>().is_ok(),
         "default" | "ifempty" => args.len() == 1,
+        "first_matching_cmp" => args.len() >= 3 && (args.len() - 1).is_multiple_of(2),
         _ => args.is_empty(),
     };
     if ok {
@@ -225,6 +227,20 @@ fn apply_function(value: &str, name: &str, args: &[&str]) -> String {
             } else {
                 value.to_string()
             }
+        }
+        "first_matching_cmp" => {
+            let Ok(number) = value.trim().parse::<f64>() else {
+                return unquote(args.last().copied().unwrap_or("")).to_string();
+            };
+            let mut index = 0;
+            while index + 1 < args.len() {
+                let limit = args[index].parse::<f64>().unwrap_or(f64::INFINITY);
+                if number < limit {
+                    return unquote(args[index + 1]).to_string();
+                }
+                index += 2;
+            }
+            unquote(args.last().copied().unwrap_or("")).to_string()
         }
         "round" => {
             let digits = args[0].parse::<usize>().unwrap_or(0);
@@ -349,6 +365,23 @@ mod tests {
     fn default_covers_an_empty_field() {
         let t = Template::parse("{series:default(\"standalone\")}").unwrap();
         assert_eq!(t.render(&ctx()), "standalone");
+    }
+
+    #[test]
+    fn first_matching_cmp_returns_the_first_branch() {
+        let mut context = ctx();
+        context.insert("word_count".into(), "1200".into());
+        let t = Template::parse(
+            "{word_count:first_matching_cmp(1000,\"short\",50000,\"medium\",\"long\")}",
+        )
+        .unwrap();
+        assert_eq!(t.render(&context), "medium");
+        let t = Template::parse(
+            "{word_count:first_matching_cmp(500,\"tiny\",999,\"small\",\"large\")}",
+        )
+        .unwrap();
+        assert_eq!(t.render(&context), "large");
+        assert!(Template::parse("{word_count:first_matching_cmp(1,\"x\")}").is_err());
     }
 
     #[test]
