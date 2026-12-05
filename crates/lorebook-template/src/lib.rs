@@ -313,6 +313,13 @@ fn is_function(name: &str) -> bool {
             | "ifempty"
             | "first_matching_cmp"
             | "round"
+            | "strlen"
+            | "contains"
+            | "startswith"
+            | "endswith"
+            | "replace"
+            | "mod"
+            | "format_number"
     )
 }
 
@@ -330,6 +337,9 @@ fn validate_args(name: &str, args: &str) -> Result<(), TemplateError> {
         "substr" => args.len() == 2 && args.iter().all(|a| a.parse::<usize>().is_ok()),
         "round" => args.len() == 1 && args[0].parse::<usize>().is_ok(),
         "default" | "ifempty" => args.len() == 1,
+        "contains" | "startswith" | "endswith" => args.len() == 1,
+        "replace" => args.len() == 2,
+        "mod" | "format_number" => args.len() == 1,
         "first_matching_cmp" => args.len() >= 3 && (args.len() - 1).is_multiple_of(2),
         _ => args.is_empty(),
     };
@@ -408,7 +418,38 @@ fn apply_function(value: &str, name: &str, args: &[&str]) -> String {
                 Err(_) => value.to_string(),
             }
         }
+        "strlen" => value.chars().count().to_string(),
+        "contains" => boolean(value.contains(unquote(args[0]))),
+        "startswith" => boolean(value.starts_with(unquote(args[0]))),
+        "endswith" => boolean(value.ends_with(unquote(args[0]))),
+        "replace" => value.replace(unquote(args[0]), unquote(args[1])),
+        "mod" => match (value.trim().parse::<f64>(), args[0].parse::<f64>()) {
+            (Ok(number), Ok(divisor)) if divisor != 0.0 => {
+                let remainder = number % divisor;
+                if remainder.fract() == 0.0 {
+                    format!("{}", remainder as i64)
+                } else {
+                    remainder.to_string()
+                }
+            }
+            _ => value.to_string(),
+        },
+        "format_number" => {
+            let digits = args[0].parse::<usize>().unwrap_or(0);
+            match value.trim().parse::<f64>() {
+                Ok(number) => format!("{number:.digits$}"),
+                Err(_) => value.to_string(),
+            }
+        }
         _ => value.to_string(),
+    }
+}
+
+fn boolean(value: bool) -> String {
+    if value {
+        "1".to_string()
+    } else {
+        String::new()
     }
 }
 
@@ -582,6 +623,66 @@ mod tests {
         assert_eq!(t.render(&context), "Frank Herbert / Brian Herbert / ");
         assert!(Template::parse_program("program: for author in authors: $author rof").is_err());
         assert!(Template::parse_program("program: for author in $authors: $author").is_err());
+    }
+
+    #[test]
+    fn comparison_and_string_functions_match_calibre_shapes() {
+        let mut context = ctx();
+        context.insert("title".into(), "Dune Messiah".into());
+        context.insert("series_index".into(), "5".into());
+
+        assert_eq!(
+            Template::parse("{title:strlen()}")
+                .unwrap()
+                .render(&context),
+            "12"
+        );
+        assert_eq!(
+            Template::parse("{title:contains(\"Messiah\")}")
+                .unwrap()
+                .render(&context),
+            "1"
+        );
+        assert_eq!(
+            Template::parse("{title:contains(\"Emma\")}")
+                .unwrap()
+                .render(&context),
+            ""
+        );
+        assert_eq!(
+            Template::parse("{title:startswith(\"Dune\")}")
+                .unwrap()
+                .render(&context),
+            "1"
+        );
+        assert_eq!(
+            Template::parse("{title:endswith(\"Messiah\")}")
+                .unwrap()
+                .render(&context),
+            "1"
+        );
+        assert_eq!(
+            Template::parse("{title:replace(\" \", \"_\")}")
+                .unwrap()
+                .render(&context),
+            "Dune_Messiah"
+        );
+        assert_eq!(
+            Template::parse("{series_index:mod(2)}")
+                .unwrap()
+                .render(&context),
+            "1"
+        );
+        assert_eq!(
+            Template::parse("{series_index:format_number(2)}")
+                .unwrap()
+                .render(&context),
+            "5.00"
+        );
+        assert_eq!(
+            Template::parse("{title:contains()}").unwrap_err(),
+            TemplateError::BadArguments("contains".into())
+        );
     }
 
     #[test]

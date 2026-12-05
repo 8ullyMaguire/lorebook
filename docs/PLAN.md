@@ -36,13 +36,13 @@ tree, not intentions.
 
 - Branch `m3-2-dedupe`. The R1.2 extraction slice is committed with this plan
   update (2026-12-05).
-- **276 tests pass** (`cargo test --workspace`): 276 passed, 0 failed, 3
+- **277 tests pass** (`cargo test --workspace`): 277 passed, 0 failed, 3
   ignored (the 10k performance gate and two metadata-network tests). By
   binary: app 3; builtins 6; calibre unit 21 + composite 3 + fts 1 + interop
   31 + matches_calibre 3 + meta_view 12 + reading 2 + schema 3 + search 9;
   CLI 4; core 8; extract 12; kernel 12; library plugin 1 unit + 33
   integration; metadata 12; OPDS 3; parse 9; profile 8; scan 22 unit + 33
-  integration; scan plugin 9; template 9; WASM 7.
+  integration; scan plugin 9; template 10; WASM 7.
 - `cargo clippy --workspace --all-targets` is warning-free; `svelte-check` is
   clean and the UI production build succeeds.
 - Crates existing: `lorebook-core` (types, BLAKE3 hashing),
@@ -334,8 +334,9 @@ surface).
 `lorebook-template` is a fixed-registry language: literal text, `{field}`,
 `{field:function(args)}` chains with `|`, numeric formats such as
 `0>2.0f`, and `{{`/`}}` escapes. The registry is uppercase, lowercase,
-titlecase, capitalize, trim, substr, default/ifempty, `first_matching_cmp`
-and round. Templates are validated at parse time, so an unknown function or
+titlecase, capitalize, trim, substr, default/ifempty, `first_matching_cmp`,
+round, strlen, contains, startswith, endswith, replace, mod and
+format_number. Templates are validated at parse time, so an unknown function or
 bad format is an error before anything is stored.
 
 `create_composite_column` writes a Calibre composite `custom_columns` row
@@ -388,6 +389,15 @@ silently empty cell. Proof: `cargo test -p lorebook-template` → 9 passed;
 (tags `Space Opera` and `Adventure` render `Space Opera / Adventure /`);
 workspace 274 passed, clippy clean, svelte-check 0/0, UI build ok. Mutation
 takes only the first list item and the composite assertion fails; restored.
+
+**Comparison and string functions (2026-12-05).** The fixed registry now also
+carries `strlen`, `contains`, `startswith`, `endswith`, `replace`, `mod` and
+`format_number`. The boolean functions return Calibre's `"1"`/empty shape and
+take one quoted argument; `replace` takes two; `mod` and `format_number` fall
+back to the original text on a non-number rather than emptying a cell. Every
+arity is validated at parse time. Proof: `cargo test -p lorebook-template`
+→ 10 passed; negating `contains` fails the fixture assertion; workspace 277
+passed, clippy clean, svelte-check 0/0, UI build ok.
 
 **Still open:** the rest of Calibre's function registry, display templates on
 built-in columns, save-to-disk templates and metadata mapping. Composite

@@ -1,6 +1,6 @@
 # Lorebook — what is left
 
-**As of 2026-12-05.** Branch `m3-2-dedupe`, 276 workspace tests pass, clippy
+**As of 2026-12-05.** Branch `m3-2-dedupe`, 277 workspace tests pass, clippy
 clean, `svelte-check` clean, UI build succeeds. R0 is complete except the live
 webview gate. R1 is complete except signed distribution, which is blocked on a
 signing key; R2 is active.
@@ -90,9 +90,11 @@ direction and stage definitions; `docs/PLAN.md` owns the detail and evidence;
       display templates, save-to-disk, metadata mapping, chain steps.
       **Partial:** parser/renderer, composite columns, the column UI,
       **`first_matching_cmp` comparisons**, **imported `program:` templates
-      with scalar custom fields** and **`for ... rof` loops over multi-value
-      fields** are done; the rest of the function registry, display templates
-      and mapping files are open; **save-to-disk is done**
+      with scalar custom fields**, **`for ... rof` loops over multi-value
+      fields** and **string/comparison functions** (`strlen`, `contains`,
+      `startswith`, `endswith`, `replace`, `mod`, `format_number`) are done;
+      the rest of the function registry, display templates and mapping files
+      are open; **save-to-disk is done**
       (`builtin.save_to_disk`).
 - [x] Tag browser with hierarchy, counts; column colouring; virtual libraries
       as saved queries with counts. Six facets with counts and dot-depth, UI
