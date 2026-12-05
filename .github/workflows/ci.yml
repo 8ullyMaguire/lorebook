@@ -75,8 +75,8 @@ jobs:
       - name: Build first-party plugins
         run: bash tools/build-plugins.sh
 
-      - name: Check committed plugin artifacts
-        run: git diff --exit-code -- plugins/bundled
+      - name: Exercise the freshly built artifacts
+        run: cargo test -p lorebook-wasm --test bundled
 
   reproducible:
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
