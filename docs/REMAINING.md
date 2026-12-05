@@ -111,9 +111,9 @@ direction and stage definitions; `docs/PLAN.md` owns the detail and evidence;
       open.
 - [x] CLI/JSON surface: `lorebook query`, `scan`, `import`, `export`
       (`crates/lorebook-cli`, 2 tests).
-- [ ] Command history and macros. **Persistent history and replay done**
-      (`core.history`, `core.replay`, JSONL, palette recents); a chain editor
-      is open.
+- [x] Command history and macros. Persistent history (`core.history`,
+      `core.replay`, JSONL, palette recents) and a chain editor over
+      `chain.*` are done.
 
 ## R4 — Interop
 
@@ -129,13 +129,12 @@ direction and stage definitions; `docs/PLAN.md` owns the detail and evidence;
       state. `lorebook-wasm` has 7 tests; `commands.register`, `events.emit`
       and `state.persist` are granted explicitly; state lives in a sibling
       `*.state.json`. Richer capabilities and a settings UI remain open.
-- [ ] Action chains, undo/redo, command history, macros. **Undo/redo done**
-      (SQLite sessions); **chains/macros done** (`chain.*` + `command_chains`);
-      persistent history and a chain editor open.
-- [ ] Built-ins: Count Pages, Metadata Backfill, Filename Parser, EpubMerge/
-      EpubSplit — as plugins, exercising the public API. **Partial:** Count
-      Pages, Filename Parser, Convert, Split, Merge and Metadata Backfill are
-      done.
+- [x] Action chains, undo/redo, command history, macros. Undo/redo (SQLite
+      sessions), `chain.*` saved chains, persistent history and the chain
+      editor are done.
+- [x] Built-ins: Count Pages, Metadata Backfill, Filename Parser, Convert,
+      EpubMerge/EpubSplit and Save to disk — as plugins, exercising the public
+      API.
 
 ## R6 — Reading and ecosystem
 

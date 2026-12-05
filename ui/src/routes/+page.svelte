@@ -25,6 +25,14 @@
   let mergePreview = $state<MergePreview | null>(null);
   let customValues = $state<Record<string, unknown>>({});
   let columnsOpen = $state(false);
+  let chainsOpen = $state(false);
+  let chains = $state<api.SavedChain[]>([]);
+  let chainName = $state('');
+  let chainDraft = $state<{ command: string; args: string }[]>([
+    { command: 'book.update', args: '{}' }
+  ]);
+  let chainMessage = $state('');
+  let chainError = $state('');
   let columnForm = $state({ label: '', name: '', datatype: 'text', multiple: false, enumValues: '', template: '' });
   let metadataProvider = $state('openlibrary');
   let recent = $state<string[]>([]);
@@ -623,6 +631,92 @@
     await library.setColumnTemplate(column.label, template);
   }
 
+  async function toggleChains() {
+    chainsOpen = !chainsOpen;
+    if (chainsOpen) await loadChains();
+  }
+
+  async function loadChains() {
+    try {
+      const result = await api.invokeCommand('chain.list', {});
+      chains = Array.isArray(result) ? (result as api.SavedChain[]) : [];
+      chainError = '';
+    } catch (e) {
+      chainError = String(e);
+    }
+  }
+
+  function addChainStep() {
+    chainDraft = [...chainDraft, { command: '', args: '{}' }];
+  }
+
+  function removeChainStep(index: number) {
+    chainDraft = chainDraft.filter((_, at) => at !== index);
+  }
+
+  async function saveChain() {
+    chainMessage = '';
+    chainError = '';
+    const name = chainName.trim();
+    if (!name) {
+      chainError = 'name is required';
+      return;
+    }
+    if (chainDraft.length === 0) {
+      chainError = 'add at least one step';
+      return;
+    }
+    try {
+      const steps = chainDraft.map((step, index) => {
+        if (!step.command.trim()) throw new Error(`step ${index + 1} has no command`);
+        const args = step.args.trim() ? JSON.parse(step.args) : {};
+        return { command: step.command.trim(), args };
+      });
+      await api.invokeCommand('chain.save', { name, steps });
+      chainMessage = `saved ${name}`;
+      await loadChains();
+    } catch (e) {
+      chainError = String(e);
+    }
+  }
+
+  async function editChain(chain: api.SavedChain) {
+    chainName = chain.name;
+    chainMessage = `editing ${chain.name}`;
+    chainError = '';
+    try {
+      const steps = JSON.parse(chain.steps) as { command: string; args?: unknown }[];
+      chainDraft = steps.map((step) => ({
+        command: step.command,
+        args: JSON.stringify(step.args ?? {}, null, 0)
+      }));
+    } catch (e) {
+      chainError = String(e);
+    }
+  }
+
+  async function runChain(name: string) {
+    chainMessage = `running ${name}\u2026`;
+    chainError = '';
+    try {
+      await api.invokeCommand('chain.run_saved', { name });
+      chainMessage = `ran ${name}`;
+      await library.reload();
+    } catch (e) {
+      chainError = String(e);
+    }
+  }
+
+  async function deleteChain(name: string) {
+    try {
+      await api.invokeCommand('chain.delete', { name });
+      await loadChains();
+      chainMessage = `deleted ${name}`;
+    } catch (e) {
+      chainError = String(e);
+    }
+  }
+
   async function addColumn(event: SubmitEvent) {
     event.preventDefault();
     const enums = commaList(columnForm.enumValues);
@@ -894,6 +988,7 @@
         inbox{inbox.count > 0 ? ` (${inbox.count})` : ''}
       </button>
       <button onclick={() => (columnsOpen = !columnsOpen)} class="secondary">columns</button>
+      <button onclick={toggleChains} class="secondary">chains</button>
       <button onclick={showTrash} class="secondary" disabled={library.loading}>trash</button>
       <button onclick={close} class="link">close</button>
     </header>
@@ -1075,6 +1170,42 @@
           </form>
         {/if}
         <button class="secondary" onclick={() => (columnsOpen = false)}>close</button>
+      </section>
+    {/if}
+    {#if chainsOpen}
+      <section class="column-manager">
+        <div class="inbox-head"><h2>Command chains</h2></div>
+        {#if chains.length > 0}
+          {#each chains as chain (chain.name)}
+            <p class="meta">
+              <strong>{chain.name}</strong>
+              <button class="link" onclick={() => runChain(chain.name)}>run</button>
+              <button class="link" onclick={() => editChain(chain)}>edit</button>
+              <button class="link" onclick={() => deleteChain(chain.name)}>delete</button>
+            </p>
+          {/each}
+        {:else}
+          <p class="empty">No saved chains yet.</p>
+        {/if}
+        {#if !library.readOnly}
+          <form class="bulk-form" onsubmit={(event) => { event.preventDefault(); void saveChain(); }}>
+            <label>name <input bind:value={chainName} placeholder="mark read" required /></label>
+            {#each chainDraft as step, index}
+              <div class="chain-step">
+                <input bind:value={step.command} placeholder="book.update" aria-label="command" />
+                <input bind:value={step.args} placeholder={'{"id": 1}'} aria-label="arguments" />
+                <button type="button" class="link" onclick={() => removeChainStep(index)}>remove</button>
+              </div>
+            {/each}
+            <div class="actions">
+              <button type="button" class="secondary" onclick={addChainStep}>add step</button>
+              <button type="submit">save chain</button>
+            </div>
+          </form>
+        {/if}
+        {#if chainMessage}<p class="meta">{chainMessage}</p>{/if}
+        {#if chainError}<p class="error" role="alert">{chainError}</p>{/if}
+        <button class="secondary" onclick={() => (chainsOpen = false)}>close</button>
       </section>
     {/if}
     <div class="body">
@@ -1616,6 +1747,8 @@
     border-radius: var(--radius-md);
   }
   .bulk-form label { display: flex; flex-direction: column; gap: var(--space-1); color: var(--text-muted); font-size: var(--size-sm); }
+  .chain-step { display: flex; gap: var(--space-2); align-items: center; }
+  .chain-step input { flex: 1; padding: var(--space-1) var(--space-2); border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); }
   .bulk-form input, .bulk-form select { padding: var(--space-1) var(--space-2); border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); }
   .column-manager { padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--border); background: var(--surface-raised); }
   .bulk-form label.check { flex-direction: row; align-items: center; gap: var(--space-1); }

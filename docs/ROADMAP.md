@@ -461,8 +461,9 @@ state reload. `state.persist` keeps a bounded key/value map in a sibling
 
 **R5.3 — Chains and macros. PARTIAL 2026-12-05.** `chain.run` plus persisted
 `chain.save/list/delete/run_saved` over additive `command_chains`; failures name
-the step and nested chains are refused. 1 test; mutation ignores the failure.
-Editor, parameters and grouped undo remain open.
+the step and nested chains are refused. The UI has a chain editor over the same
+commands. 1 Rust test; mutation ignores the failure. Parameters and grouped
+undo remain open.
 
 **R5.3 — EPUB merge/split. DONE 2026-12-05.** `builtin.epub_split` and
 `builtin.epub_merge` reuse the spine reader and write fresh OPF/manifest/spine

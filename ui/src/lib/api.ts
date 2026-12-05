@@ -47,6 +47,13 @@ export interface BookEdit {
   expectedModified?: string;
 }
 
+/** A saved command chain, as `SavedChain` in `lorebook-calibre`. */
+export interface SavedChain {
+  name: string;
+  steps: string;
+  created_at: string;
+}
+
 /** One page of books, as `BookPage`. */
 export interface BookPage {
   books: Book[];

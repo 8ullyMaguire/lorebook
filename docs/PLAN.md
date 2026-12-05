@@ -1477,8 +1477,17 @@ time rather than bounded at runtime.
 nested chain refused). Workspace 234 passed, clippy clean. Mutation ignores a
 step error and the failing-step assertion breaks; restored.
 
-**Still open:** a chain editor UI, parameterised macros, and per-step undo
-grouping (each write is currently its own history entry).
+**Chain editor (2026-12-05).** The library screen has a chains panel that lists
+saved chains (run/edit/delete), edits their steps as `{command,args}` rows, and
+saves through `chain.save`, so the editor and the CLI share one command. A
+malformed JSON argument is refused before the command is called.
+
+**Proof:** svelte-check 0/0 and the UI production build pass; no Rust changed,
+so the existing 256-test workspace still applies. The panel uses the same
+`chain.list/save/delete/run_saved` commands the kernel test covers.
+
+**Still open:** parameterised macros and per-step undo grouping (each write is
+currently its own history entry).
 
 ## R5.4 — WASM plugin host (PARTIAL 2026-12-05)
 
