@@ -1,11 +1,12 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Capabilities the Lorebook main window needs. Least privilege: the app reads local files the user picks through the dialog plugin, and talks to no network.",
+  "description": "Capabilities the Lorebook main window needs. Least privilege: the app reads local files the user picks through the dialog plugin, and contacts the configured updater endpoint only when the user checks for updates.",
   "windows": ["main"],
   "permissions": [
     "core:default",
     "core:window:allow-set-title",
-    "dialog:allow-open"
+    "dialog:allow-open",
+    "updater:default"
   ]
 }

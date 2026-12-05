@@ -24,5 +24,8 @@
     "onlyBuiltDependencies": [
       "esbuild"
     ]
+  },
+  "dependencies": {
+    "@tauri-apps/plugin-updater": "^2.14.1"
   }
 }

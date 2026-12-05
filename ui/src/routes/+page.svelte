@@ -15,6 +15,13 @@
   import { inbox } from '$lib/inbox.svelte';
   import type { Book, MergePreview, TrashEntry } from '$lib/api';
   import { chapterCfi, chapterFromCfi, decodeTextCfi, encodeTextCfi } from '$lib/cfi';
+  import { checkForUpdate, clearUpdate, installUpdate } from '$lib/updater';
+  import {
+    initialUpdateState,
+    reduceUpdate,
+    type UpdateEvent,
+    type UpdateState
+  } from '$lib/update-state';
 
   let page = $state(0);
   let detail = $state<Book | null>(null);
@@ -33,6 +40,11 @@
   let pluginsOpen = $state(false);
   let plugins = $state<api.WasmPluginSummary[]>([]);
   let pluginErrors = $state<string[]>([]);
+  let pluginBusy = $state(false);
+  let pluginMessage = $state('');
+  let pluginActionError = $state('');
+  let updatesOpen = $state(false);
+  let updateState = $state<UpdateState>(initialUpdateState);
   let chains = $state<api.SavedChain[]>([]);
   let chainName = $state('');
   let chainDraft = $state<{ command: string; args: string }[]>([
@@ -963,6 +975,79 @@
     if (pluginsOpen) await loadPlugins();
   }
 
+  async function installBundled() {
+    pluginBusy = true;
+    pluginActionError = '';
+    pluginMessage = '';
+    try {
+      const result = await api.installBundledPlugins();
+      const installed = result.plugins.filter((item) => item.status === 'installed').length;
+      const skipped = result.plugins.filter((item) => item.status === 'skipped').length;
+      pluginMessage = `installed ${installed}, skipped ${skipped}`;
+      await loadPlugins();
+    } catch (e) {
+      pluginActionError = String(e);
+    } finally {
+      pluginBusy = false;
+    }
+  }
+
+  async function reloadOnePlugin(id: string) {
+    pluginBusy = true;
+    pluginActionError = '';
+    pluginMessage = '';
+    try {
+      await api.reloadPlugin(id);
+      pluginMessage = `reloaded ${id}`;
+      await loadPlugins();
+    } catch (e) {
+      pluginActionError = String(e);
+    } finally {
+      pluginBusy = false;
+    }
+  }
+
+  async function uninstallOnePlugin(id: string) {
+    if (!confirm(`Uninstall ${id}? Its state file is kept.`)) return;
+    pluginBusy = true;
+    pluginActionError = '';
+    pluginMessage = '';
+    try {
+      await api.uninstallPlugin(id, false);
+      pluginMessage = `uninstalled ${id}`;
+      await loadPlugins();
+    } catch (e) {
+      pluginActionError = String(e);
+    } finally {
+      pluginBusy = false;
+    }
+  }
+
+  function applyUpdate(event: UpdateEvent) {
+    updateState = reduceUpdate(updateState, event);
+  }
+
+  async function checkUpdates() {
+    try {
+      await checkForUpdate(applyUpdate);
+    } catch {
+      // The reducer already carries the user-visible failure.
+    }
+  }
+
+  async function installUpdates() {
+    try {
+      await installUpdate(applyUpdate);
+    } catch {
+      // The reducer already carries the user-visible failure.
+    }
+  }
+
+  async function dismissUpdate() {
+    await clearUpdate();
+    applyUpdate({ type: 'reset' });
+  }
+
   async function toggleChains() {
     chainsOpen = !chainsOpen;
     if (chainsOpen) await loadChains();
@@ -1408,6 +1493,7 @@
       <button onclick={() => (columnsOpen = !columnsOpen)} class="secondary">columns</button>
       <button onclick={toggleChains} class="secondary">chains</button>
       <button onclick={togglePlugins} class="secondary">plugins</button>
+      <button onclick={() => (updatesOpen = !updatesOpen)} class="secondary">updates</button>
       <button onclick={showTrash} class="secondary" disabled={library.loading}>trash</button>
       <button onclick={close} class="link">close</button>
     </header>
@@ -1602,26 +1688,91 @@
       </section>
     {/if}
     {#if pluginsOpen}
-      <section class="column-manager">
+      <section class="column-manager" aria-label="Plugins">
         <div class="inbox-head">
           <h2>Installed plugins</h2>
-          <button class="secondary" onclick={loadPlugins}>reload</button>
+          <div>
+            <button class="secondary" onclick={installBundled} disabled={pluginBusy}>
+              install bundled
+            </button>
+            <button class="secondary" onclick={loadPlugins} disabled={pluginBusy}>reload list</button>
+          </div>
         </div>
-        {#each plugins as plugin (plugin.path)}
-          <p class="meta">
-            <strong>{plugin.name}</strong>
-            <span class="badge">{plugin.module ? 'module present' : 'module missing'}</span>
-            <br />
-            {plugin.id} {plugin.version}
-          </p>
-          <p class="meta">{plugin.capabilities.join(', ') || 'no declared capabilities'}</p>
-          <p class="meta">{plugin.path}</p>
+        {#if pluginMessage}<p class="meta" role="status">{pluginMessage}</p>{/if}
+        {#if pluginActionError}<p class="error" role="alert">{pluginActionError}</p>{/if}
+        {#each plugins as plugin (plugin.id)}
+          <div class="plugin-row">
+            <p class="meta">
+              <strong>{plugin.name}</strong>
+              <span class="badge">
+                {plugin.active ? 'active' : plugin.module ? 'installed, inactive' : 'module missing'}
+              </span>
+              <br />
+              {plugin.id} {plugin.version}
+            </p>
+            <p class="meta">{plugin.capabilities.join(', ') || 'no declared capabilities'}</p>
+            <p class="meta">{plugin.path}</p>
+            <div class="plugin-actions">
+              <button
+                class="secondary"
+                onclick={() => reloadOnePlugin(plugin.id)}
+                disabled={pluginBusy || !plugin.module}
+              >
+                reload
+              </button>
+              <button
+                class="secondary"
+                onclick={() => uninstallOnePlugin(plugin.id)}
+                disabled={pluginBusy}
+              >
+                uninstall
+              </button>
+            </div>
+          </div>
         {/each}
         {#if plugins.length === 0}<p class="empty">No WASM plugins installed.</p>{/if}
         {#each pluginErrors as error (error)}
           <p class="error" role="alert">{error}</p>
         {/each}
         <button class="secondary" onclick={() => (pluginsOpen = false)}>close</button>
+      </section>
+    {/if}
+    {#if updatesOpen}
+      <section class="column-manager" aria-label="Updates">
+        <div class="inbox-head">
+          <h2>Updates</h2>
+          <button class="secondary" onclick={() => (updatesOpen = false)}>close</button>
+        </div>
+        <p class="meta">
+          status: {updateState.phase}
+          {#if updateState.update}
+            · {updateState.update.currentVersion} → {updateState.update.version}
+          {/if}
+        </p>
+        {#if updateState.phase === 'available' && updateState.update}
+          <p class="meta">{updateState.update.notes ?? 'No release notes.'}</p>
+          <button onclick={installUpdates}>download and install</button>
+        {:else if updateState.phase === 'downloading'}
+          <p class="meta">
+            downloaded {updateState.downloaded} bytes
+            {#if updateState.total !== null}of {updateState.total}{/if}
+          </p>
+        {:else if updateState.phase === 'installed'}
+          <p class="meta">Installed. Restarting…</p>
+        {:else if updateState.phase === 'up-to-date'}
+          <p class="meta">Lorebook is up to date.</p>
+        {/if}
+        {#if updateState.error}<p class="error" role="alert">{updateState.error}</p>{/if}
+        <div class="actions">
+          <button
+            class="secondary"
+            onclick={checkUpdates}
+            disabled={updateState.phase === 'checking' || updateState.phase === 'downloading'}
+          >
+            check for updates
+          </button>
+          <button class="link" onclick={dismissUpdate}>dismiss</button>
+        </div>
       </section>
     {/if}
     {#if chainsOpen}

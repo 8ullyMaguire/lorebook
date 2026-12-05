@@ -172,11 +172,22 @@ export interface WasmPluginSummary {
   capabilities: string[];
   path: string;
   module: boolean;
+  active: boolean;
 }
 
 export interface WasmPluginList {
   plugins: WasmPluginSummary[];
   errors: string[];
+}
+
+export interface PluginAction {
+  id: string;
+  status: string;
+  error?: string | null;
+}
+
+export interface PluginActionResult {
+  plugins: PluginAction[];
 }
 
 export interface CommandHistoryEntry {
@@ -597,6 +608,18 @@ export function invokeCommand(
   args: Record<string, unknown> = {}
 ): Promise<unknown> {
   return invoke<unknown>('kernel_invoke', { name, args });
+}
+
+export function installBundledPlugins(overwrite = false): Promise<PluginActionResult> {
+  return invokeCommand('plugins.install_bundled', { overwrite }) as Promise<PluginActionResult>;
+}
+
+export function uninstallPlugin(id: string, purgeState = false): Promise<PluginAction> {
+  return invokeCommand('plugins.uninstall', { id, purgeState }) as Promise<PluginAction>;
+}
+
+export function reloadPlugin(id: string): Promise<PluginAction> {
+  return invokeCommand('plugins.reload', { id }) as Promise<PluginAction>;
 }
 
 

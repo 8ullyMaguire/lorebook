@@ -27,6 +27,8 @@ use lorebook_scan_plugin::ScanPlugin;
 use serde::de::DeserializeOwned;
 use tauri::{Emitter, Manager, State};
 
+mod bundled_plugins;
+
 /// Tauri managed state: the plugin kernel. The open library is a service
 /// provided by `lorebook.library`, not a second state store here.
 pub struct AppState {
@@ -63,7 +65,11 @@ impl Default for AppState {
             .load(Arc::new(BuiltinsPlugin))
             .expect("the builtins plugin must load");
         kernel
-            .load(Arc::new(lorebook_wasm::CatalogPlugin::default()))
+            .load(Arc::new(lorebook_wasm::CatalogPlugin::with_bundled(
+                kernel.clone(),
+                lorebook_wasm::default_plugin_dir(),
+                bundled_plugins::all(),
+            )))
             .expect("the WASM catalog must load");
         if let Some(dir) = lorebook_wasm::default_plugin_dir() {
             if let Ok(entries) = std::fs::read_dir(&dir) {
@@ -784,6 +790,13 @@ fn kernel_invoke(
         .map_err(|error| error.to_string())
 }
 
+/// Restart the desktop process after an installed update. The updater plugin
+/// verifies and installs the payload; this command only relaunches the shell.
+#[tauri::command]
+fn restart_app(app: tauri::AppHandle) {
+    app.restart();
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -865,6 +878,7 @@ pub fn run() {
             kernel_commands,
             kernel_invoke,
             command_history,
+            restart_app,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Lorebook");
