@@ -1,6 +1,6 @@
 # Lorebook — what is left
 
-**As of 2026-12-05.** Branch `m3-2-dedupe`, 280 workspace tests pass, clippy
+**As of 2026-12-05.** Branch `m3-2-dedupe`, 283 workspace tests pass, clippy
 clean, `svelte-check` clean, UI build succeeds. R0 is complete except the live
 webview gate. R1 is complete except signed distribution, which is blocked on a
 signing key; R2 is active.
@@ -147,11 +147,13 @@ direction and stage definitions; `docs/PLAN.md` owns the detail and evidence;
 ## R5 — Automation and plugins
 
 - [x] WASM plugin host, deny-by-default capabilities, event bus, persistent
-      state. `lorebook-wasm` has 8 tests; `commands.register`, `events.emit`
-      and `state.persist` are granted explicitly; state lives in a sibling
-      `*.state.json`. A `plugins.list` catalog backs the installed-plugins
-      settings panel. A file/network capability set and signing policy remain
-      open; the panel is read-only and does not grant capabilities.
+      state, scoped command invocation. `lorebook-wasm` has 11 tests;
+      `commands.register`, `events.emit`, `state.persist` and
+      `commands.call:<pattern>` are granted explicitly; state lives in a
+      sibling `*.state.json`. A `plugins.list` catalog backs the
+      installed-plugins settings panel. A file/network capability set and
+      signing policy remain open; the panel is read-only and does not grant
+      capabilities.
 - [x] Action chains, undo/redo, command history, macros. Undo/redo (SQLite
       sessions), `chain.*` saved chains, persistent history and the chain
       editor are done.

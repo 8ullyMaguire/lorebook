@@ -36,13 +36,13 @@ tree, not intentions.
 
 - Branch `m3-2-dedupe`. The R1.2 extraction slice is committed with this plan
   update (2026-12-05).
-- **280 tests pass** (`cargo test --workspace`): 280 passed, 0 failed, 3
+- **283 tests pass** (`cargo test --workspace`): 283 passed, 0 failed, 3
   ignored (the 10k performance gate and two metadata-network tests). By
   binary: app 3; builtins 6; calibre unit 21 + composite 3 + fts 1 + interop
   31 + matches_calibre 3 + meta_view 12 + reading 2 + schema 3 + search 9;
   CLI 4; core 8; extract 12; kernel 12; library plugin 1 unit + 34
   integration; metadata 12; OPDS 3; parse 9; profile 9; scan 22 unit + 33
-  integration; scan plugin 9; template 10; WASM 8.
+  integration; scan plugin 9; template 10; WASM 11.
 - `cargo clippy --workspace --all-targets` is warning-free; `svelte-check` is
   clean and the UI production build succeeds.
 - Crates existing: `lorebook-core` (types, BLAKE3 hashing),
@@ -1771,6 +1771,21 @@ Proof: `cargo test -p lorebook-wasm the_catalog` → 1 passed (one valid
 manifest, one broken manifest, one orphan module); emptying the capabilities
 fails the assertion; workspace 280 passed, clippy clean, svelte-check 0/0,
 UI build ok.
+
+**Command invocation (2026-12-05).** `commands.call:<pattern>` lets a module
+invoke another kernel command through the `invoke` import. The grant is scoped:
+`core.ping` matches exactly, `core.*` matches a prefix, and a module without a
+matching capability gets -1 and no result. The host writes
+`[u32 length][UTF-8 JSON]` into the module's output buffer and returns -7 when
+it is short. The grant is intentionally not a blanket `commands.call`, because
+the kernel's ordinary `invoke` bypasses per-caller permissions; a wildcard is
+still possible and should be paired with a trusted manifest.
+
+**Proof:** `cargo test -p lorebook-wasm commands_call` → 3 passed (granted
+call returns `core.ping`'s `{"pong":true}`; missing grant returns null; a
+`commands.call:other.*` grant does not match `core.ping`). Workspace 283
+passed, clippy clean. Mutation makes `call_pattern_matches` accept everything
+and the scoped test fails; restored.
 
 **Still open:** a file/network capability set (none is granted today) and
 signing/untrusted-plugin policy. A settings panel exists; granting capabilities

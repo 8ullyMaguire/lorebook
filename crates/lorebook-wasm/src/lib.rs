@@ -13,6 +13,10 @@
 //!   and `state_get(key_ptr, key_len, out_ptr, out_cap) -> i32`
 //!   (only with the `state.persist` capability; `state_get` writes
 //!   `[u32 length][UTF-8 value]` and returns 0, -1 missing, -2 too small)
+//! - host import `invoke(name_ptr, name_len, args_ptr, args_len, out_ptr,
+//!   out_cap) -> i32` (only with the `commands.call` capability; writes
+//!   `[u32 length][UTF-8 JSON]`, returns 0, -1 denied/unknown, -2 memory,
+//!   -7 short buffer)
 //! - export `lorebook_register() -> i32`
 //! - export `lorebook_run(name_ptr, name_len, args_ptr, args_len) -> i32`
 //!
@@ -57,6 +61,8 @@ struct HostState {
     can_register: bool,
     can_emit: bool,
     can_persist: bool,
+    allowed_calls: Vec<String>,
+    commands: Option<Arc<CommandRegistry>>,
 }
 
 #[derive(Debug)]
@@ -159,6 +165,7 @@ impl Plugin for WasmPlugin {
             let manifest = self.manifest.clone();
             let command = registration.name.clone();
             let events = events.clone();
+            let nested_commands = commands.clone();
             let state_path = self.state_path.clone();
             commands
                 .register(
@@ -170,6 +177,7 @@ impl Plugin for WasmPlugin {
                             &command,
                             &invocation.args,
                             &events,
+                            nested_commands.clone(),
                             state_path.as_deref(),
                         )
                     },
@@ -310,6 +318,13 @@ fn instantiate(
             |_: Caller<HostState>, _: i32, _: i32, _: i32, _: i32| -1_i32,
         )
         .map_err(|e| WasmError::Wasm(e.to_string()))?;
+    linker
+        .func_wrap(
+            "lorebook",
+            "invoke",
+            |_: Caller<HostState>, _: i32, _: i32, _: i32, _: i32, _: i32, _: i32| -1_i32,
+        )
+        .map_err(|e| WasmError::Wasm(e.to_string()))?;
     let instance = linker
         .instantiate_and_start(&mut store, &module)
         .map_err(|e| WasmError::Wasm(e.to_string()))?;
@@ -334,6 +349,7 @@ fn run(
     command: &str,
     args: &Value,
     events: &EventBus,
+    commands: Arc<CommandRegistry>,
     state_path: Option<&Path>,
 ) -> Result<Value, CommandError> {
     let engine = engine();
@@ -359,6 +375,13 @@ fn run(
                 .iter()
                 .any(|capability| capability == "events.emit"),
             can_persist,
+            allowed_calls: manifest
+                .capabilities
+                .iter()
+                .filter_map(|capability| capability.strip_prefix("commands.call:"))
+                .map(str::to_owned)
+                .collect(),
+            commands: Some(commands),
             ..HostState::default()
         },
     );
@@ -413,6 +436,66 @@ fn run(
                     return -5;
                 };
                 caller.data_mut().events.push((name, payload));
+                0
+            },
+        )
+        .map_err(|e| CommandError::Handler(format!("wasm linker: {e}")))?;
+    linker
+        .func_wrap(
+            "lorebook",
+            "invoke",
+            |mut caller: Caller<HostState>,
+             name_ptr: i32,
+             name_len: i32,
+             args_ptr: i32,
+             args_len: i32,
+             out_ptr: i32,
+             out_cap: i32|
+             -> i32 {
+                let Some(commands) = caller.data().commands.clone() else {
+                    return -1;
+                };
+                if out_ptr < 0 || out_cap < 0 {
+                    return -2;
+                }
+                let Some(memory) = memory(&mut caller) else {
+                    return -2;
+                };
+                let Some(name) = read_string(&memory, &caller, name_ptr, name_len) else {
+                    return -3;
+                };
+                if !caller
+                    .data()
+                    .allowed_calls
+                    .iter()
+                    .any(|pattern| call_pattern_matches(pattern, &name))
+                {
+                    return -1;
+                }
+                let Some(args) = read_string(&memory, &caller, args_ptr, args_len) else {
+                    return -4;
+                };
+                let Ok(args) = serde_json::from_str::<Value>(&args) else {
+                    return -5;
+                };
+                let Ok(result) = commands.invoke(&name, args) else {
+                    return -1;
+                };
+                let Ok(bytes) = serde_json::to_vec(&result) else {
+                    return -6;
+                };
+                if bytes.len() + 4 > out_cap as usize {
+                    return -7;
+                }
+                let mut packed = Vec::with_capacity(bytes.len() + 4);
+                packed.extend_from_slice(&(bytes.len() as u32).to_le_bytes());
+                packed.extend_from_slice(&bytes);
+                if memory
+                    .write(&mut caller, out_ptr as usize, &packed)
+                    .is_err()
+                {
+                    return -2;
+                }
                 0
             },
         )
@@ -598,6 +681,13 @@ fn save_state(path: Option<&Path>, state: &std::collections::HashMap<String, Str
     if let Ok(text) = serde_json::to_string_pretty(state) {
         let _ = std::fs::write(path, text);
     }
+}
+
+fn call_pattern_matches(pattern: &str, name: &str) -> bool {
+    pattern == name
+        || pattern
+            .strip_suffix('*')
+            .is_some_and(|prefix| !prefix.is_empty() && name.starts_with(prefix))
 }
 
 fn memory(caller: &mut Caller<HostState>) -> Option<Memory> {

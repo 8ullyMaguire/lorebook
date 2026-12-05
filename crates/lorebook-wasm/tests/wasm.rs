@@ -262,3 +262,88 @@ capabilities = ["commands.register", "state.persist"]
     assert_eq!(plugins[0]["capabilities"][1], json!("state.persist"));
     assert_eq!(listed["errors"].as_array().unwrap().len(), 1);
 }
+
+const CALL_WAT: &str = r#"
+(module
+  (import "lorebook" "register" (func $register (param i32 i32 i32 i32) (result i32)))
+  (import "lorebook" "invoke" (func $invoke (param i32 i32 i32 i32 i32 i32) (result i32)))
+  (memory (export "memory") 1)
+  (data (i32.const 0) "demo.call")
+  (data (i32.const 16) "call core.ping")
+  (data (i32.const 40) "core.ping")
+  (data (i32.const 64) "{}")
+  (func (export "lorebook_register") (result i32)
+    i32.const 0 i32.const 9 i32.const 16 i32.const 14 call $register)
+  (func (export "lorebook_run") (param i32 i32 i32 i32) (result i32)
+    i32.const 40 i32.const 9 i32.const 64 i32.const 2
+    i32.const 100 i32.const 200 call $invoke
+    i32.const 0
+    i32.lt_s
+    if (result i32)
+      i32.const 0
+    else
+      i32.const 100
+    end)
+)
+"#;
+
+fn call_manifest(can_call: bool) -> Manifest {
+    let mut capabilities = vec!["commands.register".to_string()];
+    if can_call {
+        capabilities.push("commands.call:core.ping".to_string());
+    }
+    Manifest {
+        id: "demo".into(),
+        name: "Demo".into(),
+        version: "1.0.0".into(),
+        capabilities,
+    }
+}
+
+#[test]
+fn a_plugin_with_commands_call_invokes_another_command() {
+    let plugin = WasmPlugin::from_bytes(call_manifest(true), CALL_WAT.as_bytes().to_vec()).unwrap();
+    let kernel = Kernel::new();
+    kernel.load(Arc::new(CorePlugin)).unwrap();
+    kernel.load(Arc::new(plugin)).unwrap();
+    let commands = kernel
+        .require_service::<CommandRegistry>("commands")
+        .unwrap();
+    assert_eq!(
+        commands.invoke("demo.call", json!({})).unwrap(),
+        json!({"pong": true})
+    );
+}
+
+#[test]
+fn commands_call_is_denied_without_the_capability() {
+    let plugin =
+        WasmPlugin::from_bytes(call_manifest(false), CALL_WAT.as_bytes().to_vec()).unwrap();
+    let kernel = Kernel::new();
+    kernel.load(Arc::new(CorePlugin)).unwrap();
+    kernel.load(Arc::new(plugin)).unwrap();
+    let commands = kernel
+        .require_service::<CommandRegistry>("commands")
+        .unwrap();
+    assert_eq!(
+        commands.invoke("demo.call", json!({})).unwrap(),
+        json!(null)
+    );
+}
+
+#[test]
+fn commands_call_is_scoped_to_the_manifest_pattern() {
+    let mut manifest = call_manifest(false);
+    manifest.capabilities.push("commands.call:other.*".into());
+    let plugin = WasmPlugin::from_bytes(manifest, CALL_WAT.as_bytes().to_vec()).unwrap();
+    let kernel = Kernel::new();
+    kernel.load(Arc::new(CorePlugin)).unwrap();
+    kernel.load(Arc::new(plugin)).unwrap();
+    let commands = kernel
+        .require_service::<CommandRegistry>("commands")
+        .unwrap();
+    assert_eq!(
+        commands.invoke("demo.call", json!({})).unwrap(),
+        json!(null)
+    );
+}
