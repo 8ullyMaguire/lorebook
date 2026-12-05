@@ -16,8 +16,12 @@ direction and stage definitions; `docs/PLAN.md` owns the detail and evidence;
 - [x] `scan.locate` heals a missing source after format/hash checks.
 - [x] `calibredb list` reads a managed import.
 - [x] 100-file fixture: 100 books, 100 sources, 0 duplicate hashes.
-- [ ] Live webview check. Blocked by WebKitGTK not painting under Hyprland
-      (M1.4). Re-test on a working display; do not treat it as a code bug.
+- [x] Live webview check. Hyprland still does not paint WebKitGTK, so the
+      check ran on Xvfb `:99` with Vite on `127.0.0.1:1420` and the debug
+      binary; `/tmp/lorebook-live-ellipsis.png` shows the welcome screen. It
+      found eight labels rendering a literal `\u2026`; replaced with `…` and
+      re-captured. The window maps and paints under Xvfb; the Hyprland-specific
+      paint path remains unverified.
 
 ## R1 — General library foundation (active)
 

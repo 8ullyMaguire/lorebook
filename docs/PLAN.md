@@ -1,7 +1,8 @@
 # Lorebook — Implementation Plan
 
 **Status:** M1-M3 **backend**, the **P0 plugin kernel**, the **R0 custody
-wire**, and **R1.1-R1.10 plus the first R2 search slice** are built and verified, except the live webview gate.
+wire**, and **R1.1-R1.10 plus the first R2 search slice** are built and
+verified, including a live webview check under Xvfb.
 **R1 is active**; extraction, read-only libraries and busy-timeout handling are
 done, and the book editor has landed. This
 plan is the execution contract for P0, R0
@@ -57,10 +58,10 @@ tree, not intentions.
   publisher, languages, identifiers, comments), a cover picker, scan a folder,
   Inbox pairs with merge/keep-separate/defer, missing files with a "locate file"
   action, and an explicit "import to Calibre" action.
-- **M1.4 is still environment-blocked:** the release binary launches and the
-  window maps, but WebKitGTK does not paint under the current Hyprland session,
-  so the webview → IPC hop is unverified. This is a display fact, not a code
-  defect.
+- **M1.4 is verified under Xvfb (2026-12-05):** `Xvfb :99` plus Vite on
+  `127.0.0.1:1420` and the debug binary paints the welcome screen; the
+  screenshot is `/tmp/lorebook-live-ellipsis.png`. Hyprland still paints
+  nothing, so that display path is unverified, but the webview itself runs.
 - **M2 is built:** content hashing, incremental scan, `book_sources`,
   missing-file state, symlink policy.
 - **M3.1 is built (2026-09-29):** `crates/lorebook-parse`, 33-case table,
@@ -72,9 +73,9 @@ tree, not intentions.
   open library and provides `LibraryService`; `lorebook.scan` depends on it and
   registers `scan.*`. The Tauri shell loads core → library → scan; every Tauri
   library/scan command is a thin adapter over a kernel command id.
-- **R0 still missing:** a live webview check (M1.4). The locate-file action and
-  the real `calibredb list` gate are built and recorded below. Everything else
-  in R0's list is built.
+- **R0 is complete:** the live webview check now passes under Xvfb; the
+  locate-file action and the real `calibredb list` gate are built and recorded
+  below.
 - **R1.1 is built:** read-only opens use SQLite's own flag, a 5s busy timeout,
   and no additive-schema write. The library/scan plugins refuse writes, and the
   UI shows the mode and hides write actions.
@@ -198,7 +199,7 @@ are still R5.
 
 ---
 
-## R0 — Custody wire (DONE 2026-12-05, except the webview gate)
+## R0 — Custody wire (DONE 2026-12-05)
 
 **Goal:** a real folder becomes curated books, with an inbox for uncertainty,
 and Calibre can open the result. Every action is a kernel command.
@@ -268,9 +269,17 @@ file is copied under the library root. The copy is written to a temporary name
 and renamed, so a failed import cannot leave a half-written book. The test
 asserts the bytes and both Calibre columns.
 
-**Still open in R0:**
-
-- A live webview check: M1.4 is the same Hyprland paint blocker.
+**Live webview (2026-12-05).** Under Hyprland WebKitGTK paints nothing, so the
+check moved to Xvfb. `setsid Xvfb :99 -screen 0 1440x900x24`, Vite on
+`127.0.0.1:1420`, then
+`DISPLAY=:99 XDG_CONFIG_HOME=/tmp/lorebook-xvfb-config ... /home/alvaro/.cargo-target/lorebook/debug/lorebook`;
+`DISPLAY=:99 import -window root /tmp/lorebook-live.png` captured the welcome
+screen. The first capture exposed a real UI bug: eight Svelte text nodes
+contained `\u2026`, which is a literal backslash sequence outside a JS string,
+so the buttons read `Open library\u2026`. Replacing them with `…` and
+re-capturing (`/tmp/lorebook-live-ellipsis.png`) shows `Open library…` and
+`Create library…`. The checkbox, subtitle and both actions paint; the native
+dialog was not driven from the screenshot. Hyprland itself remains unverified.
 
 `calibredb` gate closed on 2026-12-05: Calibre 9.19's `calibredb list` reads the
 managed import with the title and author intact. Locate closed the same day:

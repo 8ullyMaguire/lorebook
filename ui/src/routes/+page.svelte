@@ -1011,7 +1011,7 @@
   }
 
   async function runChain(name: string) {
-    chainMessage = `running ${name}\u2026`;
+    chainMessage = `running ${name}…`;
     chainError = '';
     try {
       await api.invokeCommand('chain.run_saved', { name });
@@ -1345,9 +1345,9 @@
     <h1>Lorebook</h1>
     <p class="sub">A local ebook library that reads and writes Calibre libraries directly.</p>
     <div class="actions">
-      <button onclick={() => pick('open')} disabled={library.loading}>Open library\u2026</button>
+      <button onclick={() => pick('open')} disabled={library.loading}>Open library…</button>
       <button onclick={() => pick('create')} disabled={library.loading} class="secondary">
-        Create library\u2026
+        Create library…
       </button>
     </div>
     <label class="check">
@@ -1380,7 +1380,7 @@
       {#if library.readOnly}<span class="badge">read-only</span>{/if}
       <button onclick={toggleBrowser} class="secondary" disabled={library.loading}>browse</button>
       {#if !library.readOnly}
-        <button onclick={scan} disabled={inbox.loading} class="secondary">scan\u2026</button>
+        <button onclick={scan} disabled={inbox.loading} class="secondary">scan…</button>
       {/if}
       <button
         onclick={() => (view = view === 'inbox' ? 'library' : 'inbox')}
@@ -1484,7 +1484,7 @@
                     onclick={() => locate(source.source, source.bookTitle)}
                     disabled={inbox.loading}
                   >
-                    locate file\u2026
+                    locate file…
                   </button>
                 {/if}
               </div>
@@ -1652,7 +1652,7 @@
               bulk edit
             </button>
             {#if selectedIds.length === 2}
-              <button onclick={previewMerge} disabled={library.loading}>merge\u2026</button>
+              <button onclick={previewMerge} disabled={library.loading}>merge…</button>
             {/if}
             <button class="secondary" onclick={saveSelectedToDisk} disabled={library.loading}>
               save to disk…
@@ -1962,7 +1962,7 @@
                   {/each}
                 </select>
                 <button class="secondary" onclick={findMetadata} disabled={library.loading}>
-                  find metadata\u2026
+                  find metadata…
                 </button>
               </div>
               {#if suggestions.length > 0}
@@ -2020,7 +2020,7 @@
             {#if !library.readOnly}
               <button onclick={() => startEdit(detail!)} disabled={library.loading}>edit metadata</button>
               <button onclick={() => pickCover(detail!)} disabled={library.loading} class="secondary">
-                set cover\u2026
+                set cover…
               </button>
             {/if}
           {/if}
