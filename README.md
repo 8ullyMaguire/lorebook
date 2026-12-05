@@ -104,7 +104,7 @@ Verified:
 | tree clean | 0 modified |
 
 The 6.8 GB this repo appeared to occupy is **not** source: `.git` is 956 KB and `target/` is
-6.5 GB of build cache. Current source is **29,774 lines across 54 `.rs` files** in 16 crates plus the Tauri shell
+6.5 GB of build cache. Current source is **29,867 lines across 54 `.rs` files** in 16 crates plus the Tauri shell
 (`lorebook-builtins`, `lorebook-calibre`, `lorebook-cli`, `lorebook-core`, `lorebook-extract`,
 `lorebook-interop-check`, `lorebook-kernel`, `lorebook-library-plugin`, `lorebook-metadata`,
 `lorebook-opds`, `lorebook-parse`, `lorebook-profile`, `lorebook-scan`, `lorebook-scan-plugin`,

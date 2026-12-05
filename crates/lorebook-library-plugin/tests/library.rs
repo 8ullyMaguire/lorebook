@@ -893,6 +893,33 @@ fn custom_columns_cover_every_non_composite_datatype() {
     assert_eq!(values["note"], json!("hello"));
     assert_eq!(values["status"], json!("final"));
 
+    let second = library
+        .with_library(|library| {
+            lorebook_calibre::insert_book(library.conn(), "Second", None, None, None)
+        })
+        .unwrap();
+    commands
+        .invoke(
+            "column.set",
+            json!({"book": second, "label": "mood", "value": "tense"}),
+        )
+        .unwrap();
+    let page = commands
+        .invoke(
+            "library.custom_values_page",
+            json!({"books": [id, second, 999]}),
+        )
+        .unwrap();
+    assert_eq!(page[id.to_string()]["mood"], json!("calm"));
+    assert_eq!(page[second.to_string()]["mood"], json!("tense"));
+    assert_eq!(page["999"].as_object().unwrap().len(), 0);
+    assert!(commands
+        .invoke(
+            "library.custom_values_page",
+            json!({"books": (0..501).collect::<Vec<_>>()}),
+        )
+        .is_err());
+
     let tables: i64 = library
         .with_library(|library| {
             library

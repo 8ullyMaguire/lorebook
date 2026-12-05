@@ -61,6 +61,7 @@
   let viewGroup = $state('');
   let viewMessage = $state('');
   let readingProgress = $state<Record<number, number>>({});
+  let customPage = $state<Record<number, Record<string, unknown>>>({});
   let chordPrefix = $state<string | null>(null);
   let chordTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -306,6 +307,26 @@
     }
     void loadReadingProgress(books);
   });
+
+  $effect(() => {
+    const books = visibleBooks;
+    if (books.length === 0 || viewCustomLabels.length === 0) {
+      customPage = {};
+      return;
+    }
+    void loadCustomPage(books);
+  });
+
+  async function loadCustomPage(books: Book[]) {
+    try {
+      const page = await api.customValuesPage(books.map((book) => book.id));
+      customPage = Object.fromEntries(
+        Object.entries(page).map(([id, values]) => [Number(id), values])
+      );
+    } catch {
+      customPage = {};
+    }
+  }
 
   async function loadReadingProgress(books: Book[]) {
     try {
@@ -881,22 +902,37 @@
 
   const baseColumns = ['title', 'authors', 'formats'];
 
+  const customColumnsByLower = $derived(
+    new Map(library.columns.map((column) => [column.label.toLowerCase(), column]))
+  );
+
+  const viewCustomLabels = $derived.by(() => {
+    const requested = (activeView?.columns ?? []).map((column) => column.toLowerCase());
+    return requested.filter((column) => customColumnsByLower.has(column));
+  });
+
   const viewColumns = $derived.by(() => {
     const requested = (activeView?.columns ?? []).map((column) => column.toLowerCase());
-    const known = requested.filter((column) => baseColumns.includes(column));
+    const known = requested
+      .map((column) =>
+        baseColumns.includes(column) ? column : customColumnsByLower.get(column)?.label
+      )
+      .filter((column): column is string => Boolean(column));
     return known.length > 0 ? known : baseColumns;
   });
 
   function columnLabel(column: string): string {
     if (column === 'title') return 'Title';
     if (column === 'authors') return 'Authors';
-    return 'Formats';
+    if (column === 'formats') return 'Formats';
+    return customColumnsByLower.get(column.toLowerCase())?.name ?? column;
   }
 
   function bookCell(book: Book, column: string): string {
     if (column === 'title') return book.title;
     if (column === 'authors') return book.authors.join(', ') || '—';
-    return book.formats.join(' ') || '—';
+    if (column === 'formats') return book.formats.join(' ') || '—';
+    return showCustom(customPage[book.id]?.[column]);
   }
 
   const viewGroups = $derived.by(() => {

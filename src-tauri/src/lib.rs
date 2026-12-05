@@ -373,6 +373,16 @@ fn reading_page(
     )
 }
 
+/// Custom column values for a page of books.
+#[tauri::command]
+fn custom_values_page(books: Vec<i64>, state: State<AppState>) -> IpcResult<serde_json::Value> {
+    invoke(
+        &state,
+        "library.custom_values_page",
+        serde_json::json!({ "books": books }),
+    )
+}
+
 /// The merged global and library profile.
 #[tauri::command]
 fn load_profile(state: State<AppState>) -> IpcResult<serde_json::Value> {
@@ -762,6 +772,7 @@ pub fn run() {
             get_reading_state,
             set_reading_state,
             reading_page,
+            custom_values_page,
             load_profile,
             export_profile,
             save_profile_view,

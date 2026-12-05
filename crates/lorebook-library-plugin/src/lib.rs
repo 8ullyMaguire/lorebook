@@ -780,6 +780,25 @@ impl LibraryService {
         self.with_library(|library| lorebook_calibre::custom_values(library.conn(), book))
     }
 
+    pub fn custom_values_page(
+        &self,
+        books: &[i64],
+    ) -> Result<serde_json::Map<String, serde_json::Value>, LibraryError> {
+        self.with_library(|library| {
+            let mut out = serde_json::Map::new();
+            for book in books {
+                out.insert(
+                    book.to_string(),
+                    serde_json::Value::Object(lorebook_calibre::custom_values(
+                        library.conn(),
+                        *book,
+                    )?),
+                );
+            }
+            Ok(out)
+        })
+    }
+
     pub fn set_custom_value(
         &self,
         book: i64,
@@ -1881,6 +1900,42 @@ impl Plugin for LibraryPlugin {
                         .bulk_update(&books, &edit)
                         .map(|updated| json!({ "updated": updated }))
                         .map_err(command_error)
+                }
+            },
+        )?;
+
+        register(
+            ctx,
+            CommandSpec::new(
+                "library.custom_values_page",
+                "Custom column values for a page of books",
+            )
+            .arg("books", true),
+            {
+                let library = library.clone();
+                move |invocation| {
+                    let books = invocation
+                        .args
+                        .get("books")
+                        .and_then(Value::as_array)
+                        .ok_or_else(|| {
+                            CommandError::InvalidArgs("books must be an array".into())
+                        })?;
+                    if books.len() > PAGE_MAX_LIMIT as usize {
+                        return Err(CommandError::InvalidArgs(format!(
+                            "books is limited to {PAGE_MAX_LIMIT} entries"
+                        )));
+                    }
+                    let books = books
+                        .iter()
+                        .map(|book| {
+                            book.as_i64().ok_or_else(|| {
+                                CommandError::InvalidArgs("books must contain integers".into())
+                            })
+                        })
+                        .collect::<Result<Vec<_>, _>>()?;
+                    let values = library.custom_values_page(&books).map_err(command_error)?;
+                    Ok(Value::Object(values))
                 }
             },
         )?;

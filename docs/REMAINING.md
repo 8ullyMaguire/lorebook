@@ -108,8 +108,9 @@ direction and stage definitions; `docs/PLAN.md` owns the detail and evidence;
 - [ ] User-defined views and layouts: query, columns, sort, grouping, pane
       layout, density; themes. **Partial:** profile views carry query/columns/
       sort/groupBy, **apply sort, group headers and base-column selection**,
-      act as chips, and **the view editor saves the current view through
-      `profile.save_view`**; pane layout and custom table columns are open.
+      act as chips, **the view editor saves the current view through
+      `profile.save_view`**, and **custom columns render in the table** via
+      `library.custom_values_page`; pane layout and drag-to-reorder are open.
 - [x] CLI/JSON surface: `lorebook query`, `scan`, `import`, `export`
       (`crates/lorebook-cli`, 2 tests).
 - [x] Command history and macros. Persistent history (`core.history`,

@@ -1744,7 +1744,19 @@ second save keeps the file's `[ui]`/`[keys]`, matches by name and leaves one
 svelte-check 0/0, UI build ok. Mutation skips the name match and the raw TOML
 has 2 views instead of 1; restored.
 
-**Still open:** pane layout, custom columns in the table, and drag-to-reorder.
+**Custom columns in the table (2026-12-05).** A view's `columns` can now name
+custom labels as well as `title`/`authors`/`formats`. The page fetches the
+visible page's custom values in one `library.custom_values_page` call
+(capped at 500 ids) and renders them with the same formatter as the detail
+pane, including composite strings, multiple values and series objects.
+
+**Proof:** the `custom_columns_cover_every_non_composite_datatype` command
+test now asks for two books plus an absent id and gets `calm`, `tense` and an
+empty object; 501 ids is an error. Workspace 261 passed, clippy clean,
+svelte-check 0/0, UI build ok. Mutation empties the per-book loop and the
+`mood` assertion fails (`left: Null, right: "calm"`); restored.
+
+**Still open:** pane layout and drag-to-reorder.
 
 ## R2.1c — Date years and ranges (DONE 2026-12-05)
 

@@ -568,6 +568,12 @@ export interface ReadingState {
   epoch: string;
 }
 
+export function customValuesPage(
+  books: number[]
+): Promise<Record<string, Record<string, unknown>>> {
+  return invoke<Record<string, Record<string, unknown>>>('custom_values_page', { books });
+}
+
 export function readingPage(bookIds: number[], device: string): Promise<ReadingState[]> {
   return invoke<ReadingState[]>('reading_page', { bookIds, device });
 }
