@@ -323,8 +323,8 @@ also caught that EPUB cover metadata names a manifest id, not a filename.
 
 **Remaining R1:**
 
-- **Custom columns (R2 part).** Composite columns and display templates wait for
-  the template language.
+- **Custom columns (R2 part).** Composite columns, built-in display templates
+  and the column editor are done; see R2.5 in `docs/PLAN.md`.
 - **Metadata providers.** A registry with capability flags (`requiresKey`,
   covers, subjects, language, free-text), rate limits, caching and per-field
   suggestions. Start with Open Library, Google Books (key), Hardcover, DNB,
@@ -362,8 +362,8 @@ and the data is compatible.
 - Tag browser with hierarchy (`>` nesting), counts and sort modes; column
   colouring; virtual libraries as saved queries with counts. (`count`/`tag`
   combine modes are not a Calibre feature; the phrase is dropped.)
-- The full column editor: create/edit/delete custom columns, reorder, hide,
-  display templates, per-column formatting.
+- The full column editor (done in R2.5): create/edit/delete custom columns,
+  reorder, hide, display templates, per-column formatting.
 
 **Proof:** template results match Calibre's Python on the recorded cases;
 search grammar cases match the spec; a 10k-book FTS query returns snippets
