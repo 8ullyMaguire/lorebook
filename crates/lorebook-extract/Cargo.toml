@@ -12,6 +12,7 @@ serde.workspace = true
 roxmltree.workspace = true
 thiserror.workspace = true
 zip.workspace = true
+base64 = "0.22"
 
 [dev-dependencies]
 tempfile = "3"

@@ -1407,8 +1407,19 @@ Workspace 231 passed, clippy clean, svelte-check 0/0, UI build ok. Mutation
 removes the `ON CONFLICT` clause and the "two devices, then update" assertion
 fails; restored.
 
-**Still open:** CFI-level (not chapter-level) positions, images/CSS inside the
-reader, AZW3/MOBI readers, and reading progress in the book list.
+**Image assets (2026-12-05).** A chapter's relative `<img src="...">` targets
+are read from the same ZIP and replaced with `data:<mime>;base64,...`, so an
+illustration or a cover-only page survives the sandboxed iframe. Absolute,
+`data:` and fragment URLs are left alone; CSS `url()` and `@import` are still
+not rewritten.
+
+**Proof:** `cargo test -p lorebook-extract epub_chapters` → 1 passed: the
+fixture chapter contains `<img src="images/cover.jpg">` and the returned HTML
+contains `data:image/jpeg;base64,`. Workspace 256 passed, clippy clean.
+Mutation makes `is_relative_image` false and the inlining assertion fails.
+
+**Still open:** CFI-level (not chapter-level) positions, CSS inside the reader,
+AZW3/MOBI readers, and reading progress in the book list.
 
 ## R6.3 — Metadata exchange (PARTIAL 2026-12-05)
 

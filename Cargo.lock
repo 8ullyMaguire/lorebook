@@ -2229,6 +2229,7 @@ dependencies = [
 name = "lorebook-extract"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "roxmltree",
  "serde",
  "tempfile",

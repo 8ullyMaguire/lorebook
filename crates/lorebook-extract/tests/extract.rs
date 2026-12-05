@@ -105,7 +105,10 @@ fn epub(fx: &Fixture, name: &str) -> PathBuf {
             ("META-INF/container.xml", CONTAINER.as_bytes()),
             ("OEBPS/content.opf", opf().as_bytes()),
             ("OEBPS/images/cover.jpg", JPEG),
-            ("OEBPS/chapter.xhtml", b"<html><body>text</body></html>"),
+            (
+                "OEBPS/chapter.xhtml",
+                b"<html><body><p>text</p><img src=\"images/cover.jpg\" alt=\"cover\"/></body></html>",
+            ),
         ],
     )
 }
@@ -390,6 +393,11 @@ fn epub_chapters_follow_spine_order() {
     assert_eq!(chapters[0].href, "OEBPS/chapter.xhtml");
     assert_eq!(chapters[0].title, "Chapter 1");
     assert!(chapters[0].html.contains("text"));
+    assert!(
+        chapters[0].html.contains("data:image/jpeg;base64,"),
+        "chapter image was not inlined: {}",
+        chapters[0].html
+    );
 }
 
 #[test]

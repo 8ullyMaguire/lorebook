@@ -433,6 +433,7 @@ pub fn epub_chapters(path: &Path) -> Result<Vec<Chapter>, ExtractError> {
         let Ok(html) = read_zip_text(&mut zip, &zip_name) else {
             continue;
         };
+        let html = inline_image_sources(&mut zip, &zip_name, &html);
         let index = chapters.len();
         chapters.push(Chapter {
             index,
@@ -445,6 +446,94 @@ pub fn epub_chapters(path: &Path) -> Result<Vec<Chapter>, ExtractError> {
         return Err(ExtractError::Unsupported(Format::Epub));
     }
     Ok(chapters)
+}
+
+/// Inline relative `<img src="...">` targets as data URIs. The reader iframe
+/// has no access to the EPUB ZIP, so an untouched relative path is a broken
+/// image; a cover or illustration is often the only content on a page.
+///
+/// Only images are inlined. CSS is left to the chapter's own `<style>` blocks;
+/// following `@import` and `url()` would turn this into a second extraction
+/// pass, and a missing stylesheet degrades to unstyled text rather than a
+/// missing illustration.
+fn inline_image_sources(zip: &mut ZipArchive<File>, chapter_path: &str, html: &str) -> String {
+    let dir = Path::new(chapter_path)
+        .parent()
+        .map(Path::to_path_buf)
+        .unwrap_or_default();
+    let mut out = String::with_capacity(html.len());
+    let mut rest = html;
+    while let Some(at) = find_ascii_case_insensitive(rest, "src=") {
+        out.push_str(&rest[..at + 4]);
+        rest = &rest[at + 4..];
+        let Some(quote) = rest.chars().next().filter(|c| *c == '"' || *c == '\'') else {
+            continue;
+        };
+        let after = &rest[quote.len_utf8()..];
+        let Some(end) = after.find(quote) else {
+            continue;
+        };
+        let src = &after[..end];
+        if is_relative_image(src) {
+            let zip_name = join_zip_path(&dir, src);
+            if let Ok(bytes) = read_zip_bytes(zip, &zip_name) {
+                let mime = image_mime(&zip_name);
+                use base64::Engine;
+                let encoded = base64::engine::general_purpose::STANDARD.encode(bytes);
+                out.push(quote);
+                out.push_str("data:");
+                out.push_str(mime);
+                out.push_str(";base64,");
+                out.push_str(&encoded);
+                out.push(quote);
+                rest = &after[end + quote.len_utf8()..];
+                continue;
+            }
+        }
+        out.push(quote);
+        out.push_str(src);
+        out.push(quote);
+        rest = &after[end + quote.len_utf8()..];
+    }
+    out.push_str(rest);
+    out
+}
+
+fn find_ascii_case_insensitive(haystack: &str, needle: &str) -> Option<usize> {
+    let lower = haystack.to_ascii_lowercase();
+    lower.find(needle)
+}
+
+fn is_relative_image(src: &str) -> bool {
+    let src = src.trim();
+    !src.is_empty()
+        && !src.starts_with('#')
+        && !src.starts_with("data:")
+        && !src.starts_with("http:")
+        && !src.starts_with("https:")
+        && !src.starts_with("//")
+        && src.rsplit_once('.').is_some_and(|(_, ext)| {
+            matches!(
+                ext.to_ascii_lowercase().as_str(),
+                "png" | "jpg" | "jpeg" | "gif" | "svg" | "webp" | "bmp"
+            )
+        })
+}
+
+fn image_mime(name: &str) -> &'static str {
+    match name
+        .rsplit_once('.')
+        .map(|(_, ext)| ext.to_ascii_lowercase())
+        .as_deref()
+    {
+        Some("png") => "image/png",
+        Some("jpg") | Some("jpeg") => "image/jpeg",
+        Some("gif") => "image/gif",
+        Some("svg") => "image/svg+xml",
+        Some("webp") => "image/webp",
+        Some("bmp") => "image/bmp",
+        _ => "application/octet-stream",
+    }
 }
 
 fn chapter_title(html: &str, index: usize) -> String {
