@@ -36,13 +36,13 @@ tree, not intentions.
 
 - Branch `m3-2-dedupe`. The R1.2 extraction slice is committed with this plan
   update (2026-12-05).
-- **279 tests pass** (`cargo test --workspace`): 279 passed, 0 failed, 3
+- **280 tests pass** (`cargo test --workspace`): 280 passed, 0 failed, 3
   ignored (the 10k performance gate and two metadata-network tests). By
   binary: app 3; builtins 6; calibre unit 21 + composite 3 + fts 1 + interop
   31 + matches_calibre 3 + meta_view 12 + reading 2 + schema 3 + search 9;
   CLI 4; core 8; extract 12; kernel 12; library plugin 1 unit + 34
   integration; metadata 12; OPDS 3; parse 9; profile 9; scan 22 unit + 33
-  integration; scan plugin 9; template 10; WASM 7.
+  integration; scan plugin 9; template 10; WASM 8.
 - `cargo clippy --workspace --all-targets` is warning-free; `svelte-check` is
   clean and the UI production build succeeds.
 - Crates existing: `lorebook-core` (types, BLAKE3 hashing),
@@ -1760,8 +1760,21 @@ writes `"1"`, the plugin is dropped, a fresh `demo.get` plugin reads `"1"` from
 the same file. Workspace 253 passed, clippy clean. Mutation makes `load_state`
 return an empty map and the reload assertion fails.
 
-**Still open:** a file/network capability set (none is granted today), plugin
-settings UI, and signing/untrusted-plugin policy.
+**Settings catalog (2026-12-05).** `CatalogPlugin` registers `plugins.list`,
+which scans the plugin directory, parses every `*.toml` manifest and reports
+whether the sibling `.wasm` exists. Malformed manifests are returned under
+`errors` instead of disappearing. The desktop loads the catalog before the
+plugin modules, and the header's `plugins` panel shows id, name, version,
+capabilities, path and module presence, with a reload button. The scan does
+not instantiate modules, so a module that fails to load is still visible.
+Proof: `cargo test -p lorebook-wasm the_catalog` → 1 passed (one valid
+manifest, one broken manifest, one orphan module); emptying the capabilities
+fails the assertion; workspace 280 passed, clippy clean, svelte-check 0/0,
+UI build ok.
+
+**Still open:** a file/network capability set (none is granted today) and
+signing/untrusted-plugin policy. A settings panel exists; granting capabilities
+from it does not.
 
 ## R5.3 — EPUB merge and split (DONE 2026-12-05)
 

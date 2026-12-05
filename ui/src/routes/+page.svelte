@@ -30,6 +30,9 @@
   let draggedColumn = $state<string | null>(null);
   let draggedView = $state<string | null>(null);
   let chainsOpen = $state(false);
+  let pluginsOpen = $state(false);
+  let plugins = $state<api.WasmPluginSummary[]>([]);
+  let pluginErrors = $state<string[]>([]);
   let chains = $state<api.SavedChain[]>([]);
   let chainName = $state('');
   let chainDraft = $state<{ command: string; args: string }[]>([
@@ -928,6 +931,21 @@
     await library.setColumnTemplate(column.label, template);
   }
 
+  async function loadPlugins() {
+    try {
+      const listed = (await api.invokeCommand('plugins.list', {})) as api.WasmPluginList;
+      plugins = listed.plugins ?? [];
+      pluginErrors = listed.errors ?? [];
+    } catch (e) {
+      pluginErrors = [String(e)];
+    }
+  }
+
+  async function togglePlugins() {
+    pluginsOpen = !pluginsOpen;
+    if (pluginsOpen) await loadPlugins();
+  }
+
   async function toggleChains() {
     chainsOpen = !chainsOpen;
     if (chainsOpen) await loadChains();
@@ -1372,6 +1390,7 @@
       </button>
       <button onclick={() => (columnsOpen = !columnsOpen)} class="secondary">columns</button>
       <button onclick={toggleChains} class="secondary">chains</button>
+      <button onclick={togglePlugins} class="secondary">plugins</button>
       <button onclick={showTrash} class="secondary" disabled={library.loading}>trash</button>
       <button onclick={close} class="link">close</button>
     </header>
@@ -1563,6 +1582,29 @@
           </form>
         {/if}
         <button class="secondary" onclick={() => (columnsOpen = false)}>close</button>
+      </section>
+    {/if}
+    {#if pluginsOpen}
+      <section class="column-manager">
+        <div class="inbox-head">
+          <h2>Installed plugins</h2>
+          <button class="secondary" onclick={loadPlugins}>reload</button>
+        </div>
+        {#each plugins as plugin (plugin.path)}
+          <p class="meta">
+            <strong>{plugin.name}</strong>
+            <span class="badge">{plugin.module ? 'module present' : 'module missing'}</span>
+            <br />
+            {plugin.id} {plugin.version}
+          </p>
+          <p class="meta">{plugin.capabilities.join(', ') || 'no declared capabilities'}</p>
+          <p class="meta">{plugin.path}</p>
+        {/each}
+        {#if plugins.length === 0}<p class="empty">No WASM plugins installed.</p>{/if}
+        {#each pluginErrors as error (error)}
+          <p class="error" role="alert">{error}</p>
+        {/each}
+        <button class="secondary" onclick={() => (pluginsOpen = false)}>close</button>
       </section>
     {/if}
     {#if chainsOpen}

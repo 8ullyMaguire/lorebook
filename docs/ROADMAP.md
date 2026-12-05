@@ -462,7 +462,8 @@ the runtime check.
 capabilities, namespace enforcement, fuel metering, JSON ABI, startup scan of
 the plugin directory. 7 tests; mutations disable the capability gate and the
 state reload. `state.persist` keeps a bounded key/value map in a sibling
-`*.state.json`; richer capabilities and a settings UI remain open.
+`*.state.json`; a `plugins.list` catalog backs the installed-plugins settings
+panel. A file/network capability set and signing policy remain open.
 
 **R5.3 — Chains and macros. PARTIAL 2026-12-05.** `chain.run` plus persisted
 `chain.save/list/delete/run_saved` over additive `command_chains`; failures name

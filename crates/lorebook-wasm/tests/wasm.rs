@@ -224,3 +224,41 @@ fn plugin_state_survives_a_reload() {
         .unwrap();
     assert_eq!(commands.invoke("demo.get", json!({})).unwrap(), json!("1"));
 }
+
+#[test]
+fn the_catalog_lists_manifests_and_reports_broken_ones() {
+    use lorebook_kernel::{CommandRegistry, CorePlugin, Kernel};
+    use lorebook_wasm::CatalogPlugin;
+    use serde_json::json;
+
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("hello.toml"),
+        r#"
+id = "hello"
+name = "Hello"
+version = "1.0"
+capabilities = ["commands.register", "state.persist"]
+"#,
+    )
+    .unwrap();
+    std::fs::write(dir.path().join("hello.wasm"), b"not instantiated here").unwrap();
+    std::fs::write(dir.path().join("broken.toml"), "id = [").unwrap();
+    std::fs::write(dir.path().join("orphan.wasm"), b"orphan").unwrap();
+
+    let kernel = Kernel::new();
+    kernel.load(std::sync::Arc::new(CorePlugin)).unwrap();
+    kernel
+        .load(std::sync::Arc::new(CatalogPlugin::new(dir.path())))
+        .unwrap();
+    let commands = kernel
+        .require_service::<CommandRegistry>("commands")
+        .unwrap();
+    let listed = commands.invoke("plugins.list", json!({})).unwrap();
+    let plugins = listed["plugins"].as_array().unwrap();
+    assert_eq!(plugins.len(), 1);
+    assert_eq!(plugins[0]["id"], json!("hello"));
+    assert_eq!(plugins[0]["module"], json!(true));
+    assert_eq!(plugins[0]["capabilities"][1], json!("state.persist"));
+    assert_eq!(listed["errors"].as_array().unwrap().len(), 1);
+}

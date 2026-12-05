@@ -641,3 +641,113 @@ pub fn default_plugin_dir() -> Option<PathBuf> {
         })?;
     Some(base.join("lorebook").join("plugins"))
 }
+
+/// A read-only view of one installed WASM plugin. The catalog does not
+/// instantiate modules; the host does that separately, so a broken module is
+/// still visible here instead of disappearing from the settings screen.
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginSummary {
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    pub capabilities: Vec<String>,
+    pub path: String,
+    pub module: bool,
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct PluginList {
+    pub plugins: Vec<PluginSummary>,
+    pub errors: Vec<String>,
+}
+
+/// Scan a plugin directory for `*.toml` manifests and the matching `*.wasm`.
+/// A malformed manifest is reported as an error, not silently skipped.
+pub fn scan_plugins(dir: &Path) -> PluginList {
+    let mut plugins = Vec::new();
+    let mut errors = Vec::new();
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return PluginList { plugins, errors };
+    };
+    let mut manifests: Vec<PathBuf> = entries
+        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+        .filter(|path| {
+            path.extension()
+                .is_some_and(|extension| extension == "toml")
+        })
+        .collect();
+    manifests.sort();
+    for path in manifests {
+        let text = match std::fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(error) => {
+                errors.push(format!("{}: {error}", path.display()));
+                continue;
+            }
+        };
+        match toml::from_str::<Manifest>(&text) {
+            Ok(manifest) => {
+                let wasm = path.with_extension("wasm");
+                plugins.push(PluginSummary {
+                    id: manifest.id,
+                    name: manifest.name,
+                    version: manifest.version,
+                    capabilities: manifest.capabilities,
+                    path: path.display().to_string(),
+                    module: wasm.is_file(),
+                });
+            }
+            Err(error) => errors.push(format!("{}: {error}", path.display())),
+        }
+    }
+    PluginList { plugins, errors }
+}
+
+/// Registers `plugins.list` so the desktop can show installed plugins without
+/// a second filesystem API. `dir` is explicit for tests; production uses
+/// [`default_plugin_dir`].
+#[derive(Default)]
+pub struct CatalogPlugin {
+    dir: Option<PathBuf>,
+}
+
+impl CatalogPlugin {
+    pub fn new(dir: impl Into<PathBuf>) -> Self {
+        Self {
+            dir: Some(dir.into()),
+        }
+    }
+}
+
+impl Plugin for CatalogPlugin {
+    fn name(&self) -> &'static str {
+        "lorebook.wasm.catalog"
+    }
+
+    fn dependencies(&self) -> &'static [&'static str] {
+        &["commands"]
+    }
+
+    fn apply(&self, ctx: &Context) -> Result<(), KernelError> {
+        let commands = ctx.require::<CommandRegistry>("commands")?;
+        let dir = self.dir.clone();
+        commands
+            .register(
+                CommandSpec::new("plugins.list", "List installed WASM plugins"),
+                move |_invocation| {
+                    let dir = dir
+                        .clone()
+                        .or_else(default_plugin_dir)
+                        .ok_or_else(|| CommandError::Handler("no plugin directory".into()))?;
+                    serde_json::to_value(scan_plugins(&dir))
+                        .map_err(|e| CommandError::Handler(format!("plugins: {e}")))
+                },
+            )
+            .map_err(|e| KernelError::PluginFailed {
+                plugin: "lorebook.wasm.catalog",
+                message: e.to_string(),
+            })?;
+        Ok(())
+    }
+}

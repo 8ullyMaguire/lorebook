@@ -62,6 +62,9 @@ impl Default for AppState {
         kernel
             .load(Arc::new(BuiltinsPlugin))
             .expect("the builtins plugin must load");
+        kernel
+            .load(Arc::new(lorebook_wasm::CatalogPlugin::default()))
+            .expect("the WASM catalog must load");
         if let Some(dir) = lorebook_wasm::default_plugin_dir() {
             if let Ok(entries) = std::fs::read_dir(&dir) {
                 let mut paths: Vec<_> = entries

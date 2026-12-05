@@ -165,6 +165,20 @@ export interface Profile {
   colors: ColorRule[];
 }
 
+export interface WasmPluginSummary {
+  id: string;
+  name: string;
+  version: string;
+  capabilities: string[];
+  path: string;
+  module: boolean;
+}
+
+export interface WasmPluginList {
+  plugins: WasmPluginSummary[];
+  errors: string[];
+}
+
 export interface CommandHistoryEntry {
   name: string;
   atMs: number;
