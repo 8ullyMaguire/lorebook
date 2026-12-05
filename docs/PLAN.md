@@ -280,7 +280,7 @@ mismatch.
 
 ---
 
-## R2.5 — Column editor, layout slice (PARTIAL 2026-12-05)
+## R2.5 — Column editor, layout slice (DONE 2026-12-05)
 
 `column_layout` is an additive table storing position and visibility per
 label; `arrange_columns` writes it in one immediate transaction and refuses an
@@ -337,9 +337,8 @@ title, underscore author, `Dune #1` series through both list and get); forcing
 `with_display` to return early fails that test; workspace 279 passed, clippy
 clean, svelte-check 0/0, UI build ok.
 
-**Still open:** changing a column's datatype after creation (Calibre's own
-column editor does not offer that either; a replacement column is the
-operation).
+**No datatype editing, by parity.** Calibre's own edit dialog disables the
+type box once a column exists (`create_custom_column.py`: `self.column_type_box.setEnabled(False)` in the edit branch); changing storage means creating a replacement column and migrating values. Lorebook matches that surface rather than inventing a mutation Calibre itself refuses. Proof: the upstream source check above; no Lorebook command advertises a type change.
 
 ---
 

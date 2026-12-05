@@ -103,14 +103,15 @@ direction and stage definitions; `docs/PLAN.md` owns the detail and evidence;
       (profile `[[colors]]` rules, five `reading_status` defaults) are done.
       `count`/`tag` combine modes are not a Calibre feature; the phrase was
       removed from the spec rather than invented.
-- [ ] Full column editor: create/edit/delete/reorder/hide, display templates,
-      per-column formatting. **Partial:** create/delete/reorder/hide/rename,
+- [x] Full column editor: create/edit/delete/reorder/hide, display templates,
+      per-column formatting. Create/delete/reorder/hide/rename,
       composite template editing (`column.set_template`) and **date/number
       display formats** (`column.set_format`, applied in the table and detail
       pane), **drag-to-reorder** (`column.arrange`) and **built-in display
       templates** (`[ui.columnTemplates]`, rendered by `library.list`,
-      `book.search` and `library.get`) are done; datatype changes remain open
-      because Calibre's own editor replaces rather than retypes a column.
+      `book.search` and `library.get`) are done. Datatype editing is absent by
+      parity: Calibre's edit dialog disables the type box once a column exists
+      (`create_custom_column.py`), so a replacement column is the operation.
 
 ## R3 — Configurable surface
 
