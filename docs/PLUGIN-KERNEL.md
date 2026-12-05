@@ -179,6 +179,13 @@ The ten modules are `duplicate-audit`, `count-pages`, `quality-check`,
 reimplementations of the jobs of popular Calibre plugins, not binary-compatible
 Calibre plugins.
 
+**Open trust policy.** The bundled ten are trusted by construction. There is no
+file or network capability set, no plugin signing/allowlist, and no UI for
+granting capabilities. CI rebuilds the WASM and runs the bundled host test, but
+it does not byte-compare committed artifacts across runners; a pinned container
+or checksum manifest is still needed to guarantee that the embedded bundle is
+current.
+
 ## 6. Tests that pin the contract
 
 `crates/lorebook-kernel/tests/kernel.rs`:

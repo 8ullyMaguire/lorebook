@@ -65,6 +65,24 @@ NSIS/MSI, `latest.json`, and each updater `.sig`. A same-version `0.1.0` client
 checking the endpoint should report up-to-date; an install round trip from an
 older installed build remains unverified.
 
+## Release operations
+
+- `tauri-action` generates `latest.json` with GitHub API asset URLs
+  (`api.github.com/.../releases/assets/<id>`), not only browser
+  `releases/download/<tag>/<name>` URLs. The validator resolves both forms
+  through the release asset list.
+- `validate-release` needs `contents: write` to read a draft release through
+  the API; a read-only token receives `release not found` for drafts.
+- The `v0.1.0` run was started with `workflow_dispatch`; a tag push did not
+  start a run during the release work. The workflow declares
+  `on.push.tags: ['v*']`; verify a fresh tag triggers automatically before the
+  next release.
+- CI rebuilds the first-party WASM and runs the bundled host test, but it does
+  not byte-compare committed `.wasm` files across runners. A source change can
+  leave the committed bundle stale if the build output is not refreshed. Use a
+  pinned container or a checksum manifest before treating artifact provenance
+  as closed.
+
 ## Reproducibility (measured 2026-12-05)
 
 The release binary was built twice from a clean tree with

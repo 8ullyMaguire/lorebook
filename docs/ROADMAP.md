@@ -208,15 +208,14 @@ managed/symlink/reference imports, three locate cases, and Calibre 9.19's own
 re-proposal test fail `left: 1, right: 0`, then restored. Full suite: 151
 passing; clippy clean; UI check and build clean.
 
-**Still open in R0:**
-
-- A live webview check. On the current Hyprland session the webview hop is the
-  same M1.4 blocker; the CLI/backend proof is the gate until a display is
-  available.
+**Resolved in R0:** the live webview check now passes under Xvfb (`:99`,
+Vite on `127.0.0.1:1420`), which exposed and fixed the literal `\uXXXX` labels.
+The only remaining display caveat is Hyprland-specific WebKitGTK paint, an
+environment issue rather than a custody-wire defect.
 
 The locate-file action and the real-`calibredb` gate closed on 2026-12-05.
 
-### R1 — General library foundation (active)
+### R1 — General library foundation (DONE 2026-12-05; external distribution items below)
 
 **Outcome:** a general user can import, edit, organize and package a library
 without opening Calibre.
@@ -463,14 +462,14 @@ events are validated, queued per invocation, and published on the kernel bus
 after the command returns. 1 test covers grant and denial; mutation removes
 the runtime check.
 
-**R5.4 — WASM host. PARTIAL 2026-12-05.** New `lorebook-wasm`: manifest
-capabilities, namespace enforcement, fuel metering, JSON ABI, startup scan of
-the plugin directory. 17 tests including ten embedded artifacts; mutations
-disable the capability gate and the state reload. `state.persist` keeps a
-bounded key/value map in a sibling `*.state.json`; scoped
+**R5.4 — WASM host. DONE 2026-12-05; trust policy open.** New `lorebook-wasm`:
+manifest capabilities, namespace enforcement, fuel metering, JSON ABI, startup
+scan of the plugin directory. 17 tests including ten embedded artifacts;
+mutations disable the capability gate and the state reload. `state.persist`
+keeps a bounded key/value map in a sibling `*.state.json`; scoped
 `commands.call:<pattern>` invocation; `plugins.list`, `plugins.install_bundled`,
 `plugins.reload` and `plugins.uninstall` back the settings panel. A file/network
-capability set and signing policy remain open.
+capability set and signing/untrusted-plugin policy remain open.
 
 **R5.3 — Chains and macros. PARTIAL 2026-12-05.** `chain.run` plus persisted
 `chain.save/list/delete/run_saved` over additive `command_chains`; failures name
@@ -488,10 +487,11 @@ changeset for every `with_library` write; `history.undo|redo|status` invert and
 apply it, stacks clear on open. 1 test; mutation skips inversion. Persistence,
 labels, chains/macros remain open.
 
-**R5.1 — Built-ins plugin. PARTIAL 2026-12-05.** New `lorebook-builtins`:
-page counts (EPUB/CBZ/PDF) into a custom column and filename parsing against a
-pattern. `page_count` in extract. 2 builtins tests + 1 extract test; mutation
-zeroes the spine count. Metadata Backfill and merge/split remain open.
+**R5.1 — Built-ins plugin. DONE 2026-12-05; plugin-level undo open.** New
+`lorebook-builtins`: page counts (EPUB/CBZ/PDF) into a custom column and
+filename parsing against a pattern. `page_count` in extract. 2 builtins tests
+and 1 extract test; mutation zeroes the spine count. Metadata Backfill is R5.5
+and EPUB merge/split is R5.3; plugin-level undo for these writes remains open.
 
 ## R5 — Automation and plugins
 
@@ -516,14 +516,15 @@ waiting for a release.
 without consent; a chain runs on a selection and on an event; undo restores the
 pre-change metadata; the run log explains a half-failed chain.
 
-#**R6.3 — Metadata exchange. PARTIAL 2026-12-05.** `lorebook export` plus
-`lorebook apply-metadata FILE`, with `expectedModified` guarding concurrent
-edits. 1 CLI test; mutation applies no items. Network exchange remains out.
+#**R6.3 — Metadata exchange. DONE 2026-12-05 (file transport).** `lorebook export`
+plus `lorebook apply-metadata FILE`, with `expectedModified` guarding concurrent
+edits. 1 CLI test; mutation applies no items. Network exchange remains out of
+scope; files are the transport.
 
-**R6.2 — Conversion export. PARTIAL 2026-12-05.** `builtin.convert` wraps
-`ebook-convert` with a closed format allowlist and explicit output path; no
-format is added to the book. 1 test (EPUB→TXT); mutation zeroes the byte count.
-Metadata exchange and in-library conversion remain open.
+**R6.2 — Conversion export. DONE 2026-12-05 (export only).** `builtin.convert`
+wraps `ebook-convert` with a closed format allowlist and explicit output path;
+no format is added to the book. 1 test (EPUB→TXT); mutation zeroes the byte
+count. In-library conversion (adding the result as a format) remains open.
 
 **R6.1 — Reader and progress. DONE 2026-12-05.** `reading_state` read/write
 functions + commands; `epub_chapters` + `book.chapters`; sandboxed reader modal
@@ -547,9 +548,10 @@ and the optional network features are opt-in.
   move a book.
 - i18n and accessibility pass across the surface.
 
-**Proof:** a reader writes a CFI that survives a reflow; Moon+ and the desktop
-agree on position; an exchange suggestion is accepted per field with
-provenance; the app is usable with a keyboard and a screen reader.
+**Proof:** a reader writes a CFI that survives a reflow; an exchange suggestion
+is accepted per field with provenance; the app is usable with a keyboard and a
+screen reader. Network reading position is not claimed: Calibre has no
+documented two-way desktop sync protocol, and OPDS is read-only.
 
 ## 6. Citadel: what to adopt, adapt, reject
 

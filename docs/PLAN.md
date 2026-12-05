@@ -1,15 +1,20 @@
 # Lorebook — Implementation Plan
 
-**Status:** M1-M3 **backend**, the **P0 plugin kernel**, the **R0 custody
-wire**, and **R1.1-R1.10 plus the first R2 search slice** are built and
-verified, including a live webview check under Xvfb.
-**R1 is active**; extraction, read-only libraries and busy-timeout handling are
-done, and the book editor has landed. This
-plan is the execution contract for P0, R0
-and M1-M3; later stages get a detail section before they start. The 2026-12-05
-direction is a general, configurable Calibre replacement; see
-`docs/ROADMAP.md` for the sequence, `docs/PLUGIN-KERNEL.md` for the plugin
-runtime, and `docs/SPECIFICATION.md` for the direction note.
+**Status:** R0-R6 are built and verified for the current scope. `v0.1.0` is
+published with signed updater artifacts, a validated `latest.json`, and a
+bit-reproducible release binary. External gaps remain: OS notarisation/
+Authenticode, Linux aarch64, and a live update install from an older build.
+This plan is the execution contract for P0, R0 and M1-M3; later stages have
+detail sections. The 2026-12-05 direction is a general, configurable Calibre
+replacement; see `docs/ROADMAP.md` for the sequence,
+`docs/PLUGIN-KERNEL.md` for the plugin runtime, `docs/REMAINING.md` for the
+authoritative open-items list, and `docs/SPECIFICATION.md` for the direction
+note.
+
+**Historical slice labels.** Some older sections below are still headed
+`PARTIAL` because they record a first slice that later sections superseded
+(for example R2.2b/R2.2c and R3.2b). Treat `docs/REMAINING.md` as the current
+status; use the section text for implementation detail and evidence.
 
 **How to use this document.** Work the milestones in order. Each task names exact
 files, gives complete code, and ends with a verification command and its expected
@@ -639,7 +644,7 @@ evidence that the current queries and indexes are sound.
 
 ---
 
-## R1.7 — Library modes and schema harness (PARTIAL 2026-12-05)
+## R1.7 — Library modes and schema harness (DONE 2026-12-05)
 
 **Recent libraries.** Every successful open or create prepends the path to
 `$XDG_DATA_HOME/lorebook/recent.json` (20 entries, deduplicated,
@@ -694,7 +699,7 @@ check and the test fails with `got Ok(Connection { ... })`; restored. Workspace
 
 ---
 
-## R1.6 — Metadata providers (PARTIAL 2026-12-05)
+## R1.6 — Metadata providers (DONE 2026-12-05; cover download open)
 
 **A provider is data.** `lorebook-metadata` parses `providers.json` into
 `ProviderSpec`: id, name, `requiresKey`, capabilities (covers, subjects,
@@ -765,6 +770,9 @@ fails with `expected value at line 1 column 1`; restored.
 
 **All six providers are enabled.** DISABLED remains a supported state, tested
 with a fixture spec, so a future provider can ship before its adapter.
+
+**Open UX:** choosing among multiple suggestions and downloading a provider
+cover during apply are not implemented.
 
 ---
 
@@ -1532,8 +1540,8 @@ passed; workspace 221 passed, clippy clean, svelte-check 0/0, UI build ok.
 Mutation: pushing duplicate views instead of merging by name fails the
 precedence test; restored.
 
-**Still open:** executing keymap bindings on keydown, per-view pane layout and
-drag-to-reorder, and a profile editor in the UI.
+**Superseded:** keydown execution and key chords are R3.2b; view apply/editing
+is R3.3b. **Still open:** per-view pane layout and a full profile editor.
 
 Profiles are TOML documents merged global → user → library; keymaps and view
 layouts are data in a profile, never compiled conditionals. Implementation
@@ -1553,8 +1561,8 @@ a binding.
 The palette cannot be exercised in a Tauri window on this host (WebKitGTK paints
 nothing under Hyprland, M1.4), so this is build-verified, not click-verified.
 
-**Still open:** multi-key sequences (`g g`), chord timeouts, keymap conflict
-detection, and palette fuzzy scoring.
+**Superseded:** multi-key sequences (`g g`) and chord timeouts are R3.2b.
+**Still open:** keymap conflict detection and palette fuzzy scoring.
 
 ## R4.1 — Read-only OPDS server (PARTIAL 2026-12-05)
 
@@ -1604,8 +1612,8 @@ into a `pages` int column); workspace 228 passed, clippy clean. Mutation
 multiplies the spine count by zero and the stored value assertion fails;
 restored.
 
-**Still open:** Metadata Backfill (network-backed, needs a provider key),
-EpubMerge/EpubSplit, and plugin-level undo for these writes.
+**Superseded:** Metadata Backfill is R5.5 and EPUB merge/split is R5.3; both are
+done. **Still open:** plugin-level undo for these writes.
 
 ## R6.1 — Reading progress and an EPUB reader (DONE 2026-12-05)
 
@@ -1796,7 +1804,7 @@ so the existing 256-test workspace still applies. The panel uses the same
 **Still open:** parameterised macros and per-step undo grouping (each write is
 currently its own history entry).
 
-## R5.4 — WASM plugin host (PARTIAL 2026-12-05)
+## R5.4 — WASM plugin host (DONE 2026-12-05; trust policy open)
 
 `lorebook-wasm` loads `<id>.wasm` with a sibling `<id>.toml` manifest. The
 manifest's capabilities gate the host imports; `commands.register` is the only
@@ -1869,9 +1877,11 @@ call returns `core.ping`'s `{"pong":true}`; missing grant returns null; a
 passed, clippy clean. Mutation makes `call_pattern_matches` accept everything
 and the scoped test fails; restored.
 
-**Still open:** a file/network capability set (none is granted today) and
-signing/untrusted-plugin policy. A settings panel exists; granting capabilities
-from it does not.
+**Still open:** a file/network capability set (none is granted today),
+signing/untrusted-plugin policy, and a pinned-artifact provenance check. A
+settings panel exists; granting capabilities from it does not. CI rebuilds and
+exercises the ten artifacts, but it cannot byte-compare wasm from different
+runners without a pinned container or checksum manifest.
 
 ## R5.3 — EPUB merge and split (DONE 2026-12-05)
 
@@ -2015,7 +2025,8 @@ ok and a failed invocation survive a second registry constructed on the same
 file. Workspace 248 passed, clippy clean, svelte-check 0/0, UI build ok.
 Mutation removes the record call and the history is empty.
 
-**Still open:** replay/macros from history and a chain editor.
+**Superseded:** replay is R3.5b and the chain editor is R5.3. **Still open:**
+parameterised macros and per-step undo grouping.
 
 ## R3.3b — Profile views apply sort and grouping (2026-12-05)
 

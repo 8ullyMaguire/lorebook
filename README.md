@@ -41,8 +41,18 @@ fallback) and dedupe into the inbox, a managed import copies a file into the
 Calibre book layout with its cover, a missing file can be located again, and a
 read-only library refuses every write. `calibredb` itself lists a managed
 import. The UI has scan, inbox, missing-file, locate, read-only and
-metadata-warning views. M1.4 remains environment-blocked because WebKitGTK does
-not paint under this Hyprland session.
+metadata-warning views. The webview is verified under Xvfb; WebKitGTK still does
+not paint under this Hyprland session, so that display path remains unverified.
+
+Known gaps (`docs/REMAINING.md` owns the current list):
+- OS notarisation/Authenticode and Linux aarch64.
+- A live update install from an older installed build.
+- WASM file/network capabilities, plugin signing/trust, and pinned artifact
+  provenance for the committed `.wasm` bundle.
+- Persistent/labelled undo and grouped chain undo.
+- OPDS by-author/by-tag navigation and thumbnails.
+- CLI `--profile`, `config`, extra output formats, and completions.
+- In-library conversion (the current converter exports only).
 
 Done:
 - Open an existing Calibre library; create a new one Calibre can open.

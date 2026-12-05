@@ -13,6 +13,40 @@ This file is the execution checklist, not the design. `docs/ROADMAP.md` owns the
 direction and stage definitions; `docs/PLAN.md` owns the detail and evidence;
 `docs/PLUGIN-KERNEL.md` owns the plugin contract.
 
+## Current release
+
+- `v0.1.0` is published, workflow run `47526621875`.
+- 14 assets: Linux AppImage/deb/rpm, macOS app/dmg, Windows NSIS/MSI,
+  `latest.json`, and every updater `.sig`.
+- The public endpoint serves `0.1.0`;
+  `node tools/validate-latest.mjs` against the published assets prints
+  `latest.json ok: 3 platforms, 14 assets`.
+- Reproducibility: two builds, identical
+  `c88c073e55baf1acddd22b4368ee41105db2c15e0cc2f96ea30836403f02c1a3`.
+- Final local gate: 320 Rust tests, 25 Node tests, clippy `-D warnings` clean,
+  fmt clean, svelte-check 0/0, Vite build and Tauri `--no-bundle` succeed.
+
+## Operational gaps not covered by a milestone
+
+- **Plugin artifact provenance.** CI rebuilds and exercises the first-party
+  WASM, but it does not byte-compare committed `.wasm` files across runners.
+  Generate a pinned checksum manifest, or use a pinned container, so the app
+  cannot embed a stale bundle after a source change.
+- **Tag-trigger verification.** The `v0.1.0` release was started with
+  `workflow_dispatch`; a tag push did not start a run during the release work.
+  The workflow now declares `on.push.tags: ['v*']`. Verify a fresh tag triggers
+  it before relying on tag-only release.
+- **Live update install.** A same-version `0.1.0` client should report
+  up-to-date. No older installed build was used to prove download, install and
+  restart into `0.1.0`.
+- **OS code signing.** Tauri minisign covers updater artifacts only; there is
+  no macOS notarisation or Windows Authenticode.
+- **Linux aarch64.** No aarch64 Linux runner or cross-build.
+- **Hyprland/WebKitGTK paint.** Xvfb renders the app; the Hyprland-specific
+  paint path remains unverified.
+- **Forgejo.** GitHub is the release host; the Forgejo host was not resolvable
+  during the release work.
+
 ## R0 — Custody wire (done except one environment gate)
 
 - [x] Scan → filename parser → dedupe → inbox → import.
@@ -27,7 +61,7 @@ direction and stage definitions; `docs/PLAN.md` owns the detail and evidence;
       re-captured. The window maps and paints under Xvfb; the Hyprland-specific
       paint path remains unverified.
 
-## R1 — General library foundation (active)
+## R1 — General library foundation (DONE 2026-12-05; external items in Operational gaps)
 
 - [x] **Extraction crate (`lorebook-extract`).** EPUB OPF metadata and cover;
       MOBI/AZW3 EXTH metadata and cover; PDF Info metadata and a poppler
@@ -208,12 +242,13 @@ direction and stage definitions; `docs/PLAN.md` owns the detail and evidence;
       so files land at the destination root. OPDS remains the network
       transport; no device driver or MTP stack is included.
 
-## Recorded blockers (commands run 2026-12-05)
+## Recorded blockers and resolutions (commands run 2026-12-05)
 
-- **Published release:** `gh api repos/8ullyMaguire/lorebook/releases/latest` →
-  `Not Found (HTTP 404)`. No tag has been pushed, so
-  `releases/latest/download/latest.json` has nothing behind it yet. This is
-  operational, not a missing key.
+- **Published release — resolved 2026-12-05:** `gh release view v0.1.0` reports
+  `isDraft: false`, 14 assets, and the public
+  `releases/latest/download/latest.json` serves `0.1.0`. The validator prints
+  `latest.json ok: 3 platforms, 14 assets`. The remaining distribution gaps are
+  OS signing, aarch64, and a live update install — not publication.
 - **Local installers:** `command -v cargo-tauri` →
   `~/.local/share/cargo/bin/cargo-tauri`; signed AppImage bundling works on
   this host.
