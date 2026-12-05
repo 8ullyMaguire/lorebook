@@ -181,23 +181,23 @@ fn an_unchanged_file_is_not_re_hashed() {
         )
         .expect("stored hash");
 
-    let perms = fs::metadata(&path).expect("meta").permissions();
+    let _perms = fs::metadata(&path).expect("meta").permissions();
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         fs::set_permissions(&path, fs::Permissions::from_mode(0o000)).expect("chmod 000");
     }
 
-    let report = scan(&conn, &root, &ScanOptions::default()).expect("rescan");
+    let _report = scan(&conn, &root, &ScanOptions::default()).expect("rescan");
 
     #[cfg(unix)]
     {
-        fs::set_permissions(&path, perms).expect("restore perms");
+        fs::set_permissions(&path, _perms).expect("restore perms");
         assert_eq!(
-            report.errors.len(),
+            _report.errors.len(),
             0,
             "an unchanged file must not be opened, so its permissions cannot matter: {:?}",
-            report.errors
+            _report.errors
         );
     }
 
@@ -564,27 +564,31 @@ fn one_unreadable_file_does_not_abandon_the_rest_of_the_scan() {
     for i in 0..3 {
         fx.file(&format!("ok{i}.epub"), format!("fine {i}").as_bytes());
     }
-    let bad = fx.file("bad.epub", b"unreadable");
+    let _bad = fx.file("bad.epub", b"unreadable");
     let conn = fx.library();
 
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(&bad, fs::Permissions::from_mode(0o000)).expect("chmod 000");
+        fs::set_permissions(&_bad, fs::Permissions::from_mode(0o000)).expect("chmod 000");
     }
 
-    let report = scan(&conn, &fx.scan_root(true), &ScanOptions::default()).expect("scan");
+    let _report = scan(&conn, &fx.scan_root(true), &ScanOptions::default()).expect("scan");
 
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(&bad, fs::Permissions::from_mode(0o644)).expect("restore");
-        assert_eq!(report.added, 3, "the three readable files are recorded");
-        assert_eq!(report.errors.len(), 1, "and the unreadable one is reported");
+        fs::set_permissions(&_bad, fs::Permissions::from_mode(0o644)).expect("restore");
+        assert_eq!(_report.added, 3, "the three readable files are recorded");
+        assert_eq!(
+            _report.errors.len(),
+            1,
+            "and the unreadable one is reported"
+        );
         assert!(
-            report.errors[0].0.to_string_lossy().contains("bad.epub"),
+            _report.errors[0].0.to_string_lossy().contains("bad.epub"),
             "the error names the file: {:?}",
-            report.errors
+            _report.errors
         );
     }
 }
