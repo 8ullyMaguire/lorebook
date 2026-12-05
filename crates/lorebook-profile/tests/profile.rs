@@ -137,7 +137,6 @@ fn load_for_uses_the_library_relative_path() {
     assert!(load_for(&library).is_ok());
 }
 
-
 #[test]
 fn colour_rules_ship_reading_status_defaults_and_merge_by_value() {
     let dir = tempfile::tempdir().unwrap();
@@ -188,4 +187,51 @@ color = "#98c379"
         color: "#fff".into(),
     };
     assert!(contains.matches("FanFic.Favorites"));
+}
+
+#[test]
+fn saving_a_view_preserves_the_other_sections_and_upserts_by_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("Library/.lorebook/profile.toml");
+    write(
+        &path,
+        r##"
+[ui]
+theme = "sepia"
+
+[keys]
+"j" = "book.next"
+"##,
+    );
+    let view = lorebook_profile::View {
+        name: "Reading".into(),
+        query: "tag:reading".into(),
+        columns: vec!["title".into(), "authors".into()],
+        sort: Some("title".into()),
+        group_by: None,
+        extra: Default::default(),
+    };
+    lorebook_profile::save_view(&path, &view).unwrap();
+    let text = fs::read_to_string(&path).unwrap();
+    assert!(text.contains("theme = \"sepia\""));
+    let profile = load(&path, &dir.path().join("absent.toml")).unwrap();
+    assert_eq!(profile.ui.theme, "sepia");
+    assert_eq!(profile.keys.get("j").map(String::as_str), Some("book.next"));
+    assert_eq!(profile.views.len(), 1);
+    assert_eq!(profile.views[0].columns, vec!["title", "authors"]);
+
+    let changed = lorebook_profile::View {
+        query: "tag:reading and rating:>=8".into(),
+        columns: vec!["title".into()],
+        sort: Some("-title".into()),
+        group_by: Some("authors".into()),
+        ..view
+    };
+    lorebook_profile::save_view(&path, &changed).unwrap();
+    let raw: toml::Value = toml::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+    assert_eq!(raw["views"].as_array().unwrap().len(), 1);
+    let profile = load(&path, &dir.path().join("absent.toml")).unwrap();
+    assert_eq!(profile.views.len(), 1);
+    assert_eq!(profile.views[0].query, "tag:reading and rating:>=8");
+    assert_eq!(profile.views[0].group_by.as_deref(), Some("authors"));
 }

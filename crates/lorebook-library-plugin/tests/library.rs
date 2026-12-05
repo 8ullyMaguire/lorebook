@@ -1314,6 +1314,23 @@ fn a_library_profile_is_a_kernel_command_and_exports_merged_toml() {
     let reloaded = lorebook_profile::load(&exported, &dir.path().join("absent.toml")).unwrap();
     assert_eq!(reloaded.ui.theme, "sepia");
     assert_eq!(reloaded.keys.get("j").unwrap(), "book.next");
+
+    commands
+        .invoke(
+            "profile.save_view",
+            json!({
+                "name": "Reading",
+                "query": "tag:reading",
+                "columns": ["title", "authors"],
+                "sort": "-title",
+                "groupBy": "authors"
+            }),
+        )
+        .unwrap();
+    let profile = commands.invoke("profile.load", json!({})).unwrap();
+    assert_eq!(profile["views"][0]["name"], "Reading");
+    assert_eq!(profile["views"][0]["groupBy"], "authors");
+    assert_eq!(profile["keys"]["j"], "book.next");
 }
 
 #[test]

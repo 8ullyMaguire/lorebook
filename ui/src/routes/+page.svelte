@@ -56,6 +56,10 @@
   let chapters = $state<api.Chapter[]>([]);
   let readerIndex = $state(0);
   let readerError = $state('');
+  let viewName = $state('');
+  let viewSort = $state('');
+  let viewGroup = $state('');
+  let viewMessage = $state('');
   let readingProgress = $state<Record<number, number>>({});
   let chordPrefix = $state<string | null>(null);
   let chordTimer: ReturnType<typeof setTimeout> | null = null;
@@ -950,6 +954,25 @@
     await executeSearch(searchQuery);
   }
 
+  async function saveCurrentView() {
+    if (!viewName.trim()) return;
+    viewMessage = '';
+    try {
+      await api.saveProfileView(
+        viewName.trim(),
+        searchQuery,
+        viewColumns,
+        viewSort.trim() || null,
+        viewGroup.trim() || null
+      );
+      await library.loadProfile();
+      viewName = '';
+      viewMessage = 'view saved';
+    } catch (e) {
+      viewMessage = String(e);
+    }
+  }
+
   async function saveCurrentSearch() {
     if (!searchQuery.trim() || !savedName.trim()) return;
     try {
@@ -1415,6 +1438,13 @@
             {/each}
           </div>
         {/if}
+        <form class="saved-name-row" onsubmit={(event) => { event.preventDefault(); void saveCurrentView(); }}>
+          <input class="saved-name" bind:value={viewName} placeholder="save current view as" />
+          <input class="saved-name" bind:value={viewSort} placeholder="sort (e.g. -title)" />
+          <input class="saved-name" bind:value={viewGroup} placeholder="group by" />
+          <button type="submit" disabled={!viewName.trim()}>save view</button>
+        </form>
+        {#if viewMessage}<p class="ok">{viewMessage}</p>{/if}
         {#if searchError}<p class="error" role="alert">{searchError}</p>{/if}
         <table>
           <thead>

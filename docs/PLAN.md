@@ -36,7 +36,7 @@ tree, not intentions.
 
 - Branch `m3-2-dedupe`. The R1.2 extraction slice is committed with this plan
   update (2026-12-05).
-- **260 tests pass** (`cargo test --workspace`): 221 passed, 0 failed, 0
+- **261 tests pass** (`cargo test --workspace`): 222 passed, 0 failed, 0
   ignored. Kernel 9; library plugin 23; CLI 2; profile 5; OPDS 3; builtins 2; reading 1; chapters 1; conversion 1; undo 1; chains 1; WASM 7; metadata exchange 1; EPUB split/merge 1; backfill 1; book text 2; save-to-disk 1; metadata 7; scan plugin 8; template 6; scan unit 22 + integration
   32; extract 9; app wiring 3; calibre interop 29; the rest are the M1-M3
   suites.
@@ -1729,7 +1729,22 @@ compare as numbers) and inserts group header rows when `groupBy` is set.
 both succeed; workspace 251 tests and clippy unchanged. The view row logic is
 UI-only, so no Rust test covers it.
 
-**Still open:** pane layout, a view editor, and custom columns in the table.
+**View editor (2026-12-05).** `profile.save_view` upserts one view by name in
+`<library>/.lorebook/profile.toml`, preserving `[ui]`, `[keys]` and every other
+section; it edits the TOML value tree rather than flattening the merged
+profile. The library page has a save-view row: name, columns (the currently
+applied view), sort and group-by, then the profile is reloaded and the new chip
+appears.
+
+**Proof:** `cargo test -p lorebook-profile saving_a_view` → 1 passed: the
+second save keeps the file's `[ui]`/`[keys]`, matches by name and leaves one
+`[[views]]` entry. `cargo test -p lorebook-library-plugin a_library_profile` →
+1 passed: `profile.save_view` through the registry is visible to
+`profile.load` and the keymap survives. Workspace 261 passed, clippy clean,
+svelte-check 0/0, UI build ok. Mutation skips the name match and the raw TOML
+has 2 views instead of 1; restored.
+
+**Still open:** pane layout, custom columns in the table, and drag-to-reorder.
 
 ## R2.1c — Date years and ranges (DONE 2026-12-05)
 

@@ -379,6 +379,29 @@ fn load_profile(state: State<AppState>) -> IpcResult<serde_json::Value> {
     invoke(&state, "profile.load", serde_json::json!({}))
 }
 
+/// Create or replace a view in the library profile.
+#[tauri::command]
+fn save_profile_view(
+    name: String,
+    query: String,
+    columns: Vec<String>,
+    sort: Option<String>,
+    group_by: Option<String>,
+    state: State<AppState>,
+) -> IpcResult<serde_json::Value> {
+    invoke(
+        &state,
+        "profile.save_view",
+        serde_json::json!({
+            "name": name,
+            "query": query,
+            "columns": columns,
+            "sort": sort,
+            "groupBy": group_by,
+        }),
+    )
+}
+
 /// Write the merged profile as TOML.
 #[tauri::command]
 fn export_profile(path: String, state: State<AppState>) -> IpcResult<serde_json::Value> {
@@ -741,6 +764,7 @@ pub fn run() {
             reading_page,
             load_profile,
             export_profile,
+            save_profile_view,
             recent_libraries,
             metadata_providers,
             metadata_search,

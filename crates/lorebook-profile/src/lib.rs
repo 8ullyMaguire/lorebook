@@ -195,6 +195,61 @@ pub fn load_for(library: &Path) -> Result<Profile, ProfileError> {
     load(&global_profile_path(), &library_profile_path(library))
 }
 
+/// Upsert one view in the profile file at `path`, preserving every other
+/// section of that file. This is the view editor's write path: it must not
+/// flatten a layered profile into one file.
+pub fn save_view(path: &Path, view: &View) -> Result<(), ProfileError> {
+    let mut root = if path.exists() {
+        let text = std::fs::read_to_string(path)
+            .map_err(|e| ProfileError::Read(format!("{}: {e}", path.display())))?;
+        toml::from_str::<toml::Value>(&text)
+            .map_err(|e| ProfileError::Parse(format!("{}: {e}", path.display())))?
+    } else {
+        toml::Value::Table(toml::map::Map::new())
+    };
+    let table = root
+        .as_table_mut()
+        .ok_or_else(|| ProfileError::Parse(format!("{}: not a TOML table", path.display())))?;
+    let views = table
+        .entry("views")
+        .or_insert_with(|| toml::Value::Array(Vec::new()))
+        .as_array_mut()
+        .ok_or_else(|| ProfileError::Parse(format!("{}: views is not an array", path.display())))?;
+    let mut value = toml::map::Map::new();
+    value.insert("name".into(), toml::Value::String(view.name.clone()));
+    value.insert("query".into(), toml::Value::String(view.query.clone()));
+    value.insert(
+        "columns".into(),
+        toml::Value::Array(
+            view.columns
+                .iter()
+                .map(|column| toml::Value::String(column.clone()))
+                .collect(),
+        ),
+    );
+    if let Some(sort) = &view.sort {
+        value.insert("sort".into(), toml::Value::String(sort.clone()));
+    }
+    if let Some(group_by) = &view.group_by {
+        value.insert("groupBy".into(), toml::Value::String(group_by.clone()));
+    }
+    let value = toml::Value::Table(value);
+    match views
+        .iter_mut()
+        .find(|existing| existing.get("name").and_then(toml::Value::as_str) == Some(&view.name))
+    {
+        Some(existing) => *existing = value,
+        None => views.push(value),
+    }
+    let text = toml::to_string_pretty(&root)
+        .map_err(|e| ProfileError::Write(format!("{}: {e}", path.display())))?;
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|e| ProfileError::Write(format!("{}: {e}", parent.display())))?;
+    }
+    std::fs::write(path, text).map_err(|e| ProfileError::Write(format!("{}: {e}", path.display())))
+}
+
 /// Write a profile to `path`, creating its parent directory.
 pub fn export(profile: &Profile, path: &Path) -> Result<(), ProfileError> {
     let text = toml::to_string_pretty(profile).map_err(|e| ProfileError::Write(e.to_string()))?;

@@ -1,6 +1,6 @@
 # Lorebook — what is left
 
-**As of 2026-12-05.** Branch `m3-2-dedupe`, 260 workspace tests pass, clippy
+**As of 2026-12-05.** Branch `m3-2-dedupe`, 261 workspace tests pass, clippy
 clean, `svelte-check` clean, UI build succeeds. R0 is complete except the live
 webview gate; R1.1 (read-only libraries), R1.2 (extraction and covers) and R1.3
 (the book editor) are done.
@@ -108,8 +108,8 @@ direction and stage definitions; `docs/PLAN.md` owns the detail and evidence;
 - [ ] User-defined views and layouts: query, columns, sort, grouping, pane
       layout, density; themes. **Partial:** profile views carry query/columns/
       sort/groupBy, **apply sort, group headers and base-column selection**,
-      and act as chips; pane layout, a view editor and custom columns are
-      open.
+      act as chips, and **the view editor saves the current view through
+      `profile.save_view`**; pane layout and custom table columns are open.
 - [x] CLI/JSON surface: `lorebook query`, `scan`, `import`, `export`
       (`crates/lorebook-cli`, 2 tests).
 - [x] Command history and macros. Persistent history (`core.history`,

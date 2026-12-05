@@ -266,6 +266,16 @@ export function exportProfile(path: string): Promise<null> {
   return invoke<null>('export_profile', { path });
 }
 
+export function saveProfileView(
+  name: string,
+  query: string,
+  columns: string[],
+  sort: string | null,
+  groupBy: string | null
+): Promise<null> {
+  return invoke<null>('save_profile_view', { name, query, columns, sort, groupBy });
+}
+
 export function recentLibraries(): Promise<{ libraries: string[] }> {
   return invoke<{ libraries: string[] }>('recent_libraries');
 }

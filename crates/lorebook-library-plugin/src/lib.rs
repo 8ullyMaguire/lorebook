@@ -527,6 +527,15 @@ impl LibraryService {
         Ok((indexed, failed))
     }
 
+    pub fn save_view(&self, view: &lorebook_profile::View) -> Result<(), LibraryError> {
+        let path = self.path()?.ok_or(LibraryError::NoLibrary)?;
+        lorebook_profile::save_view(
+            &lorebook_profile::library_profile_path(Path::new(&path)),
+            view,
+        )
+        .map_err(|e| LibraryError::Calibre(lorebook_calibre::CalibreError::Invalid(e.to_string())))
+    }
+
     pub fn reading_states(
         &self,
         book_ids: &[i64],
@@ -1210,6 +1219,62 @@ impl Plugin for LibraryPlugin {
                         .map_err(command_error)?;
                     serde_json::to_value(states)
                         .map_err(|e| CommandError::Handler(format!("reading list: {e}")))
+                }
+            },
+        )?;
+
+        register(
+            ctx,
+            CommandSpec::new("profile.save_view", "Create or replace a profile view")
+                .arg("name", true)
+                .arg("query", false)
+                .arg("columns", false)
+                .arg("sort", false)
+                .arg("groupBy", false),
+            {
+                let library = library.clone();
+                move |invocation| {
+                    let name = arg_string(&invocation, "name")?;
+                    let query = invocation
+                        .args
+                        .get("query")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_string();
+                    let columns = invocation
+                        .args
+                        .get("columns")
+                        .and_then(Value::as_array)
+                        .map(|values| {
+                            values
+                                .iter()
+                                .filter_map(Value::as_str)
+                                .map(str::to_string)
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    let sort = invocation
+                        .args
+                        .get("sort")
+                        .and_then(Value::as_str)
+                        .filter(|value| !value.trim().is_empty())
+                        .map(str::to_string);
+                    let group_by = invocation
+                        .args
+                        .get("groupBy")
+                        .and_then(Value::as_str)
+                        .filter(|value| !value.trim().is_empty())
+                        .map(str::to_string);
+                    let view = lorebook_profile::View {
+                        name,
+                        query,
+                        columns,
+                        sort,
+                        group_by,
+                        extra: Default::default(),
+                    };
+                    library.save_view(&view).map_err(command_error)?;
+                    Ok(Value::Null)
                 }
             },
         )?;
