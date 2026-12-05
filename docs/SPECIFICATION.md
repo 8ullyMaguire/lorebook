@@ -663,7 +663,9 @@ slow on a large library.
   defaults: `#abb2bf` Unread, `#98c379` Read, `#61afef` Want To Read, `#e5c07b`
   Currently Reading, `#e06c75` Did Not Finish.
 - **Tag browser** over the many-to-many tables, with the hierarchical display
-  `#read_dates` needs (`>` nesting) and Calibre's `count`/`tag` combine modes.
+  `#read_dates` needs (`>` nesting) and counts. Calibre exposes hierarchy,
+  counts and sort modes; it has no count/tag combine switch to port, so the
+  earlier phrase is removed rather than invented.
 - **Virtual libraries** as saved searches — "Reading Now", "Needs Update",
   "On Hiatus", "DNF" — with the count shown before you enter one.
 

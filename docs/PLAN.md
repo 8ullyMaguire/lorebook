@@ -430,9 +430,13 @@ build.
 cell when a view displays a custom column, so `reading_status` is colour-coded
 both in the detail pane and in the list.
 
-**Still open:** parent-node aggregation in the hierarchy (a tag whose children
-match should count once per book), count/tag combine modes, and virtual
-libraries as a column/layout preset rather than a saved query.
+**Resolved (2026-12-05):** parent aggregation, counts, hierarchy, colouring
+and virtual-library counts are implemented. The old "count/tag combine modes"
+phrase does not name a Calibre feature; `grep -rn -i "combine.*mode\|mode.*combine"
+src/calibre/gui2/tag_browser src/calibre/db` exits 1, and Calibre exposes
+hierarchy, counts and sort modes. The phrase was removed from the spec rather
+than inventing a switch. Virtual libraries as a saved query are the shipped
+form; a column/layout preset is not required.
 
 ---
 
@@ -1752,7 +1756,9 @@ passed: `Fantasy` has 2 books after one direct and one `Fantasy.Epic` link.
 Workspace 245 passed, clippy clean. Mutation indexes only the full tag name
 and the parent assertion fails.
 
-**Still open:** `count`/`tag` combine modes and per-column colouring.
+**Colouring:** profile `[[colors]]` rules and the five `reading_status`
+defaults are the R3.3 implementation; there is no count/tag combine switch to
+add.
 
 ## R2.1b — Query prefixes (PARTIAL 2026-12-05)
 

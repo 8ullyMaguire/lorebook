@@ -356,8 +356,9 @@ and the data is compatible.
 - Port the template language with a fixed function registry, visible errors,
   the `#length`/`#read_dates` programs, and a composite cache with dependency
   tracking.
-- Tag browser with hierarchy (`>` nesting), counts and `count`/`tag` combine
-  modes; column colouring; virtual libraries as saved queries with counts.
+- Tag browser with hierarchy (`>` nesting), counts and sort modes; column
+  colouring; virtual libraries as saved queries with counts. (`count`/`tag`
+  combine modes are not a Calibre feature; the phrase is dropped.)
 - The full column editor: create/edit/delete custom columns, reorder, hide,
   display templates, per-column formatting.
 

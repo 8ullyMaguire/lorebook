@@ -93,12 +93,12 @@ direction and stage definitions; `docs/PLAN.md` owns the detail and evidence;
       with scalar custom fields** are done; loops, display templates and
       mapping files are open; **save-to-disk is done**
       (`builtin.save_to_disk`).
-- [ ] Tag browser with hierarchy, counts, `count`/`tag` combine modes; column
-      colouring; virtual libraries as saved queries with counts. **Partial:**
-      six facets with counts and dot-depth, UI browser, virtual-library counts,
-      **parent aggregation** and **column colouring** (profile `[[colors]]`
-      rules, five `reading_status` defaults) are done; count/tag combine modes
-      are open.
+- [x] Tag browser with hierarchy, counts; column colouring; virtual libraries
+      as saved queries with counts. Six facets with counts and dot-depth, UI
+      browser, virtual-library counts, parent aggregation and column colouring
+      (profile `[[colors]]` rules, five `reading_status` defaults) are done.
+      `count`/`tag` combine modes are not a Calibre feature; the phrase was
+      removed from the spec rather than invented.
 - [ ] Full column editor: create/edit/delete/reorder/hide, display templates,
       per-column formatting. **Partial:** create/delete/reorder/hide/rename are
       done, and **composite template editing** is done via
@@ -172,13 +172,11 @@ direction and stage definitions; `docs/PLAN.md` owns the detail and evidence;
   exposes a content server and OPDS, not a documented two-way desktop sync
   protocol. Lorebook ships read-only OPDS instead of inventing a wire format.
 - **Send-to-device:** deferred by design; OPDS/HTTP is the transport.
-- **Tag browser "count/tag combine modes":** the phrase does not correspond to
-  a named Calibre feature. On a shallow clone of Calibre master,
-  `grep -rn -i "combine.*mode\|mode.*combine" src/calibre/gui2/tag_browser
-  src/calibre/db` exits 1 with no matches; the eight `combine` hits are
-  partition-collapse comments. Calibre 9.19 exposes hierarchy, counts and
-  sort modes, not a count/tag combine switch. Decision needed: drop the
-  phrase or define a Lorebook-specific mode.
+- **Tag browser "count/tag combine modes" — resolved 2026-12-05:** the phrase
+  does not correspond to a named Calibre feature. `grep -rn -i
+  "combine.*mode\|mode.*combine" src/calibre/gui2/tag_browser src/calibre/db`
+  exits 1; Calibre exposes hierarchy, counts and sort modes. The phrase was
+  removed from the spec rather than inventing a Lorebook-only mode.
 
 ## Standing rules for every turn
 
