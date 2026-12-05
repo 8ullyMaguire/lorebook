@@ -56,6 +56,7 @@
   let chapters = $state<api.Chapter[]>([]);
   let readerIndex = $state(0);
   let readerError = $state('');
+  let readingProgress = $state<Record<number, number>>({});
   let chordPrefix = $state<string | null>(null);
   let chordTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -102,6 +103,10 @@
         '',
         readerIndex
       );
+      readingProgress = {
+        ...readingProgress,
+        [readerBook.id]: (readerIndex + 1) / chapters.length
+      };
     } catch (e) {
       readerError = String(e);
     }
@@ -288,6 +293,27 @@
     identifiers: '',
     comments: ''
   });
+
+  $effect(() => {
+    const books = visibleBooks;
+    if (books.length === 0) {
+      readingProgress = {};
+      return;
+    }
+    void loadReadingProgress(books);
+  });
+
+  async function loadReadingProgress(books: Book[]) {
+    try {
+      const states = await api.readingPage(
+        books.map((book) => book.id),
+        readingDevice()
+      );
+      readingProgress = Object.fromEntries(states.map((state) => [state.book, state.posFrac]));
+    } catch {
+      // Progress is decoration; a library without the additive table still lists.
+    }
+  }
 
   onMount(async () => {
     try {
@@ -1415,6 +1441,15 @@
                   {#if column === 'title'}
                     {book.title}
                     {#if snippets[book.id]}<div class="snippet">{snippets[book.id]}</div>{/if}
+                    {#if readingProgress[book.id] !== undefined}
+                      <div
+                        class="reading"
+                        title={`${Math.round(readingProgress[book.id] * 100)}% read`}
+                        aria-label={`${Math.round(readingProgress[book.id] * 100)} percent read`}
+                      >
+                        <span style:width={`${readingProgress[book.id] * 100}%`}></span>
+                      </div>
+                    {/if}
                   {:else}
                     {bookCell(book, column)}
                   {/if}
@@ -1799,6 +1834,20 @@
   .search input { flex: 1; max-width: 34rem; }
   .search .meta { color: var(--text-muted); font-size: var(--size-sm); }
   .snippet { color: var(--text-muted); font-size: var(--size-sm); }
+
+  .reading {
+    margin-top: 0.25rem;
+    height: 3px;
+    width: 8rem;
+    background: var(--border, #30363d);
+    border-radius: 2px;
+    overflow: hidden;
+  }
+  .reading span {
+    display: block;
+    height: 100%;
+    background: var(--accent, #61afef);
+  }
   .search .saved-name { max-width: 12rem; }
   .browser { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: var(--space-3); padding: var(--space-3); border-bottom: 1px solid var(--border); }
   .browser section h3 { font-size: var(--size-sm); color: var(--text-muted); margin: 0 0 var(--space-1); }

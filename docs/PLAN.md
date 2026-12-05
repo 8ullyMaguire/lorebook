@@ -36,7 +36,7 @@ tree, not intentions.
 
 - Branch `m3-2-dedupe`. The R1.2 extraction slice is committed with this plan
   update (2026-12-05).
-- **258 tests pass** (`cargo test --workspace`): 219 passed, 0 failed, 0
+- **259 tests pass** (`cargo test --workspace`): 220 passed, 0 failed, 0
   ignored. Kernel 9; library plugin 23; CLI 2; profile 5; OPDS 3; builtins 2; reading 1; chapters 1; conversion 1; undo 1; chains 1; WASM 7; metadata exchange 1; EPUB split/merge 1; backfill 1; book text 2; save-to-disk 1; metadata 7; scan plugin 8; template 6; scan unit 22 + integration
   32; extract 9; app wiring 3; calibre interop 29; the rest are the M1-M3
   suites.
@@ -1445,9 +1445,22 @@ passed: writing chapter 2 with no `cfi` reads back
 build ok. Mutation drops the chapter-to-CFI fallback and the assertion fails
 (`left: "" right: "epubcfi(/6/6!/4)"`); restored.
 
+**Progress in the book list (2026-12-05).** `reading.list {book_ids, device}`
+returns the latest position per requested book for one device (newest `epoch`
+wins, capped at the page limit). The book-list title cell shows a small bar for
+any book with a saved position, refreshed whenever the visible page changes.
+Progress is decoration: a failed lookup or an older library without the
+additive table still lists books.
+
+**Proof:** `cargo test -p lorebook-calibre --test reading` → 2 passed: two
+formats for one book collapse to the newer state and a phone position is not
+mixed into the laptop result. `cargo test -p lorebook-library-plugin
+reading_positions` exercises `reading.list` through the command registry.
+Workspace 259 passed, clippy clean, svelte-check 0/0, UI build ok. Mutation
+removes the per-book dedupe and the list has 3 rows instead of 2; restored.
+
 **Still open:** text-level CFI (we locate the chapter start, not a character
-offset), CSS inside the reader, AZW3/MOBI readers, and reading progress in the
-book list.
+offset), CSS inside the reader, and AZW3/MOBI readers.
 
 ## R6.3 — Metadata exchange (PARTIAL 2026-12-05)
 

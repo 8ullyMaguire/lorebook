@@ -527,6 +527,16 @@ impl LibraryService {
         Ok((indexed, failed))
     }
 
+    pub fn reading_states(
+        &self,
+        book_ids: &[i64],
+        device: &str,
+    ) -> Result<Vec<lorebook_calibre::ReadingState>, LibraryError> {
+        self.with_library(|library| {
+            lorebook_calibre::list_reading_states(library.conn(), book_ids, device)
+        })
+    }
+
     pub fn text_status(&self) -> Result<lorebook_calibre::fts::TextStatus, LibraryError> {
         self.with_library(|library| lorebook_calibre::fts::text_status(library.conn()))
     }
@@ -1159,6 +1169,47 @@ impl Plugin for LibraryPlugin {
                         .map_err(command_error)?;
                     serde_json::to_value(state)
                         .map_err(|e| CommandError::Handler(format!("reading state: {e}")))
+                }
+            },
+        )?;
+
+        register(
+            ctx,
+            CommandSpec::new(
+                "reading.list",
+                "Latest reading position per book for one device",
+            )
+            .arg("book_ids", true)
+            .arg("device", true),
+            {
+                let library = library.clone();
+                move |invocation| {
+                    let ids = invocation
+                        .args
+                        .get("book_ids")
+                        .and_then(Value::as_array)
+                        .ok_or_else(|| {
+                            CommandError::InvalidArgs("book_ids must be an array".into())
+                        })?;
+                    if ids.len() > PAGE_MAX_LIMIT as usize {
+                        return Err(CommandError::InvalidArgs(format!(
+                            "book_ids is limited to {PAGE_MAX_LIMIT} entries"
+                        )));
+                    }
+                    let ids = ids
+                        .iter()
+                        .map(|id| {
+                            id.as_i64().ok_or_else(|| {
+                                CommandError::InvalidArgs("book_ids must contain integers".into())
+                            })
+                        })
+                        .collect::<Result<Vec<_>, _>>()?;
+                    let device = arg_string(&invocation, "device")?;
+                    let states = library
+                        .reading_states(&ids, &device)
+                        .map_err(command_error)?;
+                    serde_json::to_value(states)
+                        .map_err(|e| CommandError::Handler(format!("reading list: {e}")))
                 }
             },
         )?;

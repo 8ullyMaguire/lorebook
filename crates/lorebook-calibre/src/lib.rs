@@ -2043,6 +2043,56 @@ pub fn get_reading_state(
     }
 }
 
+/// The latest position per book for one device. Ordered by `epoch` so an
+/// older format does not shadow a newer one; the caller gets at most one row
+/// per requested book.
+pub fn list_reading_states(
+    conn: &Connection,
+    book_ids: &[i64],
+    device: &str,
+) -> Result<Vec<ReadingState>> {
+    if device.trim().is_empty() {
+        return Err(CalibreError::Invalid("device is empty".into()));
+    }
+    if book_ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let placeholders = std::iter::repeat_n("?", book_ids.len())
+        .collect::<Vec<_>>()
+        .join(", ");
+    let sql = format!(
+        "SELECT book, format, device, cfi, pos_frac, epoch
+         FROM reading_state WHERE device = ? AND book IN ({placeholders})
+         ORDER BY book, epoch DESC"
+    );
+    let mut params: Vec<rusqlite::types::Value> = vec![device.to_string().into()];
+    params.extend(book_ids.iter().map(|id| (*id).into()));
+    let mut stmt = conn
+        .prepare(&sql)
+        .map_err(|e| CalibreError::Sql(format!("prepare reading_state list: {e}")))?;
+    let rows = stmt
+        .query_map(rusqlite::params_from_iter(params), |r| {
+            Ok(ReadingState {
+                book: r.get(0)?,
+                format: r.get(1)?,
+                device: r.get(2)?,
+                cfi: r.get(3)?,
+                pos_frac: r.get(4)?,
+                epoch: r.get(5)?,
+            })
+        })
+        .map_err(|e| CalibreError::Sql(format!("query reading_state list: {e}")))?;
+    let mut seen = std::collections::BTreeSet::new();
+    let mut states = Vec::new();
+    for row in rows {
+        let state = row.map_err(|e| CalibreError::Sql(format!("read reading_state list: {e}")))?;
+        if seen.insert(state.book) {
+            states.push(state);
+        }
+    }
+    Ok(states)
+}
+
 /// Record a reading position. The database's CHECK is the second line of
 /// defence; this validates first so callers get a message, not a constraint.
 pub fn set_reading_state(

@@ -558,6 +558,10 @@ export interface ReadingState {
   epoch: string;
 }
 
+export function readingPage(bookIds: number[], device: string): Promise<ReadingState[]> {
+  return invoke<ReadingState[]>('reading_page', { bookIds, device });
+}
+
 export function bookChapters(book: number): Promise<Chapter[]> {
   return invoke<Chapter[]>('book_chapters', { book });
 }

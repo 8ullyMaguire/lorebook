@@ -359,6 +359,20 @@ fn set_reading_state(
     )
 }
 
+/// Latest reading position per book for one device.
+#[tauri::command]
+fn reading_page(
+    book_ids: Vec<i64>,
+    device: String,
+    state: State<AppState>,
+) -> IpcResult<serde_json::Value> {
+    invoke(
+        &state,
+        "reading.list",
+        serde_json::json!({ "book_ids": book_ids, "device": device }),
+    )
+}
+
 /// The merged global and library profile.
 #[tauri::command]
 fn load_profile(state: State<AppState>) -> IpcResult<serde_json::Value> {
@@ -724,6 +738,7 @@ pub fn run() {
             book_chapters,
             get_reading_state,
             set_reading_state,
+            reading_page,
             load_profile,
             export_profile,
             recent_libraries,
