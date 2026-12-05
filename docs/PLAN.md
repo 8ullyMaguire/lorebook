@@ -36,13 +36,13 @@ tree, not intentions.
 
 - Branch `m3-2-dedupe`. The R1.2 extraction slice is committed with this plan
   update (2026-12-05).
-- **272 tests pass** (`cargo test --workspace`): 272 passed, 0 failed, 3
+- **274 tests pass** (`cargo test --workspace`): 274 passed, 0 failed, 3
   ignored (the 10k performance gate and two metadata-network tests). By
-  binary: app 3; builtins 6; calibre unit 21 + composite 2 + fts 1 + interop
+  binary: app 3; builtins 6; calibre unit 21 + composite 3 + fts 1 + interop
   31 + matches_calibre 3 + meta_view 12 + reading 2 + schema 3 + search 9;
   CLI 4; core 8; extract 12; kernel 12; library plugin 1 unit + 32
   integration; metadata 12; OPDS 3; parse 9; profile 7; scan 22 unit + 33
-  integration; scan plugin 9; template 8; WASM 7.
+  integration; scan plugin 9; template 9; WASM 7.
 - `cargo clippy --workspace --all-targets` is warning-free; `svelte-check` is
   clean and the UI production build succeeds.
 - Crates existing: `lorebook-core` (types, BLAKE3 hashing),
@@ -377,10 +377,21 @@ custom int column read through the program template. Workspace 262 passed,
 clippy clean. Mutation skips scalar custom columns in the context and the
 length assertion fails (`left: "long" right: "medium"`); restored.
 
-**Still open:** loops in templates, the rest of Calibre's function registry,
-display templates on built-in columns, save-to-disk templates and metadata
-mapping. Composite columns exist and render; the template language is not
-complete.
+**Loops (2026-12-05).** `parse_program` accepts the common GPM loop shape
+`for <var> in $<field>: ... rof`. The body supports `$field` references, quoted
+literals and `&` concatenation; a multi-value field is split on `&` for authors
+and `,` for other fields, and the body is rendered once per item with the loop
+variable bound. The same template can be stored in a composite column and
+rendered by `custom_values`. Other GPM forms remain a parse error rather than a
+silently empty cell. Proof: `cargo test -p lorebook-template` → 9 passed;
+`cargo test -p lorebook-calibre --test composite a_composite_loop` → 1 passed
+(tags `Space Opera` and `Adventure` render `Space Opera / Adventure /`);
+workspace 274 passed, clippy clean, svelte-check 0/0, UI build ok. Mutation
+takes only the first list item and the composite assertion fails; restored.
+
+**Still open:** the rest of Calibre's function registry, display templates on
+built-in columns, save-to-disk templates and metadata mapping. Composite
+columns exist and render; the template language is not complete.
 
 ---
 

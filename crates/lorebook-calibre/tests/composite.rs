@@ -144,3 +144,29 @@ fn column_layout_orders_hides_and_renames() {
     assert!(rename_custom_column(&conn, "missing", "X").is_err());
     assert!(rename_custom_column(&conn, "b", "  ").is_err());
 }
+
+#[test]
+fn a_composite_loop_renders_a_multi_value_field() {
+    let dir = tempfile::tempdir().unwrap();
+    let conn = create_library(dir.path()).unwrap();
+    let book = insert_book(&conn, "Dune", None, None, None).unwrap();
+    for tag in ["Space Opera", "Adventure"] {
+        conn.execute("INSERT INTO tags (name) VALUES (?1)", [tag])
+            .unwrap();
+        let id = conn.last_insert_rowid();
+        conn.execute(
+            "INSERT INTO books_tags_link (book, tag) VALUES (?1, ?2)",
+            [book, id],
+        )
+        .unwrap();
+    }
+    create_composite_column(
+        &conn,
+        "tag_line",
+        "Tag line",
+        "program:\n\tfor tag in $tags:\n\t\t$tag & ' / '\n\trof",
+    )
+    .unwrap();
+    let values = custom_values(&conn, book).unwrap();
+    assert_eq!(values["tag_line"], "Space Opera / Adventure / ");
+}

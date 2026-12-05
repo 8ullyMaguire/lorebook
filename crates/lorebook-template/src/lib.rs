@@ -29,7 +29,15 @@ pub enum TemplateError {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 enum Segment {
     Text(String),
-    Field { name: String, spec: Option<String> },
+    Field {
+        name: String,
+        spec: Option<String>,
+    },
+    For {
+        var: String,
+        list: String,
+        body: Vec<Segment>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -54,6 +62,9 @@ impl Template {
             return Self::parse(input);
         };
         let body = body.trim();
+        if let Some(loop_input) = body.strip_prefix("for ") {
+            return Self::parse_for(loop_input);
+        }
         let (field, spec) = if let Some(args) = body
             .strip_prefix("first_matching_cmp(")
             .and_then(|args| args.strip_suffix(')'))
@@ -79,6 +90,42 @@ impl Template {
         } else {
             Self::parse(&format!("{{{field}:{spec}}}"))
         }
+    }
+
+    /// The common GPM loop shape: `for author in $authors: $author & ', ' rof`.
+    /// The body supports `$field` references, quoted literals and `&`
+    /// concatenation; arbitrary GPM expressions remain a visible error.
+    fn parse_for(input: &str) -> Result<Self, TemplateError> {
+        let Some((header, rest)) = input.split_once(':') else {
+            return Err(TemplateError::BadArguments("program loop".into()));
+        };
+        let Some((var, list)) = header.trim().split_once(" in ") else {
+            return Err(TemplateError::BadArguments("program loop".into()));
+        };
+        let var = var.trim();
+        let list = list
+            .trim()
+            .strip_prefix('$')
+            .ok_or_else(|| TemplateError::BadArguments("program loop".into()))?
+            .trim_start_matches('#');
+        if var.is_empty() || list.is_empty() {
+            return Err(TemplateError::BadArguments("program loop".into()));
+        }
+        let Some(end) = rest.rfind("rof") else {
+            return Err(TemplateError::BadArguments("program loop".into()));
+        };
+        let tail = rest[end + 3..].trim();
+        if !tail.is_empty() && tail != ";" {
+            return Err(TemplateError::BadArguments("program loop".into()));
+        }
+        let body = parse_loop_body(&rest[..end])?;
+        Ok(Template {
+            segments: vec![Segment::For {
+                var: var.to_string(),
+                list: list.to_string(),
+                body,
+            }],
+        })
     }
 
     pub fn parse(input: &str) -> Result<Self, TemplateError> {
@@ -146,18 +193,93 @@ impl Template {
     }
 
     pub fn render(&self, context: &HashMap<String, String>) -> String {
-        let mut out = String::new();
-        for segment in &self.segments {
-            match segment {
-                Segment::Text(text) => out.push_str(text),
-                Segment::Field { name, spec } => {
-                    let value = context.get(name).map(String::as_str).unwrap_or("");
-                    out.push_str(&apply_spec(value, spec.as_deref()));
+        render_segments(&self.segments, context)
+    }
+}
+
+fn render_segments(segments: &[Segment], context: &HashMap<String, String>) -> String {
+    let mut out = String::new();
+    for segment in segments {
+        match segment {
+            Segment::Text(text) => out.push_str(text),
+            Segment::Field { name, spec } => {
+                let value = context.get(name).map(String::as_str).unwrap_or("");
+                out.push_str(&apply_spec(value, spec.as_deref()));
+            }
+            Segment::For { var, list, body } => {
+                let raw = context.get(list).map(String::as_str).unwrap_or("");
+                let separator = if list == "authors" { '&' } else { ',' };
+                for item in raw
+                    .split(separator)
+                    .map(str::trim)
+                    .filter(|item| !item.is_empty())
+                {
+                    let mut scoped = context.clone();
+                    scoped.insert(var.clone(), item.to_string());
+                    out.push_str(&render_segments(body, &scoped));
                 }
             }
         }
-        out
     }
+    out
+}
+
+fn parse_loop_body(body: &str) -> Result<Vec<Segment>, TemplateError> {
+    let mut segments = Vec::new();
+    let mut text = String::new();
+    let mut chars = body.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '$' => {
+                if !text.is_empty() {
+                    segments.push(Segment::Text(std::mem::take(&mut text)));
+                }
+                let mut name = String::new();
+                while let Some(next) = chars.peek() {
+                    if next.is_alphanumeric() || *next == '_' || *next == '#' {
+                        name.push(*next);
+                        chars.next();
+                    } else {
+                        break;
+                    }
+                }
+                if name.is_empty() {
+                    return Err(TemplateError::BadArguments("program loop".into()));
+                }
+                segments.push(Segment::Field {
+                    name: name.trim_start_matches('#').to_string(),
+                    spec: None,
+                });
+            }
+            '\'' | '"' => {
+                let quote = c;
+                let mut literal = String::new();
+                let mut closed = false;
+                for next in chars.by_ref() {
+                    if next == quote {
+                        closed = true;
+                        break;
+                    }
+                    literal.push(next);
+                }
+                if !closed {
+                    return Err(TemplateError::BadArguments("program loop".into()));
+                }
+                text.push_str(&literal);
+            }
+            '&' => {}
+            _ if c.is_whitespace() => {
+                if !text.is_empty() && !text.ends_with(' ') {
+                    text.push(' ');
+                }
+            }
+            _ => text.push(c),
+        }
+    }
+    if !text.is_empty() {
+        segments.push(Segment::Text(text));
+    }
+    Ok(segments)
 }
 
 fn validate_spec(spec: &str) -> Result<(), TemplateError> {
@@ -447,6 +569,19 @@ mod tests {
     fn literal_braces_are_escaped() {
         let t = Template::parse("{{title}} = {title}").unwrap();
         assert_eq!(t.render(&ctx()), "{title} = dune messiah");
+    }
+
+    #[test]
+    fn calibre_program_loops_join_multi_value_fields() {
+        let mut context = ctx();
+        context.insert("authors".into(), "Frank Herbert & Brian Herbert".into());
+        let t = Template::parse_program(
+            "program:\n\tfor author in $authors:\n\t\t$author & ' / '\n\trof",
+        )
+        .unwrap();
+        assert_eq!(t.render(&context), "Frank Herbert / Brian Herbert / ");
+        assert!(Template::parse_program("program: for author in authors: $author rof").is_err());
+        assert!(Template::parse_program("program: for author in $authors: $author").is_err());
     }
 
     #[test]
