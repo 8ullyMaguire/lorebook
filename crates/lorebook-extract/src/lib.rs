@@ -388,9 +388,21 @@ fn parse_pdf_pages(output: &str) -> Option<u32> {
     })
 }
 
-/// Read every spine document of an EPUB in order. A manifest item that names a
-/// missing ZIP entry is skipped; a book with no readable spine is an error.
+/// Read every spine document of an EPUB in order, leaving the chapter HTML as
+/// the file wrote it. This is the text-extraction path: inlining styles here
+/// would put CSS into the full-text index.
 pub fn epub_chapters(path: &Path) -> Result<Vec<Chapter>, ExtractError> {
+    epub_chapters_impl(path, false)
+}
+
+/// Read every spine document for display. Stylesheets listed in the manifest
+/// are inlined (with network CSS stripped), so the sandboxed reader gets the
+/// book's typography without ZIP or network access.
+pub fn reader_chapters(path: &Path) -> Result<Vec<Chapter>, ExtractError> {
+    epub_chapters_impl(path, true)
+}
+
+fn epub_chapters_impl(path: &Path, styles: bool) -> Result<Vec<Chapter>, ExtractError> {
     let file = File::open(path).map_err(|e| io_error(path, e))?;
     let mut zip = ZipArchive::new(file).map_err(|e| ExtractError::Zip(e.to_string()))?;
     let container = read_zip_text(&mut zip, "META-INF/container.xml")?;
@@ -409,12 +421,29 @@ pub fn epub_chapters(path: &Path) -> Result<Vec<Chapter>, ExtractError> {
         .unwrap_or_default();
 
     let mut manifest = std::collections::BTreeMap::new();
+    let mut stylesheets = Vec::new();
     for item in opf_doc
         .descendants()
         .filter(|n| n.is_element() && n.tag_name().name() == "item")
     {
         if let (Some(id), Some(href)) = (item.attribute("id"), item.attribute("href")) {
             manifest.insert(id.to_string(), href.to_string());
+            if styles
+                && (item.attribute("media-type") == Some("text/css")
+                    || href.to_ascii_lowercase().ends_with(".css"))
+            {
+                stylesheets.push(href.to_string());
+            }
+        }
+    }
+    let mut css = String::new();
+    for href in &stylesheets {
+        let zip_name = join_zip_path(&opf_dir, href);
+        if let Ok(text) = read_zip_text(&mut zip, &zip_name) {
+            if !css.is_empty() {
+                css.push('\n');
+            }
+            css.push_str(&sanitize_css(&text));
         }
     }
 
@@ -433,7 +462,10 @@ pub fn epub_chapters(path: &Path) -> Result<Vec<Chapter>, ExtractError> {
         let Ok(html) = read_zip_text(&mut zip, &zip_name) else {
             continue;
         };
-        let html = inline_image_sources(&mut zip, &zip_name, &html);
+        let mut html = inline_image_sources(&mut zip, &zip_name, &html);
+        if styles && !css.is_empty() {
+            html = inject_css(&html, &css);
+        }
         let index = chapters.len();
         chapters.push(Chapter {
             index,
@@ -452,10 +484,8 @@ pub fn epub_chapters(path: &Path) -> Result<Vec<Chapter>, ExtractError> {
 /// has no access to the EPUB ZIP, so an untouched relative path is a broken
 /// image; a cover or illustration is often the only content on a page.
 ///
-/// Only images are inlined. CSS is left to the chapter's own `<style>` blocks;
-/// following `@import` and `url()` would turn this into a second extraction
-/// pass, and a missing stylesheet degrades to unstyled text rather than a
-/// missing illustration.
+/// Only images are inlined here. `reader_chapters` adds the manifest's
+/// stylesheets; `book_text` deliberately uses the unstyled path.
 fn inline_image_sources(zip: &mut ZipArchive<File>, chapter_path: &str, html: &str) -> String {
     let dir = Path::new(chapter_path)
         .parent()
@@ -533,6 +563,58 @@ fn image_mime(name: &str) -> &'static str {
         Some("webp") => "image/webp",
         Some("bmp") => "image/bmp",
         _ => "application/octet-stream",
+    }
+}
+
+/// Remove constructs that could fetch from the network or break out of the
+/// inlined `<style>` element. Text typography survives; `@import` and every
+/// `url()` target become `none`.
+fn sanitize_css(css: &str) -> String {
+    let mut out = String::with_capacity(css.len());
+    let mut rest = css;
+    while let Some(at) = find_ascii_case_insensitive(rest, "@import") {
+        out.push_str(&rest[..at]);
+        rest = &rest[at..];
+        match rest.find(';') {
+            Some(end) => rest = &rest[end + 1..],
+            None => {
+                rest = "";
+                break;
+            }
+        }
+    }
+    out.push_str(rest);
+    let mut clean = String::with_capacity(out.len());
+    let mut rest = out.as_str();
+    while let Some(at) = find_ascii_case_insensitive(rest, "url(") {
+        clean.push_str(&rest[..at]);
+        clean.push_str("none");
+        rest = &rest[at + 4..];
+        match rest.find(')') {
+            Some(end) => rest = &rest[end + 1..],
+            None => {
+                rest = "";
+                break;
+            }
+        }
+    }
+    clean.push_str(rest);
+    // An HTML parser would end the <style> element at this sequence.
+    clean
+        .replace("</style", "<\\/style")
+        .replace("</STYLE", "<\\/STYLE")
+}
+
+fn inject_css(html: &str, css: &str) -> String {
+    let style = format!("<style>{css}</style>");
+    if let Some(at) = find_ascii_case_insensitive(html, "</head>") {
+        let mut out = String::with_capacity(html.len() + style.len());
+        out.push_str(&html[..at]);
+        out.push_str(&style);
+        out.push_str(&html[at..]);
+        out
+    } else {
+        format!("{style}{html}")
     }
 }
 

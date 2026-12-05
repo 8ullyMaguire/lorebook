@@ -1459,8 +1459,21 @@ reading_positions` exercises `reading.list` through the command registry.
 Workspace 259 passed, clippy clean, svelte-check 0/0, UI build ok. Mutation
 removes the per-book dedupe and the list has 3 rows instead of 2; restored.
 
+**Reader stylesheets (2026-12-05).** `reader_chapters` inlines every manifest
+`text/css` item into each chapter's `<head>`, after stripping `@import` and
+replacing every `url(...)` target with `none`. Typography, spacing and colours
+survive; a book cannot make the sandboxed reader fetch from the network. The
+text-extraction path (`epub_chapters`, used by `book_text`) deliberately stays
+unstyled so CSS never enters the full-text index.
+
+**Proof:** `cargo test -p lorebook-extract epub_chapters` → 1 passed: the
+fixture CSS contains `color: #123456`, an `@import` and a remote `url()`, and
+the reader HTML has the colour but neither remote token, while
+`epub_chapters` still has no `<style>`. Workspace 259 passed, clippy clean.
+Mutation skips `inject_css` and the `<style>` assertion fails; restored.
+
 **Still open:** text-level CFI (we locate the chapter start, not a character
-offset), CSS inside the reader, and AZW3/MOBI readers.
+offset), and AZW3/MOBI readers.
 
 ## R6.3 — Metadata exchange (PARTIAL 2026-12-05)
 

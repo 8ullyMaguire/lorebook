@@ -683,7 +683,7 @@ impl LibraryService {
             .iter()
             .find(|source| source.format.eq_ignore_ascii_case("epub") && source.state.is_usable())
             .ok_or_else(|| LibraryError::Unsupported("book has no readable EPUB".into()))?;
-        lorebook_extract::epub_chapters(Path::new(&source.path))
+        lorebook_extract::reader_chapters(Path::new(&source.path))
             .map_err(|e| LibraryError::Unsupported(e.to_string()))
     }
 

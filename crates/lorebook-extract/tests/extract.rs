@@ -89,6 +89,7 @@ fn opf() -> &'static str {
   </metadata>
   <manifest>
     <item id="cover-img" href="images/cover.jpg" media-type="image/jpeg" properties="cover-image"/>
+    <item id="css" href="styles/book.css" media-type="text/css"/>
     <item id="chapter" href="chapter.xhtml" media-type="application/xhtml+xml"/>
   </manifest>
   <spine>
@@ -105,6 +106,10 @@ fn epub(fx: &Fixture, name: &str) -> PathBuf {
             ("META-INF/container.xml", CONTAINER.as_bytes()),
             ("OEBPS/content.opf", opf().as_bytes()),
             ("OEBPS/images/cover.jpg", JPEG),
+            (
+                "OEBPS/styles/book.css",
+                b"p { color: #123456; }\n@import url(\"http://example.com/x.css\");\n.x { background: url(https://example.com/x.png); }\n",
+            ),
             (
                 "OEBPS/chapter.xhtml",
                 b"<html><body><p>text</p><img src=\"images/cover.jpg\" alt=\"cover\"/></body></html>",
@@ -397,6 +402,19 @@ fn epub_chapters_follow_spine_order() {
         chapters[0].html.contains("data:image/jpeg;base64,"),
         "chapter image was not inlined: {}",
         chapters[0].html
+    );
+    assert!(
+        !chapters[0].html.contains("<style>"),
+        "text extraction must not carry reader CSS"
+    );
+
+    let display = lorebook_extract::reader_chapters(&path).unwrap();
+    assert!(display[0].html.contains("<style>"), "{}", display[0].html);
+    assert!(display[0].html.contains("color: #123456"));
+    assert!(
+        !display[0].html.contains("example.com") && !display[0].html.contains("@import"),
+        "remote CSS survived: {}",
+        display[0].html
     );
 }
 
