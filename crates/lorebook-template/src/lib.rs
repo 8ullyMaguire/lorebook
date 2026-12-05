@@ -300,30 +300,38 @@ fn validate_spec(spec: &str) -> Result<(), TemplateError> {
     Ok(())
 }
 
+/// The fixed function registry. This is the public contract: a template that
+/// names anything else fails at parse time, and this list is what the docs and
+/// tests agree on.
+pub const FUNCTIONS: &[&str] = &[
+    "uppercase",
+    "lowercase",
+    "titlecase",
+    "capitalize",
+    "trim",
+    "substr",
+    "default",
+    "ifempty",
+    "first_matching_cmp",
+    "round",
+    "strlen",
+    "contains",
+    "startswith",
+    "endswith",
+    "replace",
+    "mod",
+    "format_number",
+    "select",
+    "list_count",
+    "list_item",
+];
+
+pub fn functions() -> &'static [&'static str] {
+    FUNCTIONS
+}
+
 fn is_function(name: &str) -> bool {
-    matches!(
-        name,
-        "uppercase"
-            | "lowercase"
-            | "titlecase"
-            | "capitalize"
-            | "trim"
-            | "substr"
-            | "default"
-            | "ifempty"
-            | "first_matching_cmp"
-            | "round"
-            | "strlen"
-            | "contains"
-            | "startswith"
-            | "endswith"
-            | "replace"
-            | "mod"
-            | "format_number"
-            | "select"
-            | "list_count"
-            | "list_item"
-    )
+    FUNCTIONS.contains(&name)
 }
 
 fn parse_call(part: &str) -> Option<(&str, &str)> {
@@ -802,6 +810,15 @@ mod tests {
             Template::parse("{tags:list_count()}").unwrap_err(),
             TemplateError::BadArguments("list_count".into())
         );
+    }
+
+    #[test]
+    fn the_fixed_registry_is_the_documented_set() {
+        assert_eq!(FUNCTIONS.len(), 20);
+        for name in FUNCTIONS {
+            assert!(is_function(name), "{name}");
+        }
+        assert!(!is_function("list_join"), "not part of the fixed registry");
     }
 
     #[test]

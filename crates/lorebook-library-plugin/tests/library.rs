@@ -1482,6 +1482,44 @@ fn undo_reverts_a_write_and_redo_replays_it() {
 }
 
 #[test]
+fn chain_steps_render_templates_from_context() {
+    let dir = tempfile::tempdir().unwrap();
+    let kernel = kernel_with_library();
+    let commands = kernel
+        .require_service::<CommandRegistry>("commands")
+        .unwrap();
+    let path = dir.path().join("ChainTemplates");
+    commands
+        .invoke("library.create", json!({"path": path.to_string_lossy()}))
+        .unwrap();
+    let opened = lorebook_calibre::Library::open(&path).unwrap();
+    opened
+        .conn()
+        .execute("INSERT INTO books (title) VALUES ('placeholder')", [])
+        .unwrap();
+    drop(opened);
+    commands
+        .invoke("library.open", json!({"path": path.to_string_lossy()}))
+        .unwrap();
+
+    let run = commands
+        .invoke(
+            "chain.run",
+            json!({
+                "steps": [{
+                    "command": "book.update",
+                    "args": {"id": 1, "edit": {"title": "{title:uppercase()}"}}
+                }],
+                "context": {"title": "dune messiah"}
+            }),
+        )
+        .unwrap();
+    assert_eq!(run["steps"], 1);
+    let book = commands.invoke("library.get", json!({"id": 1})).unwrap();
+    assert_eq!(book["title"], json!("DUNE MESSIAH"));
+}
+
+#[test]
 fn chains_run_and_saved_chains_are_macros() {
     let dir = tempfile::tempdir().unwrap();
     let kernel = kernel_with_library();

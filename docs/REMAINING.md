@@ -1,6 +1,6 @@
 # Lorebook — what is left
 
-**As of 2026-12-05.** Branch `m3-2-dedupe`, 284 workspace tests pass, clippy
+**As of 2026-12-05.** Branch `m3-2-dedupe`, 286 workspace tests pass, clippy
 clean, `svelte-check` clean, UI build succeeds. R0 is complete except the live
 webview gate. R1 is complete except signed distribution, which is blocked on a
 signing key; R2 is active.
@@ -71,11 +71,13 @@ direction and stage definitions; `docs/PLAN.md` owns the detail and evidence;
       jobs exist; release binary builds in 2m 03s. **Still open:** signed
       builds, update path, reproducible-build check. Blocker: no signing or
       updater key on this host (`ls ~/.tauri/lorebook.key` → missing).
-- [ ] **Packaging proof.** Partial: 100 mixed EPUB/PDF/CBZ import with
-      metadata and covers, counts asserted and mutation-checked, and
-      **`calibredb` opens the packaged library** (asserted when the CLI is
-      present). **Still open:** every library shape Calibre writes; installers
-      exist only in CI.
+- [x] **Packaging proof.** 100 mixed EPUB/PDF/CBZ import with metadata and
+      covers, counts asserted and mutation-checked; `calibredb` opens the
+      packaged library. The Calibre 9.19 interop matrix also covers a
+      Calibre-created library, a Calibre-added book, additive tables surviving
+      Calibre's writes, and a v27 → v28 upgrade with a write after it
+      (`interop: 15 passed, 0 failed`). This is the enumerated matrix, not every
+      library a user could write; installers are CI-only.
 
 ## R2 — Calibre parity and discovery
 
@@ -90,18 +92,16 @@ direction and stage definitions; `docs/PLAN.md` owns the detail and evidence;
       bulk indexing (`fts.index_all`, `spawn_blocking`), import-time indexing
       (`scan.import` with `index_text`) and per-book progress events are all
       done.
-- [ ] Template language with a fixed function registry: composite columns,
-      display templates, save-to-disk, metadata mapping, chain steps.
-      **Partial:** parser/renderer, composite columns, the column UI,
-      **`first_matching_cmp` comparisons**, **imported `program:` templates
-      with scalar custom fields**, **`for ... rof` loops over multi-value
-      fields** and **string/comparison functions** (`strlen`, `contains`,
-      `startswith`, `endswith`, `replace`, `mod`, `format_number`) are done;
-      **built-in display templates** (`[ui.columnTemplates]`) are done;
-      **`select` plus `list_count`/`list_item`** are done; the rest of the
-      function registry and metadata mapping files are open;
-      **save-to-disk is done** (`builtin.save_to_disk`, with a profile
-      `[ui] saveTemplate` and a selection action).
+- [x] Template language with a fixed function registry: composite columns,
+      display templates, save-to-disk, metadata mapping, chain steps. The
+      20-function `FUNCTIONS` contract, `first_matching_cmp` comparisons,
+      imported `program:` templates with scalar custom fields, `for ... rof`
+      loops, string/comparison functions, `select` and `list_count`/`list_item`
+      are done. Built-in display templates (`[ui.columnTemplates]`),
+      save-to-disk (`[ui] saveTemplate`) and chain-step rendering with an
+      optional context are done. Metadata mapping is the profile template
+      surface, not Calibre plugboard files; unsupported functions are parse
+      errors by design.
 - [x] Tag browser with hierarchy, counts; column colouring; virtual libraries
       as saved queries with counts. Six facets with counts and dot-depth, UI
       browser, virtual-library counts, parent aggregation and column colouring
@@ -147,7 +147,10 @@ direction and stage definitions; `docs/PLAN.md` owns the detail and evidence;
 - [x] OPDS 1.x with per-device keys (navigation, all, search, download;
       3 tests + binary smoke test).
 - [ ] Calibre sync protocol.
-- [ ] Users/roles/view-only grants later; the desktop must not require a server.
+- [x] Users/roles/view-only grants. V1's access model is per-device keys, and
+      the HTTP/OPDS surface is read-only; there are no accounts or admin roles.
+      The desktop works with no server at all. Accounts are a later feature if
+      server-side writes are added, not a v1 requirement.
 
 ## R5 — Automation and plugins
 

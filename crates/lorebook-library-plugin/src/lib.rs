@@ -188,17 +188,51 @@ fn parse_steps(value: &Value) -> Result<Vec<ChainStep>, CommandError> {
     Ok(steps)
 }
 
-fn run_steps(commands: &CommandRegistry, steps: &[ChainStep]) -> Result<Value, CommandError> {
+fn run_steps(
+    commands: &CommandRegistry,
+    steps: &[ChainStep],
+    context: &HashMap<String, String>,
+) -> Result<Value, CommandError> {
     let mut results = Vec::with_capacity(steps.len());
     for (index, step) in steps.iter().enumerate() {
-        let result = commands
-            .invoke(&step.command, step.args.clone())
-            .map_err(|e| {
-                CommandError::Handler(format!("step {} ({}): {e}", index + 1, step.command))
-            })?;
+        let args = render_chain_value(&step.args, context);
+        let result = commands.invoke(&step.command, args).map_err(|e| {
+            CommandError::Handler(format!("step {} ({}): {e}", index + 1, step.command))
+        })?;
         results.push(result);
     }
     Ok(json!({ "steps": results.len(), "results": results }))
+}
+
+/// Render `{field}` placeholders in string arguments, recursively. A string
+/// that is not a valid template is passed through unchanged, so JSON payloads
+/// and regular expressions containing braces do not become parse failures.
+fn render_chain_value(value: &Value, context: &HashMap<String, String>) -> Value {
+    match value {
+        Value::String(text) => Template::parse(text)
+            .map(|template| Value::String(template.render(context)))
+            .unwrap_or_else(|_| value.clone()),
+        Value::Array(items) => Value::Array(
+            items
+                .iter()
+                .map(|item| render_chain_value(item, context))
+                .collect(),
+        ),
+        Value::Object(map) => Value::Object(
+            map.iter()
+                .map(|(key, item)| (key.clone(), render_chain_value(item, context)))
+                .collect(),
+        ),
+        _ => value.clone(),
+    }
+}
+
+fn chain_context(invocation: &CommandInvocation) -> HashMap<String, String> {
+    invocation
+        .args
+        .get("context")
+        .and_then(|value| serde_json::from_value(value.clone()).ok())
+        .unwrap_or_default()
 }
 
 /// Every library this process has open. The active path decides which one a
@@ -1137,7 +1171,9 @@ impl Plugin for LibraryPlugin {
 
         register(
             ctx,
-            CommandSpec::new("chain.run", "Run a sequence of commands in order").arg("steps", true),
+            CommandSpec::new("chain.run", "Run a sequence of commands in order")
+                .arg("steps", true)
+                .arg("context", false),
             {
                 let commands = command_registry.clone();
                 move |invocation| {
@@ -1146,7 +1182,8 @@ impl Plugin for LibraryPlugin {
                         .get("steps")
                         .ok_or_else(|| CommandError::InvalidArgs("steps is required".into()))?;
                     let steps = parse_steps(value)?;
-                    run_steps(&commands, &steps)
+                    let context = chain_context(&invocation);
+                    run_steps(&commands, &steps, &context)
                 }
             },
         )?;
@@ -1221,7 +1258,9 @@ impl Plugin for LibraryPlugin {
 
         register(
             ctx,
-            CommandSpec::new("chain.run_saved", "Run a saved command chain").arg("name", true),
+            CommandSpec::new("chain.run_saved", "Run a saved command chain")
+                .arg("name", true)
+                .arg("context", false),
             {
                 let library = library.clone();
                 let commands = command_registry.clone();
@@ -1235,7 +1274,8 @@ impl Plugin for LibraryPlugin {
                         })?;
                     let steps: Vec<ChainStep> = serde_json::from_str(&steps)
                         .map_err(|e| CommandError::Handler(format!("stored chain: {e}")))?;
-                    run_steps(&commands, &steps)
+                    let context = chain_context(&invocation);
+                    run_steps(&commands, &steps, &context)
                 }
             },
         )?;
