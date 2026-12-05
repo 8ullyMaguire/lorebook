@@ -2,8 +2,8 @@
 
 **As of 2026-12-05.** Branch `m3-2-dedupe`, 272 workspace tests pass, clippy
 clean, `svelte-check` clean, UI build succeeds. R0 is complete except the live
-webview gate; R1.1 (read-only libraries), R1.2 (extraction and covers) and R1.3
-(the book editor) are done.
+webview gate. R1 is complete except signed distribution, which is blocked on a
+signing key; R2 is active.
 
 This file is the execution checklist, not the design. `docs/ROADMAP.md` owns the
 direction and stage definitions; `docs/PLAN.md` owns the detail and evidence;
