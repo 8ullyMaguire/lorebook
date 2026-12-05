@@ -1,0 +1,4 @@
+id = "extract-isbn"
+name = "Extract ISBN"
+version = "0.1.0"
+capabilities = ["commands.register", "commands.call:book.chapters", "commands.call:library.get", "commands.call:book.update"]

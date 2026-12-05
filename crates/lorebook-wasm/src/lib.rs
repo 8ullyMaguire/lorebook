@@ -26,14 +26,14 @@
 //! between calls by accident.
 
 use lorebook_kernel::{
-    CommandError, CommandInvocation, CommandRegistry, CommandSpec, Context, EventBus, KernelError,
-    Plugin,
+    CommandError, CommandInvocation, CommandRegistry, CommandSpec, Context, EventBus, Kernel,
+    KernelError, Plugin,
 };
 use serde::Deserialize;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use wasmi::{Caller, Config, Engine, Extern, Linker, Memory, Module, Store};
+use wasmi::{Caller, Config, Engine, Extern, Instance, Linker, Memory, Module, Store};
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -164,6 +164,7 @@ impl Plugin for WasmPlugin {
             let wasm = self.wasm.clone();
             let manifest = self.manifest.clone();
             let command = registration.name.clone();
+            let registered_name = registration.name.clone();
             let events = events.clone();
             let nested_commands = commands.clone();
             let state_path = self.state_path.clone();
@@ -186,6 +187,11 @@ impl Plugin for WasmPlugin {
                     plugin: self.plugin_name,
                     message: e.to_string(),
                 })?;
+            let unregister = commands.clone();
+            let registered = registered_name;
+            ctx.effect(move || {
+                unregister.unregister(&registered);
+            });
         }
         Ok(())
     }
@@ -587,7 +593,7 @@ fn run(
     let name = command.as_bytes();
     let args =
         serde_json::to_vec(args).map_err(|e| CommandError::Handler(format!("arguments: {e}")))?;
-    let (name_ptr, args_ptr) = write_pair(&memory, &mut store, name, &args)?;
+    let (name_ptr, args_ptr) = write_pair(&instance, &mut store, name, &args)?;
     let ptr = run
         .call(
             &mut store,
@@ -624,14 +630,48 @@ fn run(
         .map_err(|e| CommandError::Handler(format!("plugin result is not JSON: {e}")))
 }
 
+fn allocate(
+    instance: &Instance,
+    store: &mut Store<HostState>,
+    length: usize,
+) -> Result<usize, CommandError> {
+    let length = i32::try_from(length)
+        .map_err(|_| CommandError::Handler("wasm allocation is too large".into()))?;
+    if instance.get_export(&*store, "lorebook_alloc").is_some() {
+        let allocator = instance
+            .get_typed_func::<i32, i32>(&*store, "lorebook_alloc")
+            .map_err(|e| CommandError::Handler(format!("lorebook_alloc signature: {e}")))?;
+        let pointer = allocator
+            .call(&mut *store, length)
+            .map_err(|e| CommandError::Handler(format!("lorebook_alloc: {e}")))?;
+        if pointer <= 0 {
+            return Err(CommandError::Handler(format!(
+                "lorebook_alloc returned {pointer}"
+            )));
+        }
+        return Ok(pointer as usize);
+    }
+    // Compatibility path for the original handwritten WAT fixtures. Rust
+    // guests export lorebook_alloc so the host never overwrites their data.
+    Ok(1024)
+}
+
 fn write_pair(
-    memory: &Memory,
+    instance: &Instance,
     store: &mut Store<HostState>,
     name: &[u8],
     args: &[u8],
 ) -> Result<(usize, usize), CommandError> {
-    let name_ptr = 1024usize;
-    let args_ptr = name_ptr + name.len();
+    let name_ptr = allocate(instance, store, name.len())?;
+    let args_ptr = if instance.get_export(&*store, "lorebook_alloc").is_some() {
+        allocate(instance, store, args.len())?
+    } else {
+        name_ptr + name.len()
+    };
+    let memory = instance
+        .get_export(&*store, "memory")
+        .and_then(Extern::into_memory)
+        .ok_or_else(|| CommandError::Handler("missing exported memory".into()))?;
     memory
         .write(&mut *store, name_ptr, name)
         .map_err(|e| CommandError::Handler(format!("wasm memory (name): {e}")))?;
@@ -744,6 +784,7 @@ pub struct PluginSummary {
     pub capabilities: Vec<String>,
     pub path: String,
     pub module: bool,
+    pub active: bool,
 }
 
 #[derive(Debug, Clone, serde::Serialize)]
@@ -786,6 +827,7 @@ pub fn scan_plugins(dir: &Path) -> PluginList {
                     capabilities: manifest.capabilities,
                     path: path.display().to_string(),
                     module: wasm.is_file(),
+                    active: false,
                 });
             }
             Err(error) => errors.push(format!("{}: {error}", path.display())),
@@ -794,20 +836,160 @@ pub fn scan_plugins(dir: &Path) -> PluginList {
     PluginList { plugins, errors }
 }
 
-/// Registers `plugins.list` so the desktop can show installed plugins without
-/// a second filesystem API. `dir` is explicit for tests; production uses
-/// [`default_plugin_dir`].
+/// A bundled plugin artifact compiled into the application binary.
+#[derive(Debug, Clone)]
+pub struct BundledPlugin {
+    pub id: &'static str,
+    pub manifest: &'static str,
+    pub wasm: &'static [u8],
+}
+
+/// Registers the plugin catalog and lifecycle commands. The catalog itself is
+/// read-only; lifecycle commands write only the plugin directory and the
+/// kernel's plugin registry.
 #[derive(Default)]
 pub struct CatalogPlugin {
     dir: Option<PathBuf>,
+    bundled: Vec<BundledPlugin>,
+    kernel: Option<Kernel>,
 }
 
 impl CatalogPlugin {
     pub fn new(dir: impl Into<PathBuf>) -> Self {
         Self {
             dir: Some(dir.into()),
+            bundled: Vec::new(),
+            kernel: None,
         }
     }
+
+    pub fn with_bundled(kernel: Kernel, dir: Option<PathBuf>, bundled: Vec<BundledPlugin>) -> Self {
+        Self {
+            dir,
+            bundled,
+            kernel: Some(kernel),
+        }
+    }
+}
+
+fn valid_plugin_id(id: &str) -> Result<(), CommandError> {
+    if id.is_empty()
+        || id.len() > 64
+        || !id
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
+    {
+        return Err(CommandError::InvalidArgs(format!(
+            "plugin id must be 1..=64 ASCII letters, digits, '-' or '_': {id:?}"
+        )));
+    }
+    Ok(())
+}
+
+fn plugin_name(id: &str) -> String {
+    format!("lorebook.wasm.{id}")
+}
+
+fn io_error(path: &Path, error: std::io::Error) -> CommandError {
+    CommandError::Handler(format!("{}: {error}", path.display()))
+}
+
+fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), CommandError> {
+    let temp = path.with_extension("tmp");
+    if let Err(error) = std::fs::write(&temp, bytes) {
+        let _ = std::fs::remove_file(&temp);
+        return Err(io_error(&temp, error));
+    }
+    if let Err(error) = std::fs::rename(&temp, path) {
+        let _ = std::fs::remove_file(&temp);
+        return Err(io_error(path, error));
+    }
+    Ok(())
+}
+
+fn remove_plugin_files(dir: &Path, id: &str, purge_state: bool) -> Result<(), CommandError> {
+    let (wasm, manifest) = plugin_paths(dir, id);
+    for path in [&wasm, &manifest] {
+        match std::fs::remove_file(path) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(io_error(path, error)),
+        }
+    }
+    if purge_state {
+        let state = wasm.with_extension("state.json");
+        match std::fs::remove_file(&state) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(io_error(&state, error)),
+        }
+    }
+    Ok(())
+}
+
+fn is_loaded(kernel: &Kernel, id: &str) -> bool {
+    let name = plugin_name(id);
+    kernel.plugin_names().iter().any(|loaded| *loaded == name)
+}
+
+fn install_one(
+    kernel: &Kernel,
+    dir: &Path,
+    artifact: &BundledPlugin,
+    overwrite: bool,
+) -> Result<Value, CommandError> {
+    valid_plugin_id(artifact.id)?;
+    let (wasm_path, manifest_path) = plugin_paths(dir, artifact.id);
+    if (wasm_path.exists() || manifest_path.exists()) && !overwrite {
+        return Ok(serde_json::json!({
+            "id": artifact.id,
+            "status": "skipped",
+        }));
+    }
+
+    if is_loaded(kernel, artifact.id) {
+        if !overwrite {
+            return Ok(serde_json::json!({
+                "id": artifact.id,
+                "status": "skipped",
+            }));
+        }
+        kernel
+            .unload_name(&plugin_name(artifact.id))
+            .map_err(|error| CommandError::Handler(error.to_string()))?;
+    }
+
+    std::fs::create_dir_all(dir).map_err(|error| io_error(dir, error))?;
+    write_atomic(&manifest_path, artifact.manifest.as_bytes())?;
+    if let Err(error) = write_atomic(&wasm_path, artifact.wasm) {
+        let _ = std::fs::remove_file(&manifest_path);
+        return Err(error);
+    }
+
+    let plugin = match WasmPlugin::from_file(&wasm_path) {
+        Ok(plugin) => plugin,
+        Err(error) => {
+            let _ = std::fs::remove_file(&wasm_path);
+            let _ = std::fs::remove_file(&manifest_path);
+            return Err(CommandError::Handler(format!(
+                "{}: {error}",
+                wasm_path.display()
+            )));
+        }
+    };
+    if let Err(error) = kernel.load(Arc::new(plugin)) {
+        let _ = std::fs::remove_file(&wasm_path);
+        let _ = std::fs::remove_file(&manifest_path);
+        return Err(CommandError::Handler(format!(
+            "{}: {error}",
+            wasm_path.display()
+        )));
+    }
+
+    Ok(serde_json::json!({
+        "id": artifact.id,
+        "status": "installed",
+    }))
 }
 
 impl Plugin for CatalogPlugin {
@@ -822,22 +1004,158 @@ impl Plugin for CatalogPlugin {
     fn apply(&self, ctx: &Context) -> Result<(), KernelError> {
         let commands = ctx.require::<CommandRegistry>("commands")?;
         let dir = self.dir.clone();
+        let bundled = self.bundled.clone();
+        let kernel = self.kernel.clone();
+
         commands
             .register(
                 CommandSpec::new("plugins.list", "List installed WASM plugins"),
-                move |_invocation| {
-                    let dir = dir
-                        .clone()
-                        .or_else(default_plugin_dir)
-                        .ok_or_else(|| CommandError::Handler("no plugin directory".into()))?;
-                    serde_json::to_value(scan_plugins(&dir))
-                        .map_err(|e| CommandError::Handler(format!("plugins: {e}")))
+                {
+                    let dir = dir.clone();
+                    let kernel = kernel.clone();
+                    move |_invocation| {
+                        let dir = dir
+                            .clone()
+                            .or_else(default_plugin_dir)
+                            .ok_or_else(|| CommandError::Handler("no plugin directory".into()))?;
+                        let mut list = scan_plugins(&dir);
+                        if let Some(kernel) = &kernel {
+                            for plugin in &mut list.plugins {
+                                plugin.active = kernel.is_active(&plugin_name(&plugin.id));
+                            }
+                        }
+                        serde_json::to_value(list)
+                            .map_err(|e| CommandError::Handler(format!("plugins: {e}")))
+                    }
                 },
             )
             .map_err(|e| KernelError::PluginFailed {
                 plugin: "lorebook.wasm.catalog",
                 message: e.to_string(),
             })?;
+
+        commands
+            .register(
+                CommandSpec::new(
+                    "plugins.install_bundled",
+                    "Install the bundled first-party plugins",
+                ),
+                {
+                    let dir = dir.clone();
+                    let bundled = bundled.clone();
+                    let kernel = kernel.clone();
+                    move |invocation| {
+                        let kernel = kernel
+                            .as_ref()
+                            .ok_or_else(|| CommandError::Handler("no kernel handle".into()))?;
+                        let dir = dir
+                            .clone()
+                            .or_else(default_plugin_dir)
+                            .ok_or_else(|| CommandError::Handler("no plugin directory".into()))?;
+                        let overwrite = invocation
+                            .args
+                            .get("overwrite")
+                            .and_then(Value::as_bool)
+                            .unwrap_or(false);
+                        let mut results = Vec::with_capacity(bundled.len());
+                        for artifact in &bundled {
+                            results.push(install_one(kernel, &dir, artifact, overwrite)?);
+                        }
+                        Ok(serde_json::json!({ "plugins": results }))
+                    }
+                },
+            )
+            .map_err(|e| KernelError::PluginFailed {
+                plugin: "lorebook.wasm.catalog",
+                message: e.to_string(),
+            })?;
+
+        commands
+            .register(
+                CommandSpec::new("plugins.uninstall", "Remove an installed WASM plugin"),
+                {
+                    let dir = dir.clone();
+                    let kernel = kernel.clone();
+                    move |invocation| {
+                        let id = invocation
+                            .args
+                            .get("id")
+                            .and_then(Value::as_str)
+                            .ok_or_else(|| CommandError::InvalidArgs("id is required".into()))?;
+                        valid_plugin_id(id)?;
+                        let kernel = kernel
+                            .as_ref()
+                            .ok_or_else(|| CommandError::Handler("no kernel handle".into()))?;
+                        let dir = dir
+                            .clone()
+                            .or_else(default_plugin_dir)
+                            .ok_or_else(|| CommandError::Handler("no plugin directory".into()))?;
+                        let name = plugin_name(id);
+                        if is_loaded(kernel, id) {
+                            kernel
+                                .unload_name(&name)
+                                .map_err(|error| CommandError::Handler(error.to_string()))?;
+                        }
+                        let purge_state = invocation
+                            .args
+                            .get("purgeState")
+                            .and_then(Value::as_bool)
+                            .unwrap_or(false);
+                        remove_plugin_files(&dir, id, purge_state)?;
+                        Ok(serde_json::json!({ "id": id, "status": "uninstalled" }))
+                    }
+                },
+            )
+            .map_err(|e| KernelError::PluginFailed {
+                plugin: "lorebook.wasm.catalog",
+                message: e.to_string(),
+            })?;
+
+        commands
+            .register(
+                CommandSpec::new("plugins.reload", "Reload an installed WASM plugin"),
+                {
+                    let kernel = kernel;
+                    move |invocation| {
+                        let id = invocation
+                            .args
+                            .get("id")
+                            .and_then(Value::as_str)
+                            .ok_or_else(|| CommandError::InvalidArgs("id is required".into()))?;
+                        valid_plugin_id(id)?;
+                        let kernel = kernel
+                            .as_ref()
+                            .ok_or_else(|| CommandError::Handler("no kernel handle".into()))?;
+                        let dir = dir
+                            .clone()
+                            .or_else(default_plugin_dir)
+                            .ok_or_else(|| CommandError::Handler("no plugin directory".into()))?;
+                        let (wasm_path, _) = plugin_paths(&dir, id);
+                        if !wasm_path.is_file() {
+                            return Err(CommandError::Handler(format!(
+                                "{}: not installed",
+                                wasm_path.display()
+                            )));
+                        }
+                        if is_loaded(kernel, id) {
+                            kernel
+                                .unload_name(&plugin_name(id))
+                                .map_err(|error| CommandError::Handler(error.to_string()))?;
+                        }
+                        let plugin = WasmPlugin::from_file(&wasm_path)
+                            .map_err(|error| CommandError::Handler(error.to_string()))?;
+                        kernel
+                            .load(Arc::new(plugin))
+                            .map_err(|error| CommandError::Handler(error.to_string()))?;
+                        Ok(serde_json::json!({ "id": id, "status": "reloaded" }))
+                    }
+                },
+            )
+            .map_err(|e| KernelError::PluginFailed {
+                plugin: "lorebook.wasm.catalog",
+                message: e.to_string(),
+            })?;
+
         Ok(())
     }
 }

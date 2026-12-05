@@ -1,0 +1,4 @@
+id = "quality-check"
+name = "Quality Check"
+version = "0.1.0"
+capabilities = ["commands.register", "commands.call:library.get"]

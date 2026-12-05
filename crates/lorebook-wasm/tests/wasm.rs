@@ -93,6 +93,37 @@ fn a_broken_module_fails_at_load_not_at_invocation() {
     assert!(error.to_string().contains("wasm"));
 }
 
+const ALLOC_WAT: &str = r#"
+(module
+  (import "lorebook" "register" (func $register (param i32 i32 i32 i32) (result i32)))
+  (memory (export "memory") 1)
+  (data (i32.const 0) "demo.alloc")
+  (data (i32.const 16) "allocator fixture")
+  (data (i32.const 1024) "\12\00\00\00{\"allocated\":true}")
+  (func (export "lorebook_alloc") (param i32) (result i32)
+    i32.const 2048)
+  (func (export "lorebook_register") (result i32)
+    i32.const 0 i32.const 10 i32.const 16 i32.const 17 call $register)
+  (func (export "lorebook_run") (param i32 i32 i32 i32) (result i32)
+    i32.const 1024)
+)
+"#;
+
+#[test]
+fn a_guest_allocator_keeps_host_input_out_of_the_result_region() {
+    let plugin = WasmPlugin::from_bytes(manifest(true), ALLOC_WAT.as_bytes().to_vec()).unwrap();
+    let kernel = Kernel::new();
+    kernel.load(Arc::new(CorePlugin)).unwrap();
+    kernel.load(Arc::new(plugin)).unwrap();
+    let commands = kernel
+        .require_service::<CommandRegistry>("commands")
+        .unwrap();
+    assert_eq!(
+        commands.invoke("demo.alloc", json!({})).unwrap(),
+        json!({"allocated": true})
+    );
+}
+
 const EMIT_WAT: &str = r#"
 (module
   (import "lorebook" "register" (func $register (param i32 i32 i32 i32) (result i32)))
@@ -223,6 +254,83 @@ fn plugin_state_survives_a_reload() {
         .require_service::<CommandRegistry>("commands")
         .unwrap();
     assert_eq!(commands.invoke("demo.get", json!({})).unwrap(), json!("1"));
+}
+
+#[test]
+fn the_catalog_installs_reloads_and_uninstalls_a_bundled_plugin() {
+    use lorebook_wasm::{BundledPlugin, CatalogPlugin};
+    use std::path::PathBuf;
+
+    const DEMO_MANIFEST: &str = r#"
+id = "demo"
+name = "Demo"
+version = "1.0.0"
+capabilities = ["commands.register"]
+"#;
+
+    let dir = tempfile::tempdir().unwrap();
+    let artifact = BundledPlugin {
+        id: "demo",
+        manifest: DEMO_MANIFEST,
+        wasm: HELLO_WAT.as_bytes(),
+    };
+    let kernel = Kernel::new();
+    kernel.load(Arc::new(CorePlugin)).unwrap();
+    kernel
+        .load(Arc::new(CatalogPlugin::with_bundled(
+            kernel.clone(),
+            Some(PathBuf::from(dir.path())),
+            vec![artifact],
+        )))
+        .unwrap();
+    let commands = kernel
+        .require_service::<CommandRegistry>("commands")
+        .unwrap();
+
+    let installed = commands
+        .invoke("plugins.install_bundled", json!({}))
+        .unwrap();
+    assert_eq!(installed["plugins"][0]["status"], json!("installed"));
+    assert_eq!(
+        commands.invoke("demo.hello", json!({})).unwrap()["from"],
+        json!("wasm")
+    );
+    let listed = commands.invoke("plugins.list", json!({})).unwrap();
+    assert_eq!(listed["plugins"][0]["active"], json!(true));
+
+    let skipped = commands
+        .invoke("plugins.install_bundled", json!({}))
+        .unwrap();
+    assert_eq!(skipped["plugins"][0]["status"], json!("skipped"));
+
+    commands
+        .invoke("plugins.reload", json!({"id": "demo"}))
+        .unwrap();
+    assert!(kernel.is_active("lorebook.wasm.demo"));
+    commands
+        .invoke("plugins.uninstall", json!({"id": "demo"}))
+        .unwrap();
+    assert!(!kernel.is_active("lorebook.wasm.demo"));
+    assert!(!dir.path().join("demo.wasm").exists());
+}
+
+#[test]
+fn invalid_plugin_ids_are_refused() {
+    use lorebook_wasm::CatalogPlugin;
+
+    let dir = tempfile::tempdir().unwrap();
+    let kernel = Kernel::new();
+    kernel.load(Arc::new(CorePlugin)).unwrap();
+    kernel
+        .load(Arc::new(CatalogPlugin::new(dir.path())))
+        .unwrap();
+    let commands = kernel
+        .require_service::<CommandRegistry>("commands")
+        .unwrap();
+    let error = commands
+        .invoke("plugins.uninstall", json!({"id": "../escape"}))
+        .unwrap_err();
+    assert!(error.to_string().contains("plugin id"));
 }
 
 #[test]

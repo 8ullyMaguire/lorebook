@@ -1,0 +1,4 @@
+id = "manage-series"
+name = "Manage Series"
+version = "0.1.0"
+capabilities = ["commands.register", "commands.call:book.update"]

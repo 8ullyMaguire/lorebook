@@ -1,0 +1,4 @@
+id = "reading-list"
+name = "Reading List"
+version = "0.1.0"
+capabilities = ["commands.register", "state.persist", "commands.call:library.get"]

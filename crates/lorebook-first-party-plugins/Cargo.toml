@@ -1,0 +1,68 @@
+[package]
+name = "lorebook-first-party-plugins"
+description = "Ten Lorebook-native WASM plugins inspired by popular Calibre plugin jobs"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lib]
+name = "lorebook_first_party_plugins"
+
+[dependencies]
+lorebook-plugin-sdk = { path = "../lorebook-plugin-sdk" }
+serde_json.workspace = true
+
+[features]
+wasm = []
+
+[[bin]]
+name = "duplicate-audit"
+path = "src/bin/duplicate-audit.rs"
+required-features = ["wasm"]
+
+[[bin]]
+name = "count-pages"
+path = "src/bin/count-pages.rs"
+required-features = ["wasm"]
+
+[[bin]]
+name = "quality-check"
+path = "src/bin/quality-check.rs"
+required-features = ["wasm"]
+
+[[bin]]
+name = "extract-isbn"
+path = "src/bin/extract-isbn.rs"
+required-features = ["wasm"]
+
+[[bin]]
+name = "reading-list"
+path = "src/bin/reading-list.rs"
+required-features = ["wasm"]
+
+[[bin]]
+name = "clean-metadata"
+path = "src/bin/clean-metadata.rs"
+required-features = ["wasm"]
+
+[[bin]]
+name = "author-book-count"
+path = "src/bin/author-book-count.rs"
+required-features = ["wasm"]
+
+[[bin]]
+name = "manage-series"
+path = "src/bin/manage-series.rs"
+required-features = ["wasm"]
+
+[[bin]]
+name = "import-list"
+path = "src/bin/import-list.rs"
+required-features = ["wasm"]
+
+[[bin]]
+name = "reading-goal"
+path = "src/bin/reading-goal.rs"
+required-features = ["wasm"]

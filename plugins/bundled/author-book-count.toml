@@ -1,0 +1,4 @@
+id = "author-book-count"
+name = "Author Book Count"
+version = "0.1.0"
+capabilities = ["commands.register", "commands.call:column.set"]

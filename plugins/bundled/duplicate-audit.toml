@@ -1,0 +1,4 @@
+id = "duplicate-audit"
+name = "Duplicate Audit"
+version = "0.1.0"
+capabilities = ["commands.register"]

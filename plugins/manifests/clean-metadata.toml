@@ -1,0 +1,4 @@
+id = "clean-metadata"
+name = "Clean Metadata"
+version = "0.1.0"
+capabilities = ["commands.register", "commands.call:library.get", "commands.call:book.update"]

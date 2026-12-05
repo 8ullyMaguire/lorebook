@@ -2384,6 +2384,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "lorebook-first-party-plugins"
+version = "0.1.0"
+dependencies = [
+ "lorebook-plugin-sdk",
+ "serde_json",
+]
+
+[[package]]
 name = "lorebook-interop-check"
 version = "0.1.0"
 dependencies = [
@@ -2454,6 +2462,13 @@ name = "lorebook-parse"
 version = "0.1.0"
 dependencies = [
  "regex",
+]
+
+[[package]]
+name = "lorebook-plugin-sdk"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
 ]
 
 [[package]]

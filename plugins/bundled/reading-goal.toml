@@ -1,0 +1,4 @@
+id = "reading-goal"
+name = "Reading Goal"
+version = "0.1.0"
+capabilities = ["commands.register", "state.persist"]

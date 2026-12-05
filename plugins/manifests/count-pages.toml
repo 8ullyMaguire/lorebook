@@ -1,0 +1,4 @@
+id = "count-pages"
+name = "Count Pages"
+version = "0.1.0"
+capabilities = ["commands.register", "commands.call:book.chapters", "commands.call:column.set"]
