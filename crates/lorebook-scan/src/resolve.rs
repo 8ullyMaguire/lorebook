@@ -632,6 +632,7 @@ mod tests {
             .expect("count the loser");
         assert_eq!(gone, 0, "the losing book is gone");
 
+        drop(conn);
         d.close().expect("tempdir close");
     }
 
@@ -746,6 +747,7 @@ mod tests {
         assert!(inbox::list_unresolved(&conn).expect("list").is_empty());
 
         // Clean up the temporary directory.
+        drop(conn);
         d.close().expect("tempdir close");
     }
 
@@ -792,6 +794,7 @@ mod tests {
         assert_eq!(state, "ok");
 
         // Clean up the temporary directory.
+        drop(conn);
         d.close().expect("tempdir close");
     }
 
