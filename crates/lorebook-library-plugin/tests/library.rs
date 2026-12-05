@@ -103,7 +103,8 @@ fn create_list_get_and_close_work_through_commands() {
     assert_eq!(listed["books"], json!([]));
 
     let current = commands.invoke("library.path", json!({})).unwrap();
-    assert_eq!(current, json!(path.to_string_lossy()));
+    let expected = std::fs::canonicalize(&path).unwrap();
+    assert_eq!(current, json!(expected.to_string_lossy()));
 
     assert_eq!(
         commands.invoke("library.close", json!({})).unwrap(),
