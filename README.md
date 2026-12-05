@@ -104,10 +104,11 @@ Verified:
 | tree clean | 0 modified |
 
 The 6.8 GB this repo appeared to occupy is **not** source: `.git` is 956 KB and `target/` is
-6.5 GB of build cache. Current source is **29,246 lines across 36 `.rs` files** in 10 crates plus the Tauri shell
-(`lorebook-core`, `lorebook-calibre`, `lorebook-parse`, `lorebook-extract`, `lorebook-scan`, `lorebook-kernel`,
-`lorebook-library-plugin`, `lorebook-scan-plugin`, `lorebook-interop-check`), plus the
-`src-tauri` shell. `target/` is correctly gitignored.
+6.5 GB of build cache. Current source is **29,246 lines across 54 `.rs` files** in 16 crates plus the Tauri shell
+(`lorebook-builtins`, `lorebook-calibre`, `lorebook-cli`, `lorebook-core`, `lorebook-extract`,
+`lorebook-interop-check`, `lorebook-kernel`, `lorebook-library-plugin`, `lorebook-metadata`,
+`lorebook-opds`, `lorebook-parse`, `lorebook-profile`, `lorebook-scan`, `lorebook-scan-plugin`,
+`lorebook-template`, `lorebook-wasm`). `target/` is correctly gitignored.
 
 **M1's open item is not fixable here.** M1's final hop — webview loads the UI, IPC round
 trip — is unverifiable in this environment: the app launches and its window maps, but the
