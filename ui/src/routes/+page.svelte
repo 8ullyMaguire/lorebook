@@ -2313,7 +2313,7 @@
 <style>
   /* Estate design tokens (rust/commons/ui/tokens). Values only: every colour and length here is a token,
      so this page cannot drift from the rest of the estate. See the estate master prompt, rule 4. */
-  @import "../../../../commons/ui/tokens/tokens.css";
+  @import "../tokens.css";
 
   :global(body) { margin: 0; background: var(--bg); color: var(--text); font-family: var(--font-sans); }
   :global(html[data-theme="light"]) {
