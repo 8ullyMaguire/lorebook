@@ -1761,6 +1761,14 @@ empty object; 501 ids is an error. Workspace 261 passed, clippy clean,
 svelte-check 0/0, UI build ok. Mutation empties the per-book loop and the
 `mood` assertion fails (`left: Null, right: "calm"`); restored.
 
+**Themes and density (2026-12-05).** The profile's `ui.theme` and `ui.density`
+are applied to the document root (`data-theme`, `data-density`). `light`,
+`sepia` and `dark` set the estate colour tokens; `compact` tightens table row
+padding and size. An absent profile leaves the system preference in charge.
+
+**Proof:** svelte-check 0/0 and `node node_modules/vite/bin/vite.js build`
+succeed; this is presentation state, so the Rust suite is unchanged at 261.
+
 **Still open:** pane layout and drag-to-reorder.
 
 ## R2.1c — Date years and ranges (DONE 2026-12-05)

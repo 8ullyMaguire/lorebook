@@ -300,6 +300,12 @@
   });
 
   $effect(() => {
+    const root = document.documentElement;
+    root.dataset.theme = library.profile?.ui.theme || 'system';
+    root.dataset.density = library.profile?.ui.density || 'comfortable';
+  });
+
+  $effect(() => {
     const books = visibleBooks;
     if (books.length === 0) {
       readingProgress = {};
@@ -1792,6 +1798,27 @@
   @import "../../../../commons/ui/tokens/tokens.css";
 
   :global(body) { margin: 0; background: var(--bg); color: var(--text); font-family: var(--font-sans); }
+  :global(html[data-theme="light"]) {
+    color-scheme: light;
+    --bg: #f7f8f9; --surface: #ffffff; --surface-raised: #f1f3f5;
+    --border: #dfe3e7; --border-strong: #c4cbd2;
+    --text: #16191c; --text-muted: #5a646d; --text-faint: #68717a;
+    --on-primary: #ffffff;
+  }
+  :global(html[data-theme="sepia"]) {
+    color-scheme: light;
+    --bg: #f4ecd8; --surface: #fbf6e8; --surface-raised: #efe5cf;
+    --border: #d8c9a8; --border-strong: #bfa980;
+    --text: #3b3225; --text-muted: #6b5d49; --text-faint: #897a62;
+    --on-primary: #ffffff;
+  }
+  :global(html[data-theme="dark"]) { color-scheme: dark; }
+  :global(html[data-density="compact"]) th,
+  :global(html[data-density="compact"]) td {
+    padding-top: 0.15rem;
+    padding-bottom: 0.15rem;
+    font-size: var(--size-sm);
+  }
   button {
     padding: var(--space-2) var(--space-4); font: inherit; font-size: var(--size-sm);
     border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
