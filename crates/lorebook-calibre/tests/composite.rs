@@ -1,8 +1,8 @@
 //! Composite columns are computed from a validated template, not stored.
 
 use lorebook_calibre::{
-    create_composite_column, create_library, custom_values, ensure_author, ensure_series,
-    insert_book, link_author, list_custom_columns,
+    create_composite_column, create_custom_column, create_library, custom_values, ensure_author,
+    ensure_series, insert_book, link_author, list_custom_columns, set_custom_value,
 };
 
 #[test]
@@ -40,6 +40,18 @@ fn a_composite_column_renders_the_template_for_a_book() {
 
     let values = custom_values(&conn, book).unwrap();
     assert_eq!(values["shelf_label"], "DUNE [02]");
+
+    create_custom_column(&conn, "word_count", "Word count", "int", false, &[]).unwrap();
+    set_custom_value(&conn, book, "word_count", &serde_json::json!(1200)).unwrap();
+    create_composite_column(
+        &conn,
+        "length",
+        "Length",
+        "program: first_matching_cmp($#word_count, 1000, 'short', 50000, 'medium', 'long')",
+    )
+    .unwrap();
+    let values = custom_values(&conn, book).unwrap();
+    assert_eq!(values["length"], "medium");
 
     // A bad template is refused before a row exists: a composite column whose
     // template cannot parse would be a permanently broken column.

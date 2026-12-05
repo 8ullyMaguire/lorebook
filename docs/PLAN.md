@@ -36,7 +36,7 @@ tree, not intentions.
 
 - Branch `m3-2-dedupe`. The R1.2 extraction slice is committed with this plan
   update (2026-12-05).
-- **261 tests pass** (`cargo test --workspace`): 222 passed, 0 failed, 0
+- **262 tests pass** (`cargo test --workspace`): 223 passed, 0 failed, 0
   ignored. Kernel 9; library plugin 23; CLI 2; profile 5; OPDS 3; builtins 2; reading 1; chapters 1; conversion 1; undo 1; chains 1; WASM 7; metadata exchange 1; EPUB split/merge 1; backfill 1; book text 2; save-to-disk 1; metadata 7; scan plugin 8; template 6; scan unit 22 + integration
   32; extract 9; app wiring 3; calibre interop 29; the rest are the M1-M3
   suites.
@@ -344,6 +344,20 @@ to the default rather than erroring a rendered cell.
 is medium, 1200 against 500/999 is long, and a malformed call is a parse
 error. Workspace 260 passed, clippy clean. Mutation skips the comparison loop
 and the result is `long` instead of `medium`; restored.
+
+**Imported `program:` templates (2026-12-05).** Calibre stores composite
+templates as `program: first_matching_cmp($#word_count, ...)`. `parse_program`
+translates that common shape (and a bare `$#field`) into the fixed registry,
+and the composite context now includes scalar custom columns, so an imported
+`#length` column renders instead of blank. Unsupported `program:` forms are a
+visible error, not a silently empty cell.
+
+**Proof:** `cargo test -p lorebook-template calibre_program` → 1 passed (the
+`$#word_count` program renders medium and an unknown program errors);
+`cargo test -p lorebook-calibre --test composite` → 2 passed, including a real
+custom int column read through the program template. Workspace 262 passed,
+clippy clean. Mutation skips scalar custom columns in the context and the
+length assertion fails (`left: "long" right: "medium"`); restored.
 
 **Still open:** loops in templates, the rest of Calibre's function registry,
 display templates on built-in columns, save-to-disk templates and metadata

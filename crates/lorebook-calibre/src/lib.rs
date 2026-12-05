@@ -1750,7 +1750,7 @@ pub fn create_composite_column(
     if name.trim().is_empty() {
         return Err(CalibreError::Invalid("column name is empty".into()));
     }
-    lorebook_template::Template::parse(template)
+    lorebook_template::Template::parse_program(template)
         .map_err(|e| CalibreError::Invalid(format!("composite template: {e}")))?;
     let display = serde_json::json!({ "composite_template": template });
     conn.execute(
@@ -1774,7 +1774,7 @@ pub fn set_composite_template(conn: &Connection, label: &str, template: &str) ->
             column.datatype
         )));
     }
-    lorebook_template::Template::parse(template)
+    lorebook_template::Template::parse_program(template)
         .map_err(|e| CalibreError::Invalid(format!("composite template: {e}")))?;
     let display: String = conn
         .query_row(
@@ -1858,6 +1858,28 @@ fn template_context(
         context.insert("pubdate".into(), pubdate);
         context.insert("timestamp".into(), timestamp);
         context.insert("id".into(), id.to_string());
+    }
+    // Composite templates may reference scalar custom columns (Calibre's
+    // `#length` reads `$#word_count`). Normalised multi-value columns are
+    // skipped; their joined form is not a number.
+    for column in list_custom_columns(conn)? {
+        if column.datatype == "composite" || column.normalized {
+            continue;
+        }
+        let (table, _) = custom_table_names(column.id);
+        let sql = format!("SELECT value FROM {table} WHERE book = ?1");
+        let value: Option<rusqlite::types::Value> = conn
+            .query_row(&sql, params![book], |r| r.get(0))
+            .optional()
+            .map_err(|e| CalibreError::Sql(format!("read {table}: {e}")))?;
+        let Some(value) = value else { continue };
+        let text = match value {
+            rusqlite::types::Value::Text(text) => text,
+            rusqlite::types::Value::Integer(value) => value.to_string(),
+            rusqlite::types::Value::Real(value) => value.to_string(),
+            _ => continue,
+        };
+        context.insert(column.label, text);
     }
     Ok(context)
 }
@@ -2168,7 +2190,7 @@ pub fn custom_values(
     for column in list_custom_columns(conn)? {
         if column.datatype == "composite" {
             if let Some(template) = column.template.as_deref() {
-                if let Ok(template) = lorebook_template::Template::parse(template) {
+                if let Ok(template) = lorebook_template::Template::parse_program(template) {
                     let context = template_context(conn, book)?;
                     out.insert(
                         column.label.clone(),

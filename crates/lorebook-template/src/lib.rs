@@ -44,6 +44,43 @@ enum Align {
 }
 
 impl Template {
+    /// Parse a Lorebook template, or translate the common Calibre `program:`
+    /// shape. Calibre stores `first_matching_cmp($#word_count, ...)`; mapping
+    /// that to the fixed registry keeps imported composite columns readable
+    /// without porting Calibre's whole expression language.
+    pub fn parse_program(input: &str) -> Result<Self, TemplateError> {
+        let trimmed = input.trim_start();
+        let Some(body) = trimmed.strip_prefix("program:") else {
+            return Self::parse(input);
+        };
+        let body = body.trim();
+        let (field, spec) = if let Some(args) = body
+            .strip_prefix("first_matching_cmp(")
+            .and_then(|args| args.strip_suffix(')'))
+        {
+            let args = split_args(args);
+            match args.split_first() {
+                Some((field, rest)) if field.starts_with('$') && !rest.is_empty() => (
+                    field.trim_start_matches('$').trim_start_matches('#'),
+                    format!("first_matching_cmp({})", rest.join(",")),
+                ),
+                _ => return Self::parse(input),
+            }
+        } else if let Some(field) = body.strip_prefix('$') {
+            (field.trim_start_matches('#'), String::new())
+        } else {
+            return Err(TemplateError::BadArguments("program".into()));
+        };
+        if field.is_empty() {
+            return Err(TemplateError::BadArguments("program".into()));
+        }
+        if spec.is_empty() {
+            Self::parse(&format!("{{{field}}}"))
+        } else {
+            Self::parse(&format!("{{{field}:{spec}}}"))
+        }
+    }
+
     pub fn parse(input: &str) -> Result<Self, TemplateError> {
         let mut segments = Vec::new();
         let mut text = String::new();
@@ -365,6 +402,20 @@ mod tests {
     fn default_covers_an_empty_field() {
         let t = Template::parse("{series:default(\"standalone\")}").unwrap();
         assert_eq!(t.render(&ctx()), "standalone");
+    }
+
+    #[test]
+    fn calibre_program_prefix_translates_first_matching_cmp() {
+        let mut context = ctx();
+        context.insert("word_count".into(), "1200".into());
+        let t = Template::parse_program(
+            "program: first_matching_cmp($#word_count, 1000, 'short', 50000, 'medium', 'long')",
+        )
+        .unwrap();
+        assert_eq!(t.render(&context), "medium");
+        let t = Template::parse_program("program: $#series").unwrap();
+        assert_eq!(t.render(&context), "");
+        assert!(Template::parse_program("program: nosuch($title)").is_err());
     }
 
     #[test]
