@@ -484,6 +484,12 @@ the managed library, and asserts 100 books, 67 covers (every EPUB and CBZ),
 the cover write (`let warnings: Vec<String> = Vec::new();`) makes it fail with
 `left: 0 right: 67`; restored.
 
+**Calibre oracle (2026-12-05).** The same test now asks the Calibre CLI to
+open the packaged library: `calibredb list --library-path <fixture>` must exit
+0 and list `Packaged EPUB 1`. On a host without `calibredb` the rest of the
+packaging proof still runs; this host has calibre 9.19 and the assertion
+passes. That is one generated library, not every library a user can write.
+
 The fixture caught a real fixture bug first: EPUB `meta name="cover"` points at
 a manifest **id**, not a filename. With the wrong id the EPUB covers were
 silently absent and only the CBZ covers were written; the test's exact count is

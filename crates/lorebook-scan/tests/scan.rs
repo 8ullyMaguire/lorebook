@@ -1173,6 +1173,26 @@ fn a_hundred_mixed_books_package_with_metadata_and_covers() {
         )
         .unwrap();
     assert_eq!(authors, 34, "embedded creators are linked");
+    // Calibre itself is the interoperability oracle. On a host without the
+    // Calibre CLI the rest of the packaging proof still runs; when it is
+    // present, opening the library must succeed and the titles must be visible.
+    if let Ok(output) = std::process::Command::new("calibredb")
+        .arg("list")
+        .arg("--library-path")
+        .arg(&fx.root)
+        .output()
+    {
+        assert!(
+            output.status.success(),
+            "calibredb could not open the packaged library: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let listing = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            listing.contains("Packaged EPUB 1"),
+            "calibredb did not list the packaged books"
+        );
+    }
     println!(
         "packaged 100 mixed books in {} ms ({:.1} books/s)",
         elapsed.as_millis(),

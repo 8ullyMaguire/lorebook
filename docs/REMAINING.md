@@ -63,8 +63,10 @@ direction and stage definitions; `docs/PLAN.md` owns the detail and evidence;
       builds, update path, reproducible-build check. Blocker: no signing or
       updater key on this host (`ls ~/.tauri/lorebook.key` → missing).
 - [ ] **Packaging proof.** Partial: 100 mixed EPUB/PDF/CBZ import with
-      metadata and covers, counts asserted and mutation-checked. **Still
-      open:** Calibre opens every library written; installers exist.
+      metadata and covers, counts asserted and mutation-checked, and
+      **`calibredb` opens the packaged library** (asserted when the CLI is
+      present). **Still open:** every library shape Calibre writes; installers
+      exist only in CI.
 
 ## R2 — Calibre parity and discovery
 
