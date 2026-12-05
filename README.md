@@ -31,11 +31,11 @@ fanfiction-first manager. The fanfiction column set is a preset. See
 decisions recorded in §7.
 
 **M1-M3 backend, the plugin kernel, and the library and scan plugins are built.**
-320 tests pass. **R0 is complete**; **R1 is
-complete except the first published release**: the updater key, signed artifact
-path, in-app update panel and manifest validator exist, and the release binary
-is bit-reproducible, but no tagged release is published yet. The aarch64 build
-remains open. Its read-only-library and extraction slices are done. The custody
+320 tests pass. **R0 is complete**; **R1 is complete**: `v0.1.0` is published
+with signed updater artifacts and a validated `latest.json`, and the release
+binary is bit-reproducible. External OS code signing, Linux aarch64, and a live
+install round trip from an older build remain open. The read-only-library and
+extraction slices are done. The custody
 wire runs from a folder through embedded metadata (with the filename as
 fallback) and dedupe into the inbox, a managed import copies a file into the
 Calibre book layout with its cover, a missing file can be located again, and a

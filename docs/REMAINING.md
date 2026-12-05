@@ -1,11 +1,11 @@
 # Lorebook — what is left
 
 **As of 2026-12-05.** Branch `m3-2-dedupe`, 320 workspace tests pass, clippy
-clean, `svelte-check` clean, UI build succeeds. R0 and R2-R6 are complete. R1
-is complete except distribution: the updater key exists, a signed Linux
-AppImage was produced locally, the in-app update panel and manifest validator
-are wired, and the release binary is bit-reproducible. The first tagged release
-is still pending. Calibre sync is a recorded product boundary, not an open
+clean, `svelte-check` clean, UI build succeeds. The `v0.1.0` release is
+published with signed updater artifacts and a validated `latest.json`;
+the release binary is bit-reproducible. R0-R6 are complete except external OS
+code signing, Linux aarch64, and a live install round trip from an older
+installed build. Calibre sync is a recorded product boundary, not an open
 feature: Calibre exposes OPDS/content-server surfaces, not a documented
 two-way desktop sync protocol.
 
@@ -71,19 +71,17 @@ direction and stage definitions; `docs/PLAN.md` owns the detail and evidence;
       import throughput, startup; committed in `docs/perf-baseline.md` with an
       executable gate. Done 2026-12-04: 0.238 ms/book insert, 2 ms cold open,
       1 ms warm page, 74 ms deep page; gate-forced failure proves it can fail.
-- [ ] **Distribution.** Key generated 2026-12-05; public key committed,
-      private key/password in `~/.tauri` (600), GitHub Actions secrets set.
-      `createUpdaterArtifacts`, `tauri_plugin_updater`, the in-app update panel,
-      and the manifest validator are wired. CI uses `tauri-action@v1` to sign,
-      upload and draft a release, then validates the draft before publishing.
-      **Proof:** local `cargo tauri build --bundles appimage` produced
-      `Lorebook_0.1.0_amd64.AppImage` (114.51 MiB) plus `.AppImage.sig`;
-      `tests/release-config.test.ts` guards the flag, endpoint, key shape and
-      CI secret names; `tests/release-manifest.test.ts` rejects missing
-      platforms/assets/signatures and wrong-tag URLs.
-      **Still open:** publish the first tagged draft so `latest.json` exists;
-      OS code signing (notarisation/Authenticode); Linux aarch64. The
-      reproducible-binary gate is measured and green.
+- [x] **Distribution.** `v0.1.0` is published with a draft-reviewed release:
+      14 assets including Linux AppImage/deb/rpm, macOS app/dmg, Windows
+      NSIS/MSI, `latest.json`, and every `.sig`. The workflow run
+      `47526621875` passed `test`, `plugins`, `reproducible`, the three
+      release builds, `validate-release` and `publish-release`.
+      `node tools/validate-latest.mjs` against the published assets prints
+      `latest.json ok: 3 platforms, 14 assets`; the public endpoint serves
+      version `0.1.0`. **Still external:** OS code signing
+      (notarisation/Authenticode), Linux aarch64, and a live install round
+      trip from an older installed build. The release binary is
+      bit-reproducible (`c88c073e...` measured locally).
 - [x] **Packaging proof.** 100 mixed EPUB/PDF/CBZ import with metadata and
       covers, counts asserted and mutation-checked; `calibredb` opens the
       packaged library. The Calibre 9.19 interop matrix also covers a

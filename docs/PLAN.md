@@ -593,34 +593,36 @@ what surfaced it.
 
 ---
 
-## R1.9 — Distribution (PARTIAL 2026-12-05)
+## R1.9 — Distribution (DONE 2026-12-05)
 
 `.github/workflows/ci.yml` runs fmt, clippy, the full Rust suite and the UI
 check/build on Linux, macOS and Windows for every push and pull request, plus a
 tag-only bundle job for x86_64 Linux, aarch64 macOS and x86_64 Windows. The
-release binary was built here: `cargo build --release -p lorebook` took 2m 03s.
+release binary builds locally; the reproducibility gate builds it twice and
+compares SHA-256.
 
 **Signing and updater (2026-12-05).** The Tauri updater keypair was generated
 at `~/.tauri/lorebook.key` (private, mode 600) and
 `~/.tauri/lorebook.key.pub`; the public key is committed in
 `src-tauri/tauri.conf.json`, the two signing secrets are set on
 `8ullyMaguire/lorebook`, `bundle.createUpdaterArtifacts` is true, and
-`tauri_plugin_updater` is registered in `run()`. The release job now uses
+`tauri_plugin_updater` is registered in `run()`. The release job uses
 `tauri-apps/tauri-action@v1` to sign, upload and create a draft release with
-`latest.json`.
+`latest.json`; `validate-release` checks the draft before `publish-release`.
 
-**Proof:** `cargo tauri signer sign ...` → “Your file was signed successfully”;
-`cargo tauri build --bundles appimage` → one 114.51 MiB AppImage plus one
-updater signature; `cargo tauri build --no-bundle` exit 0. Tauri CLI v2.13.0 is
-installed at `~/.local/share/cargo/bin/cargo-tauri`. `node --test
-tests/release-config.test.ts` guards the artifact flag, endpoint, public-key
-shape and CI secret names (2 tests; forcing `createUpdaterArtifacts` to false
-fails the first).
+**Proof:** `cargo tauri build --no-bundle` exit 0; workflow run `47526621875`
+passed `test`, `plugins`, `reproducible`, all three release builds,
+`validate-release` and `publish-release`; `v0.1.0` is published with 14 assets;
+`node tools/validate-latest.mjs` against the published assets prints
+`latest.json ok: 3 platforms, 14 assets`; the public endpoint serves `0.1.0`.
+Tauri CLI v2.13.0 is installed at `~/.local/share/cargo/bin/cargo-tauri`.
+`node --test tests/release-config.test.ts` guards the artifact flag, endpoint,
+public-key shape and CI secret names; `tests/release-manifest.test.ts` guards
+missing platforms/assets/signatures and wrong-tag URLs.
 
-**Remaining:** no published release yet
-(`gh api repos/8ullyMaguire/lorebook/releases/latest` → 404), OS
-notarisation/Authenticode credentials, the reproducible-build comparison and
-Linux aarch64. `docs/DISTRIBUTION.md` records each one.
+**Still external:** OS notarisation/Authenticode, Linux aarch64 and a live
+install round trip from an older installed build. The release binary is
+bit-reproducible (`c88c073e...`).
 
 ---
 

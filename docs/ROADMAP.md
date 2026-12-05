@@ -309,16 +309,16 @@ offset page; `docs/perf-baseline.md` holds the numbers and hardware. Measured:
 page. Gates (1 s warm, 5 s cold) were fixed before the run; forcing the warm
 gate to 0 fails the test, then restored.
 
-**R1.9 — Distribution. PARTIAL 2026-12-05.** CI (fmt, clippy, tests, UI
+**R1.9 — Distribution. DONE 2026-12-05.** CI (fmt, clippy, tests, UI
 check/build) on Linux, macOS and Windows, plus tag-only bundle jobs for x86_64
-Linux, aarch64 macOS and x86_64 Windows. The release binary builds locally in
-2m 03s. The Tauri updater keypair was generated, its public key and endpoint
-are committed, the GitHub signing secrets are set, and the release job uses
-`tauri-action@v1` to sign, upload and draft a release. Local proof:
-`cargo tauri build --bundles appimage` produced a 114.51 MiB AppImage and a
-`.sig`. **Still open:** publish the first tagged release so `latest.json`
-exists, OS notarisation/Authenticode, the reproducible-build gate and Linux
-aarch64.
+Linux, aarch64 macOS and x86_64 Windows. The Tauri updater keypair was
+generated, its public key and endpoint are committed, the GitHub signing
+secrets are set, and the release job uses `tauri-action@v1` to sign, upload and
+draft a release. Workflow run `47526621875` passed all gates and published
+`v0.1.0` with 14 assets; the published `latest.json` validates as
+`latest.json ok: 3 platforms, 14 assets`. The release binary is
+bit-reproducible. **Still external:** OS notarisation/Authenticode, Linux
+aarch64, and a live install round trip from an older installed build.
 
 **R1.10 — Packaging proof. DONE 2026-12-04.** A 100-file mixed fixture (34
 EPUB with metadata and covers, 33 PDF, 33 CBZ) scans and imports end to end:

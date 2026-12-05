@@ -49,6 +49,22 @@ Finished 1 updater signature at: .../Lorebook_0.1.0_amd64.AppImage.sig
 `cargo tauri build --no-bundle` also succeeds, which checks the frontend embed
 and the updater plugin configuration without producing installers.
 
+## Published release
+
+`v0.1.0` was published on 2026-12-05 by workflow run `47526621875`. The
+`validate-release` job ran before `publish-release`; the published manifest
+passes the same validator:
+
+```
+latest.json ok: 3 platforms, 14 assets
+https://github.com/8ullyMaguire/lorebook/releases/latest/download/latest.json
+```
+
+The draft had 14 assets: Linux AppImage/deb/rpm, macOS app/dmg, Windows
+NSIS/MSI, `latest.json`, and each updater `.sig`. A same-version `0.1.0` client
+checking the endpoint should report up-to-date; an install round trip from an
+older installed build remains unverified.
+
 ## Reproducibility (measured 2026-12-05)
 
 The release binary was built twice from a clean tree with
