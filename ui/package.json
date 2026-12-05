@@ -7,7 +7,7 @@
     "dev": "node node_modules/vite/bin/vite.js dev",
     "build": "node node_modules/vite/bin/vite.js build",
     "preview": "node node_modules/vite/bin/vite.js preview",
-    "check": "node_modules/.bin/svelte-check --threshold error"
+    "check": "svelte-check --threshold error"
   },
   "devDependencies": {
     "@sveltejs/adapter-static": "^3.0.6",
