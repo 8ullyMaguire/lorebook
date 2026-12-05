@@ -1126,6 +1126,7 @@ impl Plugin for LibraryPlugin {
             .arg("format", true)
             .arg("device", true)
             .arg("cfi", false)
+            .arg("chapter", false)
             .arg("posFrac", true),
             {
                 let library = library.clone();
@@ -1133,12 +1134,19 @@ impl Plugin for LibraryPlugin {
                     let book = arg_i64(&invocation, "book")?;
                     let format = arg_string(&invocation, "format")?;
                     let device = arg_string(&invocation, "device")?;
+                    let chapter = invocation
+                        .args
+                        .get("chapter")
+                        .and_then(Value::as_u64)
+                        .map(|chapter| chapter as usize);
                     let cfi = invocation
                         .args
                         .get("cfi")
                         .and_then(Value::as_str)
-                        .unwrap_or("")
-                        .to_string();
+                        .filter(|cfi| !cfi.is_empty())
+                        .map(str::to_string)
+                        .or_else(|| chapter.map(lorebook_calibre::chapter_cfi))
+                        .unwrap_or_default();
                     let pos_frac = invocation
                         .args
                         .get("posFrac")

@@ -575,7 +575,8 @@ export function setReadingState(
   format: string,
   device: string,
   posFrac: number,
-  cfi = ''
+  cfi = '',
+  chapter?: number
 ): Promise<ReadingState> {
-  return invoke<ReadingState>('set_reading_state', { book, format, device, cfi, posFrac });
+  return invoke<ReadingState>('set_reading_state', { book, format, device, cfi, chapter, posFrac });
 }

@@ -139,8 +139,9 @@ direction and stage definitions; `docs/PLAN.md` owns the detail and evidence;
 ## R6 — Reading and ecosystem
 
 - [ ] EPUB reader and reading progress (`reading_state`). **Partial:**
-      chapter-level EPUB reader, per-device fractions and **inlined image
-      assets**; CFI, CSS and AZW3/MOBI open.
+      chapter-level EPUB reader, per-device fractions, **inlined image assets**
+      and **chapter-start CFI positions** are done; text-level CFI, CSS and
+      AZW3/MOBI remain open.
 - [ ] Optional metadata exchange and conversion. **Conversion export done**
       (`builtin.convert`, 1 test); **metadata exchange done** (`export` +
       `apply-metadata` round trip). Network exchange remains out.

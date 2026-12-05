@@ -76,10 +76,14 @@
       chapters = await api.bookChapters(book.id);
       const saved = await api.getReadingState(book.id, 'EPUB', readingDevice());
       if (saved && chapters.length > 0) {
-        readerIndex = Math.min(
-          chapters.length - 1,
-          Math.max(0, Math.round(saved.posFrac * chapters.length) - 1)
-        );
+        const fromCfi = chapterFromCfi(saved.cfi);
+        readerIndex =
+          fromCfi === null
+            ? Math.min(
+                chapters.length - 1,
+                Math.max(0, Math.round(saved.posFrac * chapters.length) - 1)
+              )
+            : Math.min(chapters.length - 1, Math.max(0, fromCfi));
       }
     } catch (e) {
       readerError = String(e);
@@ -94,7 +98,9 @@
         readerBook.id,
         'EPUB',
         readingDevice(),
-        (readerIndex + 1) / chapters.length
+        (readerIndex + 1) / chapters.length,
+        '',
+        readerIndex
       );
     } catch (e) {
       readerError = String(e);
@@ -109,6 +115,13 @@
     }
     readerIndex = next;
     await saveProgress();
+  }
+
+  /** Parse the chapter step out of our chapter-start CFI. */
+  function chapterFromCfi(cfi: string): number | null {
+    const match = /^epubcfi\(\/6\/(\d+)(?:!|$)/.exec(cfi);
+    if (!match) return null;
+    return Math.ceil(Number(match[1]) / 2) - 1;
   }
 
   function closeReader() {

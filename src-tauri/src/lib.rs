@@ -341,6 +341,7 @@ fn set_reading_state(
     format: String,
     device: String,
     cfi: Option<String>,
+    chapter: Option<usize>,
     pos_frac: f64,
     state: State<AppState>,
 ) -> IpcResult<serde_json::Value> {
@@ -352,6 +353,7 @@ fn set_reading_state(
             "format": format,
             "device": device,
             "cfi": cfi.unwrap_or_default(),
+            "chapter": chapter,
             "posFrac": pos_frac,
         }),
     )

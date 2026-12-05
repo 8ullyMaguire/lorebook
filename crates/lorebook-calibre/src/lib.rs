@@ -1999,6 +1999,15 @@ pub struct ReadingState {
     pub epoch: String,
 }
 
+/// The EPUB canonical fragment identifier for the start of the 0-based
+/// `chapter` in spine order. This is the locator a reader can resume from even
+/// when the file has been reflowed; the fraction stays the coarse fallback.
+pub fn chapter_cfi(chapter: usize) -> String {
+    // /6 selects the spine; each itemref is an element step of 2, and !/4
+    // enters the content document's body.
+    format!("epubcfi(/6/{}!/4)", 2 * (chapter + 1))
+}
+
 /// Read a book's position for one format and device.
 pub fn get_reading_state(
     conn: &Connection,

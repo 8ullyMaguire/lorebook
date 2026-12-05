@@ -1433,8 +1433,21 @@ fixture chapter contains `<img src="images/cover.jpg">` and the returned HTML
 contains `data:image/jpeg;base64,`. Workspace 256 passed, clippy clean.
 Mutation makes `is_relative_image` false and the inlining assertion fails.
 
-**Still open:** CFI-level (not chapter-level) positions, CSS inside the reader,
-AZW3/MOBI readers, and reading progress in the book list.
+**Chapter-start CFI (2026-12-05).** `reading.set` accepts `chapter` (0-based).
+When no explicit `cfi` is given it stores `epubcfi(/6/{2*(chapter+1)}!/4)`,
+a valid EPUB locator for the start of that spine item; the fraction remains
+the fallback for formats without one. The reader restores from the CFI first
+and only uses `posFrac` when the locator is absent or unparseable.
+
+**Proof:** `cargo test -p lorebook-library-plugin reading_positions` → 1
+passed: writing chapter 2 with no `cfi` reads back
+`epubcfi(/6/6!/4)`. Workspace 258 passed, clippy clean, svelte-check 0/0, UI
+build ok. Mutation drops the chapter-to-CFI fallback and the assertion fails
+(`left: "" right: "epubcfi(/6/6!/4)"`); restored.
+
+**Still open:** text-level CFI (we locate the chapter start, not a character
+offset), CSS inside the reader, AZW3/MOBI readers, and reading progress in the
+book list.
 
 ## R6.3 — Metadata exchange (PARTIAL 2026-12-05)
 

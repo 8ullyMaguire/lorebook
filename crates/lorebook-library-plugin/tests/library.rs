@@ -1357,6 +1357,20 @@ fn reading_positions_round_trip_through_commands() {
         )
         .unwrap();
     assert_eq!(read_back["cfi"], "epubcfi(/6/2)");
+    let chapter = commands
+        .invoke(
+            "reading.set",
+            json!({"book": 1, "format": "EPUB", "device": "laptop", "chapter": 2, "posFrac": 0.5}),
+        )
+        .unwrap();
+    assert_eq!(chapter["cfi"], "epubcfi(/6/6!/4)");
+    let read_chapter = commands
+        .invoke(
+            "reading.get",
+            json!({"book": 1, "format": "EPUB", "device": "laptop"}),
+        )
+        .unwrap();
+    assert_eq!(read_chapter["cfi"], "epubcfi(/6/6!/4)");
     assert!(commands
         .invoke(
             "reading.set",
