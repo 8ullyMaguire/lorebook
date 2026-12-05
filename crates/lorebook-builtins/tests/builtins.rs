@@ -144,6 +144,91 @@ fn count_pages_reads_the_container_and_stores_the_column() {
 }
 
 #[test]
+fn azw3_books_read_through_ebook_convert() {
+    // The reader itself handles EPUB. An AZW3/MOBI book has no chapters in our
+    // extractor, so the library converts a temporary EPUB with Calibre's own
+    // tool. Skip cleanly on hosts without Calibre; this host has 9.19.
+    if std::process::Command::new("ebook-convert")
+        .arg("--version")
+        .output()
+        .is_err()
+    {
+        eprintln!("SKIP: no ebook-convert");
+        return;
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    let library_path = dir.path().join("Library");
+    drop(lorebook_calibre::create_library(&library_path).unwrap());
+    let inbox = dir.path().join("inbox");
+    std::fs::create_dir_all(&inbox).unwrap();
+
+    let source = inbox.join("source.epub");
+    epub_with_three_spine_items(&source);
+    let azw3 = inbox.join("Frank Herbert - Dune.azw3");
+    let converted = std::process::Command::new("ebook-convert")
+        .arg(&source)
+        .arg(&azw3)
+        .output()
+        .unwrap();
+    assert!(
+        converted.status.success(),
+        "ebook-convert failed: {}",
+        String::from_utf8_lossy(&converted.stderr)
+    );
+    std::fs::remove_file(&source).unwrap();
+
+    let opened = lorebook_calibre::Library::open(&library_path).unwrap();
+    let report = lorebook_scan::scan(
+        opened.conn(),
+        &lorebook_scan::ScanRoot {
+            id: 0,
+            path: inbox,
+            recursive: false,
+        },
+        &lorebook_scan::ScanOptions::default(),
+    )
+    .unwrap();
+    assert_eq!(report.added, 1);
+    let book: i64 = opened
+        .conn()
+        .query_row("SELECT DISTINCT book FROM book_sources", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    lorebook_scan::import_book(
+        opened.conn(),
+        book,
+        &library_path,
+        lorebook_scan::ImportMode::Reference,
+    )
+    .unwrap();
+    drop(opened);
+
+    let kernel = kernel();
+    let commands = kernel
+        .require_service::<CommandRegistry>("commands")
+        .unwrap();
+    commands
+        .invoke(
+            "library.open",
+            json!({"path": library_path.to_string_lossy()}),
+        )
+        .unwrap();
+    let chapters = commands
+        .invoke("book.chapters", json!({"book": book}))
+        .unwrap();
+    let chapters = chapters.as_array().unwrap();
+    assert!(!chapters.is_empty(), "converted book has no chapters");
+    assert!(
+        chapters
+            .iter()
+            .any(|chapter| chapter["html"].as_str().unwrap_or("").contains("chapter")),
+        "converted chapters did not contain the original text: {chapters:?}"
+    );
+}
+
+#[test]
 fn conversion_exports_through_ebook_convert() {
     if std::process::Command::new("ebook-convert")
         .arg("--version")

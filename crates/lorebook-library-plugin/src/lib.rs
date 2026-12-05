@@ -122,6 +122,30 @@ impl MetadataService {
 
 /// Errors from the library service. The Calibre error is kept transparent
 /// because its messages are what the user sees.
+fn chapters_from_conversion(source: &Path) -> Result<Vec<lorebook_extract::Chapter>, LibraryError> {
+    let dir = tempfile::tempdir()
+        .map_err(|e| LibraryError::Unsupported(format!("temporary directory: {e}")))?;
+    let epub = dir.path().join("reader.epub");
+    let output = std::process::Command::new("ebook-convert")
+        .arg(source)
+        .arg(&epub)
+        .output()
+        .map_err(|e| LibraryError::Unsupported(format!("ebook-convert not available: {e}")))?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        return Err(LibraryError::Unsupported(format!(
+            "ebook-convert failed: {}",
+            stderr.trim()
+        )));
+    }
+    if !epub.exists() {
+        return Err(LibraryError::Unsupported(
+            "ebook-convert produced no EPUB".into(),
+        ));
+    }
+    lorebook_extract::reader_chapters(&epub).map_err(|e| LibraryError::Unsupported(e.to_string()))
+}
+
 #[derive(Debug, Error)]
 pub enum LibraryError {
     #[error(transparent)]
@@ -700,12 +724,29 @@ impl LibraryService {
     pub fn chapters(&self, book: i64) -> Result<Vec<lorebook_extract::Chapter>, LibraryError> {
         let sources =
             self.with_library(|library| lorebook_calibre::list_sources(library.conn(), book))?;
-        let source = sources
+        if let Some(source) = sources
             .iter()
             .find(|source| source.format.eq_ignore_ascii_case("epub") && source.state.is_usable())
-            .ok_or_else(|| LibraryError::Unsupported("book has no readable EPUB".into()))?;
-        lorebook_extract::reader_chapters(Path::new(&source.path))
-            .map_err(|e| LibraryError::Unsupported(e.to_string()))
+        {
+            return lorebook_extract::reader_chapters(Path::new(&source.path))
+                .map_err(|e| LibraryError::Unsupported(e.to_string()));
+        }
+
+        // Calibre's converter is the reference implementation for AZW3/MOBI.
+        // Use it to produce a temporary EPUB for the reader instead of writing
+        // a second, worse PalmDB chapter parser. The temp file is deleted when
+        // `chapters_from_conversion` returns.
+        let source = sources
+            .iter()
+            .find(|source| {
+                (source.format.eq_ignore_ascii_case("mobi")
+                    || source.format.eq_ignore_ascii_case("azw3"))
+                    && source.state.is_usable()
+            })
+            .ok_or_else(|| {
+                LibraryError::Unsupported("book has no readable EPUB, MOBI or AZW3".into())
+            })?;
+        chapters_from_conversion(Path::new(&source.path))
     }
 
     pub fn reading_state(

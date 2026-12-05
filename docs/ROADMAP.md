@@ -524,7 +524,8 @@ upsert. CFI positions, assets, AZW3/MOBI and list progress remain open.
 and the optional network features are opt-in.
 
 - EPUB reader in the web client first, then desktop; PDF via the browser
-  viewer; CBZ as an image sequence. AZW3/MOBI readers later.
+  viewer; CBZ as an image sequence. AZW3/MOBI read through Calibre's converter
+  into a temporary EPUB (2026-12-05).
 - Position (CFI + fraction), chapter (user-owned column), status; continue
   reading; derived "behind/stalled/finished" views.
 - Optional metadata exchange with configured instances, opt-in, per-field

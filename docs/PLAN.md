@@ -36,9 +36,9 @@ tree, not intentions.
 
 - Branch `m3-2-dedupe`. The R1.2 extraction slice is committed with this plan
   update (2026-12-05).
-- **263 tests pass** (`cargo test --workspace`): 263 passed, 0 failed, 2
+- **264 tests pass** (`cargo test --workspace`): 264 passed, 0 failed, 2
   ignored (the 10k performance gate and one metadata-network test). By
-  binary: app 3; builtins 5; calibre unit 21 + composite 2 + fts 1 + interop
+  binary: app 3; builtins 6; calibre unit 21 + composite 2 + fts 1 + interop
   30 + matches_calibre 3 + meta_view 12 + reading 2 + schema 3 + search 9;
   CLI 4; core 8; extract 12; kernel 12; library plugin 1 unit + 30
   integration; metadata 7; OPDS 3; parse 9; profile 7; scan 22 unit + 33
@@ -1523,10 +1523,24 @@ unstyled so CSS never enters the full-text index.
 fixture CSS contains `color: #123456`, an `@import` and a remote `url()`, and
 the reader HTML has the colour but neither remote token, while
 `epub_chapters` still has no `<style>`. Workspace 259 passed, clippy clean.
+
+**AZW3/MOBI reading (2026-12-05).** `book.chapters` still prefers an EPUB
+source. When the book has none but has a usable MOBI or AZW3, it runs Calibre's
+`ebook-convert` into a temporary EPUB and feeds that through the same reader,
+so there is no second PalmDB chapter parser to maintain. The temporary file is
+deleted when the call returns; a missing converter or a failed conversion is a
+clear `Unsupported` error, not an empty reader.
+
+**Proof:** `cargo test -p lorebook-builtins azw3_books_read` → 1 passed: the
+test builds a three-chapter EPUB, converts it to AZW3 with `ebook-convert`,
+imports the AZW3 in reference mode, and `book.chapters` returns HTML containing
+the original chapter text. Workspace 264 passed, clippy clean, svelte-check 0/0,
+UI build ok. Mutation disables the MOBI/AZW3 selection and the command returns
+`book has no readable EPUB, MOBI or AZW3`; restored.
 Mutation skips `inject_css` and the `<style>` assertion fails; restored.
 
 **Still open:** text-level CFI (we locate the chapter start, not a character
-offset), and AZW3/MOBI readers.
+offset). AZW3/MOBI reads now go through `ebook-convert` into a temporary EPUB.
 
 ## R6.3 — Metadata exchange (PARTIAL 2026-12-05)
 

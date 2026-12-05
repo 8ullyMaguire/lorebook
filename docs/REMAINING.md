@@ -1,6 +1,6 @@
 # Lorebook — what is left
 
-**As of 2026-12-05.** Branch `m3-2-dedupe`, 263 workspace tests pass, clippy
+**As of 2026-12-05.** Branch `m3-2-dedupe`, 264 workspace tests pass, clippy
 clean, `svelte-check` clean, UI build succeeds. R0 is complete except the live
 webview gate; R1.1 (read-only libraries), R1.2 (extraction and covers) and R1.3
 (the book editor) are done.
@@ -150,9 +150,9 @@ direction and stage definitions; `docs/PLAN.md` owns the detail and evidence;
 
 - [ ] EPUB reader and reading progress (`reading_state`). **Partial:**
       chapter-level EPUB reader, per-device fractions, **inlined image assets**,
-      **chapter-start CFI positions**, **progress bars in the book list** and
-      **sanitized reader stylesheets** are done; text-level CFI and AZW3/MOBI
-      remain open.
+      **chapter-start CFI positions**, **progress bars in the book list**,
+      **sanitized reader stylesheets** and **AZW3/MOBI reading via
+      `ebook-convert`** are done; text-level CFI remains open.
 - [ ] Optional metadata exchange and conversion. **Conversion export done**
       (`builtin.convert`, 1 test); **metadata exchange done** (`export` +
       `apply-metadata` round trip). Network exchange remains out.
