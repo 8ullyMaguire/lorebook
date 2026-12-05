@@ -248,6 +248,58 @@ impl Plugin for UndeclaredPlugin {
     }
 }
 
+/// A second implementation of the core contract. It deliberately has a
+/// different plugin name and command id: the kernel composes services, it does
+/// not recognise a privileged plugin by the string `lorebook.core`.
+struct ReplacementCore;
+
+impl Plugin for ReplacementCore {
+    fn name(&self) -> &'static str {
+        "test.replacement-core"
+    }
+
+    fn provides(&self) -> &'static [ServiceName] {
+        &["commands", "events", "config"]
+    }
+
+    fn apply(&self, ctx: &Context) -> Result<(), KernelError> {
+        ctx.provide("commands", CommandRegistry::new())?;
+        let commands = ctx.require::<CommandRegistry>("commands")?;
+        commands.register(
+            CommandSpec::new("replacement.ping", "replacement core health check"),
+            |_invocation| Ok(json!({"replacement": true})),
+        )?;
+        ctx.provide("events", EventBus::new())?;
+        ctx.provide("config", ConfigStore::new())?;
+        Ok(())
+    }
+}
+
+struct CoreDependent;
+
+impl Plugin for CoreDependent {
+    fn name(&self) -> &'static str {
+        "test.core-dependent"
+    }
+
+    fn dependencies(&self) -> &'static [ServiceName] {
+        &["commands"]
+    }
+
+    fn apply(&self, ctx: &Context) -> Result<(), KernelError> {
+        let commands = ctx.require::<CommandRegistry>("commands")?;
+        commands.register(
+            CommandSpec::new("test.dependent", "uses whichever core is loaded"),
+            |_invocation| Ok(json!({"dependent": true})),
+        )?;
+        let commands = commands.clone();
+        ctx.effect(move || {
+            commands.unregister("test.dependent");
+        });
+        Ok(())
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
@@ -287,6 +339,102 @@ fn core_is_a_plugin_and_provides_commands_events_and_config() {
     assert!(events.off(listener));
     events.emit("book_added", json!({"book": 2}));
     assert_eq!(seen.lock().unwrap().len(), 1);
+}
+
+#[test]
+fn a_kernel_without_core_keeps_dependents_loaded_and_inactive() {
+    let kernel = Kernel::new();
+    kernel.load(Arc::new(CoreDependent)).unwrap();
+
+    assert!(!kernel.is_active("test.core-dependent"));
+    assert!(kernel.plugin_names().contains(&"test.core-dependent"));
+    assert!(kernel.service_names().is_empty());
+}
+
+#[test]
+fn a_replacement_core_activates_dependents() {
+    let kernel = Kernel::new();
+    kernel.load(Arc::new(CoreDependent)).unwrap();
+    kernel.load(Arc::new(ReplacementCore)).unwrap();
+
+    assert!(kernel.is_active("test.replacement-core"));
+    assert!(kernel.is_active("test.core-dependent"));
+    let commands = kernel
+        .require_service::<CommandRegistry>("commands")
+        .unwrap();
+    assert_eq!(
+        commands.invoke("replacement.ping", json!({})).unwrap(),
+        json!({"replacement": true})
+    );
+    assert_eq!(
+        commands.invoke("test.dependent", json!({})).unwrap(),
+        json!({"dependent": true})
+    );
+}
+
+#[test]
+fn core_can_be_unloaded_and_reinstalled() {
+    let kernel = Kernel::new();
+    kernel.load(Arc::new(CorePlugin)).unwrap();
+    kernel.load(Arc::new(CoreDependent)).unwrap();
+    let first = kernel
+        .require_service::<CommandRegistry>("commands")
+        .unwrap();
+    assert!(first.contains("core.ping"));
+    assert!(first.contains("test.dependent"));
+
+    kernel.unload("lorebook.core").unwrap();
+
+    assert!(!kernel.is_active("lorebook.core"));
+    assert!(!kernel.is_active("test.core-dependent"));
+    assert!(kernel.service_names().is_empty());
+    assert!(!first.contains("test.dependent"));
+
+    kernel.load(Arc::new(CorePlugin)).unwrap();
+
+    assert!(kernel.is_active("lorebook.core"));
+    assert!(kernel.is_active("test.core-dependent"));
+    let second = kernel
+        .require_service::<CommandRegistry>("commands")
+        .unwrap();
+    assert_eq!(
+        second.invoke("core.ping", json!({})).unwrap(),
+        json!({"pong": true})
+    );
+    assert_eq!(
+        second.invoke("test.dependent", json!({})).unwrap(),
+        json!({"dependent": true})
+    );
+}
+
+#[test]
+fn unloading_core_removes_services_and_commands() {
+    let kernel = Kernel::new();
+    kernel.load(Arc::new(CorePlugin)).unwrap();
+    kernel.load(Arc::new(CoreDependent)).unwrap();
+
+    kernel.unload("lorebook.core").unwrap();
+
+    assert!(matches!(
+        kernel.require_service::<CommandRegistry>("commands"),
+        Err(KernelError::MissingService { name: "commands" })
+    ));
+    assert!(!kernel.is_active("test.core-dependent"));
+}
+
+#[test]
+fn a_runtime_plugin_name_can_be_unloaded() {
+    let kernel = Kernel::new();
+    kernel.load(Arc::new(CorePlugin)).unwrap();
+    kernel.load(Arc::new(MathPlugin)).unwrap();
+
+    kernel.unload_name("test.math").unwrap();
+
+    assert!(!kernel.is_active("test.math"));
+    assert!(matches!(
+        kernel.unload_name("test.missing"),
+        Err(KernelError::UnknownPluginName(name)) if name == "test.missing"
+    ));
 }
 
 #[test]

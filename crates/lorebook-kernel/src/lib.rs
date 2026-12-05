@@ -56,6 +56,8 @@ pub enum KernelError {
     DuplicatePlugin(&'static str),
     #[error("no plugin named `{0}` is loaded")]
     UnknownPlugin(&'static str),
+    #[error("no plugin named `{0}` is loaded")]
+    UnknownPluginName(String),
     #[error("service `{name}` is already provided")]
     DuplicateService { name: &'static str },
     #[error("service `{name}` has a different type than requested (expected `{expected}`)")]
@@ -225,6 +227,19 @@ impl Kernel {
             state.plugins.remove(name);
         }
         self.reconcile()
+    }
+
+    /// Unload a plugin whose name is only known at runtime. The kernel stores
+    /// static keys internally, so this resolves the existing key first and
+    /// keeps the original `unload` contract unchanged.
+    pub fn unload_name(&self, name: &str) -> Result<(), KernelError> {
+        let key = lock_state(&self.state)
+            .plugins
+            .keys()
+            .find(|plugin| **plugin == name)
+            .copied()
+            .ok_or_else(|| KernelError::UnknownPluginName(name.to_owned()))?;
+        self.unload(key)
     }
 
     pub fn is_active(&self, name: &str) -> bool {
