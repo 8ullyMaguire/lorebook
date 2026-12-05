@@ -7,7 +7,7 @@
 //! need and a template language here would be a second, weaker one.
 
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -55,6 +55,17 @@ pub struct ProviderSpec {
     pub reason: Option<String>,
     #[serde(default)]
     pub search_url: Option<String>,
+    /// HTTP method for the request. GraphQL providers use POST.
+    #[serde(default = "default_method")]
+    pub method: String,
+    /// Raw request body template. `{query}`, `{key}` and `{limit}` are
+    /// substituted with JSON-escaped values, so a GraphQL variables object
+    /// stays valid JSON.
+    #[serde(default)]
+    pub body: Option<String>,
+    /// Request headers; values may contain `{key}` (sent raw, never URL-encoded).
+    #[serde(default)]
+    pub headers: BTreeMap<String, String>,
     #[serde(default)]
     pub cover_template: Option<String>,
     #[serde(default = "default_limit")]
@@ -67,6 +78,10 @@ pub struct ProviderSpec {
 
 fn default_limit() -> usize {
     5
+}
+
+fn default_method() -> String {
+    "GET".into()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -159,12 +174,23 @@ impl Registry {
             .search_url
             .as_deref()
             .ok_or_else(|| MetadataError::Response("no search URL".into()))?;
-        let url = render(template, query, api_key.unwrap_or(""), spec.limit);
-        let body: serde_json::Value = ureq::get(&url)
+        let key = api_key.unwrap_or("");
+        let url = render(template, query, key, spec.limit);
+        let mut request = ureq::request(&spec.method, &url)
             .set("User-Agent", "Lorebook/0.1 (metadata suggestions)")
-            .timeout(Duration::from_secs(15))
-            .call()
-            .map_err(|e| MetadataError::Http(e.to_string()))?
+            .timeout(Duration::from_secs(15));
+        for (name, value) in &spec.headers {
+            request = request.set(name, &render_raw(value, query, key, spec.limit));
+        }
+        let response = match &spec.body {
+            Some(body) => request
+                .send_string(&render_body(body, query, key, spec.limit))
+                .map_err(|e| MetadataError::Http(e.to_string()))?,
+            None => request
+                .call()
+                .map_err(|e| MetadataError::Http(e.to_string()))?,
+        };
+        let body: serde_json::Value = response
             .into_json()
             .map_err(|e| MetadataError::Response(e.to_string()))?;
         let suggestions = parse_response(spec, &body)?;
@@ -202,6 +228,28 @@ fn render(template: &str, query: &str, key: &str, limit: usize) -> String {
     template
         .replace("{query}", &encoded)
         .replace("{key}", key)
+        .replace("{limit}", &limit.to_string())
+}
+
+/// Raw substitution for headers and other non-URL text.
+fn render_raw(template: &str, query: &str, key: &str, limit: usize) -> String {
+    template
+        .replace("{query}", query.trim())
+        .replace("{key}", key)
+        .replace("{limit}", &limit.to_string())
+}
+
+/// Escape a value for insertion inside a JSON string, without the quotes.
+fn json_escape(value: &str) -> String {
+    let quoted = serde_json::to_string(value).expect("strings always serialize");
+    quoted[1..quoted.len() - 1].to_string()
+}
+
+/// Body substitution keeps a GraphQL variables object valid JSON.
+fn render_body(template: &str, query: &str, key: &str, limit: usize) -> String {
+    template
+        .replace("{query}", &json_escape(query.trim()))
+        .replace("{key}", &json_escape(key))
         .replace("{limit}", &limit.to_string())
 }
 
@@ -362,7 +410,7 @@ mod tests {
             .filter(|spec| !spec.enabled)
             .map(|spec| spec.id.as_str())
             .collect();
-        assert_eq!(disabled, vec!["hardcover", "dnb", "k10plus"]);
+        assert_eq!(disabled, vec!["dnb", "k10plus"]);
         for spec in registry.specs() {
             if !spec.enabled {
                 assert!(spec.reason.is_some(), "{} needs a reason", spec.id);
@@ -434,6 +482,50 @@ mod tests {
     }
 
     #[test]
+    fn hardcover_config_maps_graphql_search_hits() {
+        let registry = registry();
+        let spec = registry.spec("hardcover").unwrap();
+        assert!(spec.enabled);
+        assert_eq!(spec.method, "POST");
+        assert!(spec.body.is_some());
+        assert_eq!(
+            spec.headers.get("Authorization").map(String::as_str),
+            Some("Bearer {key}")
+        );
+        let body = serde_json::json!({
+            "data": {"search": {"results": {"hits": [{
+                "document": {
+                    "id": 7,
+                    "title": "Dune",
+                    "author_names": ["Frank Herbert"],
+                    "release_year": 1965,
+                    "isbns": ["9780441013593"],
+                    "image": {"url": "https://example.test/dune.jpg"},
+                    "genres": ["Science fiction"]
+                }
+            }]}}}
+        });
+        let suggestions = parse_response(spec, &body).unwrap();
+        assert_eq!(suggestions.len(), 1);
+        assert_eq!(suggestions[0].title, "Dune");
+        assert_eq!(suggestions[0].authors, vec!["Frank Herbert"]);
+        assert_eq!(suggestions[0].year, Some(1965));
+        assert_eq!(suggestions[0].isbn.as_deref(), Some("9780441013593"));
+        assert_eq!(suggestions[0].subjects, vec!["Science fiction"]);
+        assert_eq!(
+            suggestions[0].cover_url.as_deref(),
+            Some("https://example.test/dune.jpg")
+        );
+    }
+
+    #[test]
+    fn hardcover_without_a_key_is_refused_before_http() {
+        let registry = registry();
+        let error = registry.search("hardcover", "dune", None).unwrap_err();
+        assert!(matches!(error, MetadataError::MissingKey(_)));
+    }
+
+    #[test]
     fn asking_a_disabled_provider_says_why() {
         let registry = registry();
         let error = registry.search("dnb", "test", None).unwrap_err();
@@ -455,6 +547,97 @@ mod tests {
         let suggestions = registry.search("openlibrary", "dune", None).unwrap();
         assert!(!suggestions.is_empty());
         assert!(suggestions.iter().any(|s| s.title.contains("Dune")));
+    }
+
+    #[test]
+    fn a_graphql_provider_posts_the_query_and_maps_search_hits() {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = Vec::new();
+            let mut buffer = [0u8; 8192];
+            loop {
+                let n = stream.read(&mut buffer).unwrap();
+                if n == 0 {
+                    break;
+                }
+                request.extend_from_slice(&buffer[..n]);
+                let text = String::from_utf8_lossy(&request);
+                if let Some(head_end) = text.find("\r\n\r\n") {
+                    let length = text[..head_end]
+                        .lines()
+                        .find_map(|line| {
+                            line.to_ascii_lowercase()
+                                .strip_prefix("content-length:")
+                                .and_then(|value| value.trim().parse::<usize>().ok())
+                        })
+                        .unwrap_or(0);
+                    if request.len() >= head_end + 4 + length {
+                        break;
+                    }
+                }
+            }
+            let request = String::from_utf8_lossy(&request).into_owned();
+            let body = r#"{"data":{"search":{"results":{"hits":[{"document":{"id":7,"title":"Dune","author_names":["Frank Herbert"],"release_year":1965,"isbns":["9780441013593"],"image":{"url":"https://example.test/dune.jpg"},"genres":["Science fiction"]}}]}}}}"#;
+            let response = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            stream.write_all(response.as_bytes()).unwrap();
+            request
+        });
+        let body_template = r#"{"query":"query Search($query: String!, $perPage: Int!) { search(query: $query, query_type: \"Book\", per_page: $perPage) { results } }","variables":{"query":"{query}","perPage":{limit}}}"#;
+        let spec = serde_json::json!([{
+            "id": "fixture-graphql",
+            "name": "Fixture GraphQL",
+            "requiresKey": true,
+            "capabilities": {"covers": true, "subjects": true, "language": false, "freeText": true},
+            "enabled": true,
+            "method": "POST",
+            "searchUrl": format!("http://127.0.0.1:{port}/v1/graphql"),
+            "body": body_template,
+            "headers": {"Authorization": "Bearer {key}"},
+            "limit": 5,
+            "fields": {
+                "items": "data.search.results.hits",
+                "title": "document.title",
+                "authors": "document.author_names",
+                "year": "document.release_year",
+                "isbn": "document.isbns.0",
+                "subjects": "document.genres",
+                "coverKey": "document.image.url",
+                "id": "document.id"
+            },
+            "coverTemplate": "{value}"
+        }]);
+        let registry = Registry::from_json(&serde_json::to_string(&spec).unwrap()).unwrap();
+        let suggestions = registry
+            .search("fixture-graphql", "dune", Some("test-key"))
+            .unwrap();
+        assert_eq!(suggestions.len(), 1);
+        assert_eq!(suggestions[0].title, "Dune");
+        assert_eq!(suggestions[0].authors, vec!["Frank Herbert"]);
+        assert_eq!(suggestions[0].year, Some(1965));
+        assert_eq!(suggestions[0].isbn.as_deref(), Some("9780441013593"));
+        assert_eq!(
+            suggestions[0].cover_url.as_deref(),
+            Some("https://example.test/dune.jpg")
+        );
+        let request = server.join().unwrap();
+        assert!(request.starts_with("POST /v1/graphql "), "{request}");
+        assert!(
+            request
+                .to_lowercase()
+                .contains("authorization: bearer test-key"),
+            "{request}"
+        );
+        assert!(
+            request.contains("dune"),
+            "query missing from body: {request}"
+        );
     }
 
     #[test]

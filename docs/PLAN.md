@@ -36,12 +36,12 @@ tree, not intentions.
 
 - Branch `m3-2-dedupe`. The R1.2 extraction slice is committed with this plan
   update (2026-12-05).
-- **265 tests pass** (`cargo test --workspace`): 265 passed, 0 failed, 2
+- **268 tests pass** (`cargo test --workspace`): 268 passed, 0 failed, 2
   ignored (the 10k performance gate and one metadata-network test). By
   binary: app 3; builtins 6; calibre unit 21 + composite 2 + fts 1 + interop
   30 + matches_calibre 3 + meta_view 12 + reading 2 + schema 3 + search 9;
   CLI 4; core 8; extract 12; kernel 12; library plugin 1 unit + 31
-  integration; metadata 7; OPDS 3; parse 9; profile 7; scan 22 unit + 33
+  integration; metadata 10; OPDS 3; parse 9; profile 7; scan 22 unit + 33
   integration; scan plugin 9; template 8; WASM 7.
 - `cargo clippy --workspace --all-targets` is warning-free; `svelte-check` is
   clean and the UI production build succeeds.
@@ -598,13 +598,15 @@ language, free text), enabled + reason, search URL, cover template, limit,
 minimum interval and JSON field paths. Adding a provider is a data edit; there
 is no match arm for a provider anywhere.
 
-**The generic JSON adapter** supports the dot-path subset (`volumeInfo.title`,
+**The generic adapter** supports the dot-path subset (`volumeInfo.title`,
 `industryIdentifiers.0.identifier`, arrays flattened) and maps title, authors,
-year, ISBN, language, subjects, id and cover. Open Library, Google Books (key)
-and the Library of Congress are live and enabled; Google Books refuses before
-HTTP without a key. Hardcover, DNB and K10plus stay in the registry disabled
-with their real reason (GraphQL POST; SRU/XML), so the menu is data and a
-missing provider is explainable rather than invisible.
+year, ISBN, language, subjects, id and cover. A spec also carries the HTTP
+method, an optional request-body template and headers; body values are
+JSON-escaped, so a GraphQL variables object stays valid JSON. Open Library,
+Google Books (key), the Library of Congress and Hardcover (key) are live and
+enabled; Google Books and Hardcover refuse before HTTP without a key. DNB and
+K10plus stay in the registry disabled with their real SRU/XML reason, so the
+menu is data and a missing provider is explainable rather than invisible.
 
 **Search and caching:** `metadata.providers` lists the registry;
 `metadata.search` asks one provider, with a per-provider minimum interval and a
@@ -612,11 +614,12 @@ five-minute in-process cache keyed by (provider, normalised query). Keys are
 never cached. The UI has a provider picker, a search prompt and suggestions
 that pre-fill the edit form (title, authors, subjects as tags, language, ISBN).
 
-**Verification:** 7 metadata tests (six-provider registry, disabled reasons,
-Open Library and Google Books fixture mapping, encoding, missing key); a live
-`--ignored` Open Library search for "dune" returns suggestions. Full suite 186;
-clippy clean; svelte-check 0/0; UI build ok. Mutation: disabling the
-`enabled` check makes the disabled-provider test fail, then restored.
+**Verification:** 10 metadata tests (six-provider registry, disabled reasons,
+Open Library, Google Books and Hardcover fixture mapping, GraphQL POST
+transport and headers, encoding, missing keys); a live `--ignored` Open Library
+search for "dune" returns suggestions. Full suite 268; clippy clean;
+svelte-check 0/0; UI build ok. Mutation: forcing the GraphQL request to GET
+fails the transport assertions; restored.
 
 **Per-field suggestions (2026-12-05).** `metadata.apply {book, suggestion,
 fields}` applies only the fields the user picked. A selected title, author list
@@ -633,7 +636,18 @@ unknown field sets are refused. Workspace 265 passed, clippy clean,
 svelte-check 0/0, UI build ok. Mutation applies every field regardless of the
 selection and the `Old Author` assertion fails; restored.
 
-**Still open:** XML (DNB/K10plus) and GraphQL (Hardcover) adapters.
+**GraphQL transport (2026-12-05).** `ProviderSpec` gained `method`, `body` and
+`headers`. `a_graphql_provider_posts_the_query_and_maps_search_hits` runs a
+local HTTP server, asserts the request is `POST`, carries
+`Authorization: Bearer test-key` and a body containing the query, and maps a
+Typesense `hits` fixture into a suggestion. Hardcover is enabled against
+`https://api.hardcover.app/v1/graphql` with
+`data.search.results.hits` / `document.*` paths; without a key it returns
+`MissingKey` before any request. Proof: `cargo test -p lorebook-metadata` → 10
+passed, 1 ignored. Mutation: sending GET instead of the configured method fails
+the request assertions; restored.
+
+**Still open:** SRU/XML adapters for DNB and K10plus.
 
 ---
 

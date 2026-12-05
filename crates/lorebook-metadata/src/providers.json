@@ -3,7 +3,12 @@
     "id": "openlibrary",
     "name": "Open Library",
     "requiresKey": false,
-    "capabilities": {"covers": true, "subjects": true, "language": true, "freeText": true},
+    "capabilities": {
+      "covers": true,
+      "subjects": true,
+      "language": true,
+      "freeText": true
+    },
     "enabled": true,
     "searchUrl": "https://openlibrary.org/search.json?q={query}&limit={limit}&fields=key,title,author_name,first_publish_year,isbn,cover_i,language,subject",
     "coverTemplate": "https://covers.openlibrary.org/b/id/{value}-M.jpg",
@@ -25,7 +30,12 @@
     "id": "googlebooks",
     "name": "Google Books",
     "requiresKey": true,
-    "capabilities": {"covers": true, "subjects": true, "language": true, "freeText": true},
+    "capabilities": {
+      "covers": true,
+      "subjects": true,
+      "language": true,
+      "freeText": true
+    },
     "enabled": true,
     "searchUrl": "https://www.googleapis.com/books/v1/volumes?q={query}&maxResults={limit}&key={key}",
     "coverTemplate": "{value}",
@@ -47,17 +57,43 @@
     "id": "hardcover",
     "name": "Hardcover",
     "requiresKey": true,
-    "capabilities": {"covers": true, "subjects": true, "language": true, "freeText": true},
-    "enabled": false,
-    "reason": "Hardcover is a GraphQL POST endpoint; the generic GET adapter cannot query it yet",
+    "capabilities": {
+      "covers": true,
+      "subjects": true,
+      "language": true,
+      "freeText": true
+    },
+    "enabled": true,
     "limit": 5,
-    "minIntervalMs": 1000
+    "minIntervalMs": 1000,
+    "method": "POST",
+    "searchUrl": "https://api.hardcover.app/v1/graphql",
+    "body": "{\"query\":\"query Search($query: String!, $perPage: Int!) { search(query: $query, query_type: \\\"Book\\\", per_page: $perPage) { results } }\",\"variables\":{\"query\":\"{query}\",\"perPage\":{limit}}}",
+    "headers": {
+      "Authorization": "Bearer {key}"
+    },
+    "coverTemplate": "{value}",
+    "fields": {
+      "items": "data.search.results.hits",
+      "title": "document.title",
+      "authors": "document.author_names",
+      "year": "document.release_year",
+      "isbn": "document.isbns.0",
+      "subjects": "document.genres",
+      "coverKey": "document.image.url",
+      "id": "document.id"
+    }
   },
   {
     "id": "dnb",
     "name": "Deutsche Nationalbibliothek",
     "requiresKey": false,
-    "capabilities": {"covers": false, "subjects": true, "language": true, "freeText": true},
+    "capabilities": {
+      "covers": false,
+      "subjects": true,
+      "language": true,
+      "freeText": true
+    },
     "enabled": false,
     "reason": "DNB serves SRU/XML; this registry only parses JSON until an XML adapter lands",
     "limit": 5,
@@ -67,7 +103,12 @@
     "id": "k10plus",
     "name": "K10plus",
     "requiresKey": false,
-    "capabilities": {"covers": false, "subjects": true, "language": true, "freeText": true},
+    "capabilities": {
+      "covers": false,
+      "subjects": true,
+      "language": true,
+      "freeText": true
+    },
     "enabled": false,
     "reason": "K10plus serves SRU/XML; this registry only parses JSON until an XML adapter lands",
     "limit": 5,
@@ -77,7 +118,12 @@
     "id": "loc",
     "name": "Library of Congress",
     "requiresKey": false,
-    "capabilities": {"covers": false, "subjects": true, "language": true, "freeText": true},
+    "capabilities": {
+      "covers": false,
+      "subjects": true,
+      "language": true,
+      "freeText": true
+    },
     "enabled": true,
     "searchUrl": "https://www.loc.gov/books/?q={query}&fo=json&c={limit}",
     "limit": 5,

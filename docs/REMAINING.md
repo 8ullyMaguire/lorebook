@@ -47,10 +47,11 @@ direction and stage definitions; `docs/PLAN.md` owns the detail and evidence;
       goes red.
 - [ ] **Metadata providers.** Partial: data-driven registry, capability flags,
       keys, rate limits, five-minute cache, Open Library/Google Books/LOC live;
-      Hardcover/DNB/K10plus registered disabled with reasons. **Per-field
-      apply** is done (`metadata.apply`: title/authors/tags/language/isbn, with
-      tags merged and ISBN replaced). **Still open:** XML and GraphQL adapters.
-      Metadata 7 tests; library apply test 1; full suite 265.
+      Hardcover (GraphQL POST, key) live; DNB/K10plus registered disabled with
+      their SRU/XML reason. **Per-field apply** is done (`metadata.apply`:
+      title/authors/tags/language/isbn, with tags merged and ISBN replaced).
+      **Still open:** XML adapters for DNB/K10plus. Metadata 10 tests; library
+      apply test 1; full suite 268.
 - [x] **Library modes.** Recent list, a real Calibre v27→v28 upgrade gate
       (interop 15/15), several libraries open with
       `library.switch`/`library.open_list`, and Windows/UNC path tests are
