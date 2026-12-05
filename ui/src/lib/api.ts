@@ -271,6 +271,10 @@ export function exportProfile(path: string): Promise<null> {
   return invoke<null>('export_profile', { path });
 }
 
+export function reorderProfileViews(names: string[]): Promise<null> {
+  return invoke<null>('reorder_profile_views', { names });
+}
+
 export function saveProfileView(
   name: string,
   query: string,

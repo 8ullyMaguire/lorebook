@@ -572,6 +572,15 @@ impl LibraryService {
         .map_err(|e| LibraryError::Calibre(lorebook_calibre::CalibreError::Invalid(e.to_string())))
     }
 
+    pub fn reorder_views(&self, names: &[String]) -> Result<(), LibraryError> {
+        let path = self.path()?.ok_or(LibraryError::NoLibrary)?;
+        lorebook_profile::reorder_views(
+            &lorebook_profile::library_profile_path(Path::new(&path)),
+            names,
+        )
+        .map_err(|e| LibraryError::Calibre(lorebook_calibre::CalibreError::Invalid(e.to_string())))
+    }
+
     pub fn reading_states(
         &self,
         book_ids: &[i64],
@@ -1360,6 +1369,32 @@ impl Plugin for LibraryPlugin {
                         extra: Default::default(),
                     };
                     library.save_view(&view).map_err(command_error)?;
+                    Ok(Value::Null)
+                }
+            },
+        )?;
+
+        register(
+            ctx,
+            CommandSpec::new(
+                "profile.reorder_views",
+                "Reorder saved views in the library profile",
+            )
+            .arg("names", true),
+            {
+                let library = library.clone();
+                move |invocation| {
+                    let names: Vec<String> = invocation
+                        .args
+                        .get("names")
+                        .cloned()
+                        .ok_or_else(|| CommandError::InvalidArgs("names is required".into()))
+                        .and_then(|value| {
+                            serde_json::from_value(value).map_err(|e| {
+                                CommandError::InvalidArgs(format!("names must be strings: {e}"))
+                            })
+                        })?;
+                    library.reorder_views(&names).map_err(command_error)?;
                     Ok(Value::Null)
                 }
             },

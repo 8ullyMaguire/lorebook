@@ -243,3 +243,46 @@ theme = "sepia"
     assert_eq!(profile.views[0].query, "tag:reading and rating:>=8");
     assert_eq!(profile.views[0].group_by.as_deref(), Some("authors"));
 }
+
+#[test]
+fn views_can_be_reordered_without_touching_other_sections() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("Library/.lorebook/profile.toml");
+    write(
+        &path,
+        r#"
+[ui]
+theme = "nord"
+
+[[views]]
+name = "A"
+query = "tag:a"
+
+[[views]]
+name = "B"
+query = "tag:b"
+
+[[views]]
+name = "C"
+query = "tag:c"
+"#,
+    );
+    lorebook_profile::reorder_views(&path, &["C".into(), "A".into(), "B".into()]).unwrap();
+    let text = fs::read_to_string(&path).unwrap();
+    let root: toml::Value = toml::from_str(&text).unwrap();
+    let names: Vec<&str> = root["views"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|view| view["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, vec!["C", "A", "B"]);
+    assert_eq!(root["ui"]["theme"].as_str(), Some("nord"));
+
+    let before = fs::read_to_string(&path).unwrap();
+    assert!(
+        lorebook_profile::reorder_views(&path, &["C".into(), "missing".into(), "A".into()])
+            .is_err()
+    );
+    assert_eq!(fs::read_to_string(&path).unwrap(), before);
+}

@@ -260,6 +260,53 @@ pub fn save_view(path: &Path, view: &View) -> Result<(), ProfileError> {
     std::fs::write(path, text).map_err(|e| ProfileError::Write(format!("{}: {e}", path.display())))
 }
 
+/// Reorder the `[[views]]` array in `path` without touching any other
+/// section. The order must name every view exactly once; an unknown or missing
+/// name is refused before the file is written.
+pub fn reorder_views(path: &Path, names: &[String]) -> Result<(), ProfileError> {
+    let text = std::fs::read_to_string(path)
+        .map_err(|e| ProfileError::Read(format!("{}: {e}", path.display())))?;
+    let mut root = toml::from_str::<toml::Value>(&text)
+        .map_err(|e| ProfileError::Parse(format!("{}: {e}", path.display())))?;
+    let views = root
+        .as_table_mut()
+        .and_then(|table| table.get_mut("views"))
+        .and_then(toml::Value::as_array_mut)
+        .ok_or_else(|| ProfileError::Parse(format!("{}: views is not an array", path.display())))?;
+    if views.len() != names.len() {
+        return Err(ProfileError::Parse(format!(
+            "{}: order must name all {} views",
+            path.display(),
+            views.len()
+        )));
+    }
+    let mut by_name = BTreeMap::new();
+    for view in views.iter() {
+        let name = view
+            .get("name")
+            .and_then(toml::Value::as_str)
+            .ok_or_else(|| ProfileError::Parse(format!("{}: view has no name", path.display())))?
+            .to_string();
+        if by_name.insert(name.clone(), view.clone()).is_some() {
+            return Err(ProfileError::Parse(format!(
+                "{}: duplicate view {name:?}",
+                path.display()
+            )));
+        }
+    }
+    let mut reordered = Vec::with_capacity(views.len());
+    for name in names {
+        let view = by_name.remove(name).ok_or_else(|| {
+            ProfileError::Parse(format!("{}: unknown view {name:?}", path.display()))
+        })?;
+        reordered.push(view);
+    }
+    *views = reordered;
+    let text = toml::to_string_pretty(&root)
+        .map_err(|e| ProfileError::Write(format!("{}: {e}", path.display())))?;
+    std::fs::write(path, text).map_err(|e| ProfileError::Write(format!("{}: {e}", path.display())))
+}
+
 /// Write a profile to `path`, creating its parent directory.
 pub fn export(profile: &Profile, path: &Path) -> Result<(), ProfileError> {
     let text = toml::to_string_pretty(profile).map_err(|e| ProfileError::Write(e.to_string()))?;

@@ -412,6 +412,19 @@ fn save_profile_view(
     )
 }
 
+/// Reorder saved views in the library profile.
+#[tauri::command]
+fn reorder_profile_views(
+    names: Vec<String>,
+    state: State<AppState>,
+) -> IpcResult<serde_json::Value> {
+    invoke(
+        &state,
+        "profile.reorder_views",
+        serde_json::json!({ "names": names }),
+    )
+}
+
 /// Write the merged profile as TOML.
 #[tauri::command]
 fn export_profile(path: String, state: State<AppState>) -> IpcResult<serde_json::Value> {
@@ -818,6 +831,7 @@ pub fn run() {
             load_profile,
             export_profile,
             save_profile_view,
+            reorder_profile_views,
             recent_libraries,
             metadata_providers,
             metadata_search,

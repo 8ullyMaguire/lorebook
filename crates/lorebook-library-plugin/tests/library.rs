@@ -1952,3 +1952,38 @@ fn column_set_format_is_a_kernel_command() {
     assert!(matches!(wrong, Err(CommandError::Handler(_))));
     assert!(wrong.unwrap_err().to_string().contains("not int or float"));
 }
+
+#[test]
+fn profile_reorder_views_is_a_kernel_command() {
+    let kernel = kernel_with_library();
+    let commands = kernel
+        .require_service::<CommandRegistry>("commands")
+        .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("Views Library");
+    commands
+        .invoke("library.create", json!({"path": path.to_string_lossy()}))
+        .unwrap();
+    for name in ["A", "B"] {
+        commands
+            .invoke(
+                "profile.save_view",
+                json!({"name": name, "query": format!("tag:{}", name.to_lowercase())}),
+            )
+            .unwrap();
+    }
+    commands
+        .invoke("profile.reorder_views", json!({"names": ["B", "A"]}))
+        .unwrap();
+    let loaded = commands.invoke("profile.load", json!({})).unwrap();
+    let names: Vec<&str> = loaded["views"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|view| view["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, vec!["B", "A"]);
+
+    let unknown = commands.invoke("profile.reorder_views", json!({"names": ["B", "missing"]}));
+    assert!(matches!(unknown, Err(CommandError::Handler(_))));
+}

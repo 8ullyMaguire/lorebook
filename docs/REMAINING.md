@@ -1,6 +1,6 @@
 # Lorebook — what is left
 
-**As of 2026-12-05.** Branch `m3-2-dedupe`, 274 workspace tests pass, clippy
+**As of 2026-12-05.** Branch `m3-2-dedupe`, 276 workspace tests pass, clippy
 clean, `svelte-check` clean, UI build succeeds. R0 is complete except the live
 webview gate. R1 is complete except signed distribution, which is blocked on a
 signing key; R2 is active.
@@ -104,8 +104,8 @@ direction and stage definitions; `docs/PLAN.md` owns the detail and evidence;
       per-column formatting. **Partial:** create/delete/reorder/hide/rename,
       composite template editing (`column.set_template`) and **date/number
       display formats** (`column.set_format`, applied in the table and detail
-      pane) are done; datatype changes, built-in display templates and
-      drag-to-reorder are open.
+      pane), and **drag-to-reorder** (`column.arrange`) are done; datatype
+      changes and built-in display templates are open.
 
 ## R3 — Configurable surface
 
@@ -115,14 +115,15 @@ direction and stage definitions; `docs/PLAN.md` owns the detail and evidence;
       exportable, documented precedence). Profiles load/merge/export; the
       Ctrl/Cmd+K palette runs any command with dynamic args; single-key and
       one-second chord dispatch work.
-- [ ] User-defined views and layouts: query, columns, sort, grouping, pane
-      layout, density; themes. **Partial:** profile views carry query/columns/
-      sort/groupBy, **apply sort, group headers and base-column selection**,
-      act as chips, **the view editor saves the current view through
-      `profile.save_view`**, **custom columns render in the table** via
-      `library.custom_values_page`, **theme/density apply from the profile**,
-      and **pane side/width are profile data** (`ui.paneLayout`,
-      `ui.paneWidth`); drag-to-reorder is open.
+- [x] User-defined views and layouts: query, columns, sort, grouping, pane
+      layout, density; themes. Profile views carry query/columns/sort/groupBy,
+      apply sort, group headers and base-column selection, act as chips, and
+      save through `profile.save_view`. **Drag-reorder** calls
+      `profile.reorder_views` (order validated, other profile sections kept).
+      Custom columns render in the table via `library.custom_values_page`;
+      theme/density and pane side/width come from the profile. The command and
+      profile write are tested; the drag gesture is build-verified only under
+      the WebKitGTK gate.
 - [x] CLI/JSON surface: `lorebook query`, `scan`, `import`, `export`
       (`crates/lorebook-cli`, 2 tests).
 - [x] Command history and macros. Persistent history (`core.history`,

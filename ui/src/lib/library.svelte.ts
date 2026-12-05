@@ -46,6 +46,21 @@ class LibraryStore {
     }
   }
 
+  async reorderViews(names: string[]): Promise<boolean> {
+    this.loading = true;
+    this.error = null;
+    try {
+      await api.reorderProfileViews(names);
+      await this.loadProfile();
+      return true;
+    } catch (e) {
+      this.fail(e);
+      return false;
+    } finally {
+      this.loading = false;
+    }
+  }
+
   async open(path: string, readOnly = false) {
     this.loading = true;
     this.error = null;

@@ -36,12 +36,12 @@ tree, not intentions.
 
 - Branch `m3-2-dedupe`. The R1.2 extraction slice is committed with this plan
   update (2026-12-05).
-- **274 tests pass** (`cargo test --workspace`): 274 passed, 0 failed, 3
+- **276 tests pass** (`cargo test --workspace`): 276 passed, 0 failed, 3
   ignored (the 10k performance gate and two metadata-network tests). By
   binary: app 3; builtins 6; calibre unit 21 + composite 3 + fts 1 + interop
   31 + matches_calibre 3 + meta_view 12 + reading 2 + schema 3 + search 9;
-  CLI 4; core 8; extract 12; kernel 12; library plugin 1 unit + 32
-  integration; metadata 12; OPDS 3; parse 9; profile 7; scan 22 unit + 33
+  CLI 4; core 8; extract 12; kernel 12; library plugin 1 unit + 33
+  integration; metadata 12; OPDS 3; parse 9; profile 8; scan 22 unit + 33
   integration; scan plugin 9; template 9; WASM 7.
 - `cargo clippy --workspace --all-targets` is warning-free; `svelte-check` is
   clean and the UI production build succeeds.
@@ -1826,6 +1826,24 @@ passed: `@Herbert` runs the saved query, `search:title:dune` finds 2, missing
 disables the `@` branch and the first count assertion fails.
 
 **Still open:** Calibre's explicit date-range syntax beyond `date()` compares.
+
+## R3.6 — Drag to reorder views and columns (DONE 2026-12-05)
+
+A saved view can be dragged onto another chip to take its place. The browser
+sends the new order to `profile.reorder_views`, which validates that the order
+names every view exactly once, rebuilds only the `[[views]]` array, and leaves
+`[ui]` and every other section untouched. An unknown, missing or duplicate
+name is refused before the file is written.
+
+Custom columns use the existing `column.arrange` command: dragging a column
+onto another rewrites positions and hidden flags. Move-left/move-right buttons
+remain for keyboard use.
+
+Proof: `cargo test -p lorebook-profile views_can_be` and
+`cargo test -p lorebook-library-plugin profile_reorder_views` pass. Reversing
+the rebuilt array fails the profile test. UI drag handlers are build-verified
+(`svelte-check` 0/0, Vite build exit 0); the Hyprland/WebKitGTK gate still
+prevents a click-through check.
 
 ## R3.5 — Command history (PARTIAL 2026-12-05)
 

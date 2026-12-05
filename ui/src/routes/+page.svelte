@@ -26,6 +26,8 @@
   let mergePreview = $state<MergePreview | null>(null);
   let customValues = $state<Record<string, unknown>>({});
   let columnsOpen = $state(false);
+  let draggedColumn = $state<string | null>(null);
+  let draggedView = $state<string | null>(null);
   let chainsOpen = $state(false);
   let chains = $state<api.SavedChain[]>([]);
   let chainName = $state('');
@@ -914,6 +916,35 @@
     );
   }
 
+  async function dropColumn(target: string) {
+    const from = draggedColumn;
+    draggedColumn = null;
+    if (!from || from === target) return;
+    const list = [...library.columns];
+    const fromAt = list.findIndex((column) => column.label === from);
+    const toAt = list.findIndex((column) => column.label === target);
+    if (fromAt < 0 || toAt < 0) return;
+    const [moved] = list.splice(fromAt, 1);
+    list.splice(toAt, 0, moved);
+    await library.arrangeColumns(
+      list.map((column, index) => ({ label: column.label, position: index + 1, hidden: column.hidden }))
+    );
+  }
+
+  async function dropView(target: string) {
+    const from = draggedView;
+    draggedView = null;
+    if (!from || from === target || !library.profile) return;
+    const names = library.profile.views.map((view) => view.name);
+    const fromAt = names.indexOf(from);
+    if (fromAt < 0) return;
+    names.splice(fromAt, 1);
+    const toAt = names.indexOf(target);
+    if (toAt < 0) return;
+    names.splice(toAt, 0, from);
+    await library.reorderViews(names);
+  }
+
   async function toggleColumnHidden(column: api.CustomColumn) {
     await library.arrangeColumns(
       library.columns.map((other) => ({
@@ -1344,7 +1375,15 @@
       <section class="column-manager">
         <div class="inbox-head"><h2>Custom columns</h2></div>
         {#each library.columns as column (column.id)}
-          <p class="meta">
+          <p
+            class="meta"
+            draggable={!library.readOnly}
+            ondragstart={() => (draggedColumn = column.label)}
+            ondragover={(event) => {
+              if (!library.readOnly) event.preventDefault();
+            }}
+            ondrop={() => dropColumn(column.label)}
+          >
             <strong>{column.name}</strong> ({column.label}, {column.datatype}{column.isMultiple ? ', multiple' : ''})
             {#if column.hidden}<span class="badge">hidden</span>{/if}
             {#if !library.readOnly}
@@ -1581,7 +1620,15 @@
         {#if library.profile && library.profile.views.length > 0}
           <div class="saved profile-views">
             {#each library.profile.views as view (view.name)}
-              <button class="chip" onclick={() => applyView(view)} title={view.query}>
+              <button
+                class="chip"
+                draggable="true"
+                ondragstart={() => (draggedView = view.name)}
+                ondragover={(event) => event.preventDefault()}
+                ondrop={() => dropView(view.name)}
+                onclick={() => applyView(view)}
+                title={view.query}
+              >
                 {view.name}
               </button>
             {/each}
