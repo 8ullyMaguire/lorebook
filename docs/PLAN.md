@@ -36,12 +36,12 @@ tree, not intentions.
 
 - Branch `m3-2-dedupe`. The R1.2 extraction slice is committed with this plan
   update (2026-12-05).
-- **268 tests pass** (`cargo test --workspace`): 268 passed, 0 failed, 2
-  ignored (the 10k performance gate and one metadata-network test). By
+- **270 tests pass** (`cargo test --workspace`): 270 passed, 0 failed, 3
+  ignored (the 10k performance gate and two metadata-network tests). By
   binary: app 3; builtins 6; calibre unit 21 + composite 2 + fts 1 + interop
   30 + matches_calibre 3 + meta_view 12 + reading 2 + schema 3 + search 9;
   CLI 4; core 8; extract 12; kernel 12; library plugin 1 unit + 31
-  integration; metadata 10; OPDS 3; parse 9; profile 7; scan 22 unit + 33
+  integration; metadata 12; OPDS 3; parse 9; profile 7; scan 22 unit + 33
   integration; scan plugin 9; template 8; WASM 7.
 - `cargo clippy --workspace --all-targets` is warning-free; `svelte-check` is
   clean and the UI production build succeeds.
@@ -603,10 +603,12 @@ is no match arm for a provider anywhere.
 year, ISBN, language, subjects, id and cover. A spec also carries the HTTP
 method, an optional request-body template and headers; body values are
 JSON-escaped, so a GraphQL variables object stays valid JSON. Open Library,
-Google Books (key), the Library of Congress and Hardcover (key) are live and
-enabled; Google Books and Hardcover refuse before HTTP without a key. DNB and
-K10plus stay in the registry disabled with their real SRU/XML reason, so the
-menu is data and a missing provider is explainable rather than invisible.
+Google Books (key), the Library of Congress, Hardcover (key), DNB and K10plus
+are live and enabled; Google Books and Hardcover refuse before HTTP without a
+key. DNB and K10plus answer SRU with Dublin Core XML, parsed by the same
+data-driven field paths (element local names such as `dc:title`) and normalised
+into the common suggestion (author roles stripped, ISBN hyphens removed, year
+read from the first four-digit run).
 
 **Search and caching:** `metadata.providers` lists the registry;
 `metadata.search` asks one provider, with a per-provider minimum interval and a
@@ -614,12 +616,13 @@ five-minute in-process cache keyed by (provider, normalised query). Keys are
 never cached. The UI has a provider picker, a search prompt and suggestions
 that pre-fill the edit form (title, authors, subjects as tags, language, ISBN).
 
-**Verification:** 10 metadata tests (six-provider registry, disabled reasons,
-Open Library, Google Books and Hardcover fixture mapping, GraphQL POST
-transport and headers, encoding, missing keys); a live `--ignored` Open Library
-search for "dune" returns suggestions. Full suite 268; clippy clean;
-svelte-check 0/0; UI build ok. Mutation: forcing the GraphQL request to GET
-fails the transport assertions; restored.
+**Verification:** 12 metadata tests (six-provider registry, disabled-reason
+fixture, Open Library, Google Books, Hardcover and Dublin Core fixture mapping,
+GraphQL POST transport and headers, encoding, missing keys); two live
+`--ignored` probes search Open Library and both SRU providers for "dune".
+Full suite 270; clippy clean; svelte-check 0/0; UI build ok. Mutation: forcing
+the GraphQL request to GET fails the transport assertion; routing XML through
+the JSON parser fails the Dublin Core test; both restored.
 
 **Per-field suggestions (2026-12-05).** `metadata.apply {book, suggestion,
 fields}` applies only the fields the user picked. A selected title, author list
@@ -647,7 +650,17 @@ Typesense `hits` fixture into a suggestion. Hardcover is enabled against
 passed, 1 ignored. Mutation: sending GET instead of the configured method fails
 the request assertions; restored.
 
-**Still open:** SRU/XML adapters for DNB and K10plus.
+**SRU/XML adapters (2026-12-05).** `ProviderSpec.format = "xml"` dispatches to
+a Dublin Core parser. The same `fields` map names elements by local name
+(`dc:title`, `dc:creator`), so the providers stay data. `parse_body` picks the
+parser; `search` reads the response as text instead of forcing JSON. DNB uses
+`recordSchema=oai_dc`, K10plus `recordSchema=dc`; both are enabled. Proof:
+`cargo test -p lorebook-metadata` → 12 passed, 2 ignored; the live probe
+returned five suggestions from each. Mutation: routing XML to the JSON parser
+fails with `expected value at line 1 column 1`; restored.
+
+**All six providers are enabled.** DISABLED remains a supported state, tested
+with a fixture spec, so a future provider can ship before its adapter.
 
 ---
 

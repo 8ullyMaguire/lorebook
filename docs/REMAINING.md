@@ -45,13 +45,12 @@ direction and stage definitions; `docs/PLAN.md` owns the detail and evidence;
       Done 2026-12-05: library plugin 15 tests; full suite 178;
       `calibredb show_metadata` reads the values; composite-refusal mutation
       goes red.
-- [ ] **Metadata providers.** Partial: data-driven registry, capability flags,
-      keys, rate limits, five-minute cache, Open Library/Google Books/LOC live;
-      Hardcover (GraphQL POST, key) live; DNB/K10plus registered disabled with
-      their SRU/XML reason. **Per-field apply** is done (`metadata.apply`:
+- [x] **Metadata providers.** Done 2026-12-05: data-driven registry,
+      capability flags, keys, rate limits, five-minute cache; Open Library,
+      Google Books, LOC, Hardcover (GraphQL POST) and DNB/K10plus (SRU XML) all
+      enabled. **Per-field apply** is done (`metadata.apply`:
       title/authors/tags/language/isbn, with tags merged and ISBN replaced).
-      **Still open:** XML adapters for DNB/K10plus. Metadata 10 tests; library
-      apply test 1; full suite 268.
+      Metadata 12 tests; library apply test 1; full suite 270.
 - [x] **Library modes.** Recent list, a real Calibre v27→v28 upgrade gate
       (interop 15/15), several libraries open with
       `library.switch`/`library.open_list`, and Windows/UNC path tests are

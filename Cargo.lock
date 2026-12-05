@@ -2279,6 +2279,7 @@ dependencies = [
 name = "lorebook-metadata"
 version = "0.1.0"
 dependencies = [
+ "roxmltree",
  "serde",
  "serde_json",
  "thiserror 2.0.21",

@@ -31,8 +31,9 @@ fanfiction-first manager. The fanfiction column set is a preset. See
 decisions recorded in §7.
 
 **M1-M3 backend, the plugin kernel, and the library and scan plugins are built.**
-268 tests pass. **R0 is complete except the live webview gate**; **R1 is
-active** and its read-only-library and extraction slices are done. The custody
+270 tests pass. **R0 is complete except the live webview gate**; **R1 is
+complete except signed distribution**, which waits on a signing key. Its
+read-only-library and extraction slices are done. The custody
 wire runs from a
 folder through embedded metadata (with the filename as fallback) and dedupe
 into the inbox, a managed
@@ -99,12 +100,12 @@ Verified:
 
 | claim | measured |
 |---|---|
-| 117 cargo tests (audit) | **117 passed, 0 failed, 0 ignored** on 2026-10-04; **268 passed** on 2026-12-05 after the plugin kernel, library/scan plugins, parser wiring, dedupe-to-inbox, import, read-only, extraction and editor work |
+| 117 cargo tests (audit) | **117 passed, 0 failed, 0 ignored** on 2026-10-04; **270 passed** on 2026-12-05 after the plugin kernel, library/scan plugins, parser wiring, dedupe-to-inbox, import, read-only, extraction and editor work |
 | clippy clean | `cargo clippy --workspace --all-targets`, no output |
 | tree clean | 0 modified |
 
 The 6.8 GB this repo appeared to occupy is **not** source: `.git` is 956 KB and `target/` is
-6.5 GB of build cache. Current source is **30,633 lines across 54 `.rs` files** in 16 crates plus the Tauri shell
+6.5 GB of build cache. Current source is **30,901 lines across 54 `.rs` files** in 16 crates plus the Tauri shell
 (`lorebook-builtins`, `lorebook-calibre`, `lorebook-cli`, `lorebook-core`, `lorebook-extract`,
 `lorebook-interop-check`, `lorebook-kernel`, `lorebook-library-plugin`, `lorebook-metadata`,
 `lorebook-opds`, `lorebook-parse`, `lorebook-profile`, `lorebook-scan`, `lorebook-scan-plugin`,
@@ -175,7 +176,7 @@ Done:
   "through" would be to drop a file the user still has. The loser keeps its own
   path, hash, kind and state when it does move.
 
-Verified: 268 cargo tests, clippy clean across the workspace, and the 11-check
+Verified: 270 cargo tests, clippy clean across the workspace, and the 11-check
 real-Calibre interop suite still passes.
 
 **The bug that was hiding under two broken tests.** `calibre_schema.sql` never
@@ -242,7 +243,7 @@ fixtures/                  a real Calibre 9.15 metadata.db, used by the tests
 
 ```sh
 cargo build
-cargo test          # 268 tests, no external dependencies needed
+cargo test          # 270 tests, no external dependencies needed
 ```
 
 The end-to-end interop test needs `calibre` on `PATH` and exits 77 (skip)

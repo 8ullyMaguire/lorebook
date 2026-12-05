@@ -2,10 +2,12 @@
 //!
 //! A provider is a `ProviderSpec` parsed from `providers.json`: endpoint,
 //! capability flags, field paths and a cover template. Adding one is editing
-//! data, not adding a match arm. The JSON-path subset is deliberately small —
-//! `.` for objects, `.N` for arrays — because that is all the provider APIs
-//! need and a template language here would be a second, weaker one.
+//! data, not adding a match arm. JSON paths use `.` for objects and `.N` for
+//! arrays; XML paths name elements by local name (`dc:title`), because SRU
+//! providers speak Dublin Core. A template language here would be a second,
+//! weaker one.
 
+use roxmltree::{Document, Node};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Mutex;
@@ -53,6 +55,9 @@ pub struct ProviderSpec {
     pub enabled: bool,
     #[serde(default)]
     pub reason: Option<String>,
+    /// Wire format of the response: `json` (default) or `xml` (SRU/Dublin Core).
+    #[serde(default = "default_format")]
+    pub format: String,
     #[serde(default)]
     pub search_url: Option<String>,
     /// HTTP method for the request. GraphQL providers use POST.
@@ -82,6 +87,10 @@ fn default_limit() -> usize {
 
 fn default_method() -> String {
     "GET".into()
+}
+
+fn default_format() -> String {
+    "json".into()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -190,10 +199,10 @@ impl Registry {
                 .call()
                 .map_err(|e| MetadataError::Http(e.to_string()))?,
         };
-        let body: serde_json::Value = response
-            .into_json()
+        let body = response
+            .into_string()
             .map_err(|e| MetadataError::Response(e.to_string()))?;
-        let suggestions = parse_response(spec, &body)?;
+        let suggestions = parse_body(spec, &body)?;
         Ok(suggestions.into_iter().take(spec.limit).collect())
     }
 
@@ -251,6 +260,172 @@ fn render_body(template: &str, query: &str, key: &str, limit: usize) -> String {
         .replace("{query}", &json_escape(query.trim()))
         .replace("{key}", &json_escape(key))
         .replace("{limit}", &limit.to_string())
+}
+
+/// Dispatch on the provider's wire format.
+pub fn parse_body(spec: &ProviderSpec, body: &str) -> Result<Vec<Suggestion>, MetadataError> {
+    if spec.format.eq_ignore_ascii_case("xml") {
+        parse_xml_response(spec, body)
+    } else {
+        let value: serde_json::Value =
+            serde_json::from_str(body).map_err(|e| MetadataError::Response(e.to_string()))?;
+        parse_response(spec, &value)
+    }
+}
+
+fn parse_xml_response(spec: &ProviderSpec, body: &str) -> Result<Vec<Suggestion>, MetadataError> {
+    let fields = spec
+        .fields
+        .as_ref()
+        .ok_or_else(|| MetadataError::Response("no field mapping".into()))?;
+    let document =
+        Document::parse(body).map_err(|e| MetadataError::Response(format!("xml: {e}")))?;
+    let item_name = local_name(&fields.items);
+    let mut out = Vec::new();
+    for record in document
+        .descendants()
+        .filter(|node| node.is_element() && node.tag_name().name() == item_name)
+    {
+        let Some(raw_title) = xml_first(record, &fields.title) else {
+            continue;
+        };
+        let authors: Vec<String> = fields
+            .authors
+            .as_deref()
+            .map(|path| {
+                xml_values(record, path)
+                    .into_iter()
+                    .map(|author| clean_author(&author))
+                    .filter(|author| !author.is_empty())
+                    .collect()
+            })
+            .unwrap_or_default();
+        let title = clean_title(&raw_title, &authors);
+        if title.is_empty() {
+            continue;
+        }
+        let year = fields
+            .year
+            .as_deref()
+            .and_then(|path| xml_first(record, path))
+            .and_then(|text| first_year(&text));
+        let isbn = fields.isbn.as_deref().and_then(|path| {
+            let candidates: Vec<String> = xml_values(record, path)
+                .into_iter()
+                .filter_map(|value| normalise_isbn(&value))
+                .collect();
+            candidates
+                .iter()
+                .find(|isbn| {
+                    isbn.len() == 13 && (isbn.starts_with("978") || isbn.starts_with("979"))
+                })
+                .or_else(|| candidates.first())
+                .cloned()
+        });
+        let language = fields
+            .language
+            .as_deref()
+            .and_then(|path| xml_first(record, path));
+        let subjects = fields
+            .subjects
+            .as_deref()
+            .map(|path| xml_values(record, path))
+            .unwrap_or_default();
+        let id = fields
+            .id
+            .as_deref()
+            .and_then(|path| xml_first(record, path));
+        let cover_url = match (&spec.cover_template, fields.cover_key.as_deref()) {
+            (Some(template), Some(key)) => {
+                xml_first(record, key).map(|value| template.replace("{value}", &value))
+            }
+            _ => None,
+        };
+        out.push(Suggestion {
+            provider: spec.id.clone(),
+            id,
+            title,
+            authors,
+            year,
+            isbn,
+            language,
+            subjects,
+            cover_url,
+        });
+    }
+    Ok(out)
+}
+
+fn local_name(path: &str) -> &str {
+    path.rsplit(':').next().unwrap_or(path)
+}
+
+fn xml_values(node: Node<'_, '_>, path: &str) -> Vec<String> {
+    let name = local_name(path);
+    node.descendants()
+        .filter(|child| child.is_element() && child.tag_name().name() == name)
+        .filter_map(|child| child.text())
+        .map(str::trim)
+        .filter(|text| !text.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+fn xml_first(node: Node<'_, '_>, path: &str) -> Option<String> {
+    xml_values(node, path).into_iter().next()
+}
+
+fn clean_author(author: &str) -> String {
+    author
+        .split(" [")
+        .next()
+        .unwrap_or(author)
+        .split(" (")
+        .next()
+        .unwrap_or(author)
+        .trim()
+        .to_string()
+}
+
+fn clean_title(title: &str, authors: &[String]) -> String {
+    let title = title.trim();
+    if authors.is_empty() {
+        return title.to_string();
+    }
+    match title.rfind(" / ") {
+        Some(index) if index > 0 => title[..index].trim().to_string(),
+        _ => title.to_string(),
+    }
+}
+
+fn first_year(text: &str) -> Option<i32> {
+    text.split(|c: char| !c.is_ascii_digit())
+        .filter(|part| part.len() == 4)
+        .find_map(|part| part.parse::<i32>().ok())
+        .filter(|year| (1000..=2999).contains(year))
+}
+
+fn normalise_isbn(raw: &str) -> Option<String> {
+    let mut text = raw.trim();
+    let lower = text.to_ascii_lowercase();
+    for prefix in ["urn:isbn:", "isbn:", "isbn "] {
+        if lower.starts_with(prefix) {
+            text = &text[prefix.len()..];
+            break;
+        }
+    }
+    let token = text.split_whitespace().next()?;
+    let cleaned: String = token
+        .chars()
+        .filter(|c| c.is_ascii_digit() || *c == 'X' || *c == 'x')
+        .map(|c| c.to_ascii_uppercase())
+        .collect();
+    let valid_length = cleaned.len() == 13 || cleaned.len() == 10;
+    if valid_length && cleaned.chars().any(|c| c.is_ascii_digit()) {
+        Some(cleaned)
+    } else {
+        None
+    }
 }
 
 /// Read a dot path out of a JSON value. An array reached by the path is
@@ -410,7 +585,7 @@ mod tests {
             .filter(|spec| !spec.enabled)
             .map(|spec| spec.id.as_str())
             .collect();
-        assert_eq!(disabled, vec!["dnb", "k10plus"]);
+        assert_eq!(disabled, Vec::<&str>::new());
         for spec in registry.specs() {
             if !spec.enabled {
                 assert!(spec.reason.is_some(), "{} needs a reason", spec.id);
@@ -527,8 +702,18 @@ mod tests {
 
     #[test]
     fn asking_a_disabled_provider_says_why() {
-        let registry = registry();
-        let error = registry.search("dnb", "test", None).unwrap_err();
+        let spec = serde_json::json!([{
+            "id": "fixture-off",
+            "name": "Fixture Off",
+            "requiresKey": false,
+            "capabilities": {"covers": false, "subjects": false, "language": false, "freeText": true},
+            "enabled": false,
+            "reason": "fixture serves SRU/XML",
+            "searchUrl": "https://example.test/",
+            "fields": {"items": "records", "title": "title"}
+        }]);
+        let registry = Registry::from_json(&serde_json::to_string(&spec).unwrap()).unwrap();
+        let error = registry.search("fixture-off", "test", None).unwrap_err();
         assert!(matches!(error, MetadataError::Disabled(_, _)));
         assert!(error.to_string().contains("SRU"));
     }
@@ -644,5 +829,84 @@ mod tests {
     fn query_encoding_handles_spaces_and_unicode() {
         assert_eq!(render("q={query}", "a b", "", 5), "q=a+b");
         assert_eq!(render("q={query}", "é", "", 5), "q=%C3%A9");
+    }
+
+    #[test]
+    fn an_xml_provider_parses_dublin_core_records() {
+        let spec = serde_json::json!([{
+            "id": "fixture-xml",
+            "name": "Fixture XML",
+            "requiresKey": false,
+            "capabilities": {"covers": false, "subjects": true, "language": true, "freeText": true},
+            "enabled": true,
+            "format": "xml",
+            "searchUrl": "https://example.test/?q={query}",
+            "fields": {
+                "items": "record",
+                "title": "dc:title",
+                "authors": "dc:creator",
+                "year": "dc:date",
+                "isbn": "dc:identifier",
+                "language": "dc:language",
+                "subjects": "dc:subject"
+            }
+        }]);
+        let registry = Registry::from_json(&serde_json::to_string(&spec).unwrap()).unwrap();
+        let body = r#"<?xml version="1.0"?>
+<searchRetrieveResponse xmlns="http://www.loc.gov/zing/srw/"><records><record><recordData>
+<dc xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <dc:title>Dune / Frank Herbert</dc:title>
+  <dc:creator>Herbert, Frank [Verfasser]</dc:creator>
+  <dc:date>1965</dc:date>
+  <dc:language>eng</dc:language>
+  <dc:identifier>978-0-441-01359-3 : EUR 9.99</dc:identifier>
+  <dc:identifier>0-441-01359-3</dc:identifier>
+  <dc:subject>Science fiction</dc:subject>
+</dc></recordData></record></records></searchRetrieveResponse>"#;
+        let suggestions = parse_body(registry.spec("fixture-xml").unwrap(), body).unwrap();
+        assert_eq!(suggestions.len(), 1);
+        let suggestion = &suggestions[0];
+        assert_eq!(suggestion.title, "Dune");
+        assert_eq!(suggestion.authors, vec!["Herbert, Frank"]);
+        assert_eq!(suggestion.year, Some(1965));
+        assert_eq!(suggestion.isbn.as_deref(), Some("9780441013593"));
+        assert_eq!(suggestion.language.as_deref(), Some("eng"));
+        assert_eq!(suggestion.subjects, vec!["Science fiction"]);
+    }
+
+    #[test]
+    #[ignore = "network: run explicitly to check the live SRU providers"]
+    fn live_sru_providers_return_suggestions() {
+        let registry = registry();
+        for provider in ["dnb", "k10plus"] {
+            let suggestions = registry.search(provider, "dune", None).unwrap();
+            assert!(!suggestions.is_empty(), "{provider} returned nothing");
+            println!(
+                "{provider}: {} suggestions, first: {}",
+                suggestions.len(),
+                suggestions[0].title
+            );
+        }
+    }
+
+    #[test]
+    fn the_sru_providers_are_enabled_with_xml_paths() {
+        let registry = registry();
+        let dnb = registry.spec("dnb").unwrap();
+        assert!(dnb.enabled);
+        assert_eq!(dnb.format, "xml");
+        assert!(dnb
+            .search_url
+            .as_deref()
+            .unwrap()
+            .contains("recordSchema=oai_dc"));
+        let k10plus = registry.spec("k10plus").unwrap();
+        assert!(k10plus.enabled);
+        assert_eq!(k10plus.format, "xml");
+        assert!(k10plus
+            .search_url
+            .as_deref()
+            .unwrap()
+            .contains("recordSchema=dc"));
     }
 }

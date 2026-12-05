@@ -991,7 +991,7 @@ fn custom_columns_cover_every_non_composite_datatype() {
 }
 
 #[test]
-fn metadata_providers_are_listed_as_data_and_disabled_ones_explain_themselves() {
+fn metadata_providers_are_listed_as_data() {
     let kernel = kernel_with_library();
     let commands = kernel
         .require_service::<CommandRegistry>("commands")
@@ -1018,18 +1018,22 @@ fn metadata_providers_are_listed_as_data_and_disabled_ones_explain_themselves() 
         .iter()
         .find(|p| p["id"] == "dnb")
         .expect("dnb entry");
-    assert_eq!(dnb["enabled"], json!(false));
-    assert!(dnb["reason"].as_str().unwrap().contains("SRU"));
+    assert_eq!(dnb["enabled"], json!(true));
+    assert_eq!(dnb["format"], json!("xml"));
+    assert!(dnb.get("reason").is_none_or(|reason| reason.is_null()));
 
     let refused = commands.invoke(
         "metadata.search",
-        json!({"provider": "dnb", "query": "calibre"}),
+        json!({"provider": "hardcover", "query": "dune"}),
     );
     assert!(
         matches!(refused, Err(CommandError::Handler(_))),
         "refused: {refused:?}"
     );
-    assert!(refused.unwrap_err().to_string().contains("SRU"));
+    assert!(refused
+        .unwrap_err()
+        .to_string()
+        .contains("needs an API key"));
 }
 
 #[test]

@@ -5,7 +5,8 @@ plugin kernel and the `lorebook.library` / `lorebook.scan` plugins are loaded by
 the Tauri shell. R1 is active: read-only libraries, busy-timeout handling,
 embedded metadata/cover extraction, the book editor, bulk edit, trash, merge, custom columns and the metadata
 provider registry are done; recent libraries, a real Calibre v27→v28 migration gate and the 10k
-performance baseline exist, and CI covers the three desktop platforms. Two providers still need SRU/XML adapters. This
+performance baseline exist, and CI covers the three desktop platforms. All six
+metadata providers are enabled. This
 file owns product direction and stage order. `SPECIFICATION.md` owns the data
 model and the Calibre compatibility contract; `PLAN.md` owns the per-milestone
 implementation detail. Where this roadmap and the spec disagree, this file
@@ -277,17 +278,18 @@ manager plus typed per-book value editing. **Proof:** library plugin 15 tests;
 full suite 178; `calibredb show_metadata` reads `Arc: Saga [2]`, `Mood: calm`,
 `Score: 4`. Mutation: allowing composite fails the refusal test, then restored.
 
-**R1.6 — Metadata providers. PARTIAL 2026-12-05.** Providers are JSON data
-(`ProviderSpec`: capability flags, endpoint, cover template, field paths,
-interval), parsed by `lorebook-metadata`. A generic JSON adapter drives Open
-Library, Google Books (key), LOC and Hardcover (GraphQL POST, key); DNB/K10plus
-are registered disabled with the real SRU/XML reason. `metadata.providers` and
-`metadata.search` are commands; search has a per-provider interval and a
-five-minute cache; the UI pre-fills the edit form from a suggestion and can
-apply fields one at a time. **Proof:** metadata 10 tests; live Open Library
-"dune" search; full suite 268. Mutation: forcing GET on the GraphQL provider
-fails its transport test, then restored. **Still open:** XML adapters for
-DNB/K10plus.
+**R1.6 — Metadata providers. DONE 2026-12-05.** Providers are JSON data
+(`ProviderSpec`: capability flags, endpoint, format, method/body/headers, cover
+template, field paths, interval), parsed by `lorebook-metadata`. A generic JSON
+adapter drives Open Library, Google Books (key) and LOC; a GraphQL POST
+transport drives Hardcover (key); a Dublin Core XML adapter drives DNB and
+K10plus SRU. All six are enabled. `metadata.providers` and `metadata.search`
+are commands; search has a per-provider interval and a five-minute cache; the
+UI pre-fills the edit form from a suggestion and can apply fields one at a time.
+**Proof:** metadata 12 tests; live "dune" searches against Open Library, DNB and
+K10plus; full suite 270. Mutation: forcing GET on the GraphQL provider fails its
+transport test, and routing XML through JSON fails the Dublin Core test, both
+restored.
 
 **R1.7 — Library modes and schema harness. DONE 2026-12-05.** Recent
 libraries persist in `recent.json` (deduplicated, 20 entries, override for
