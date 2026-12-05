@@ -44,6 +44,42 @@ test("a complete release manifest is accepted", () => {
   assert.deepEqual(errors(), []);
 });
 
+test("GitHub API asset URLs resolve through the release asset list", () => {
+  const apiAssets = assets.map((asset, index) => ({
+    ...asset,
+    apiUrl: `https://api.github.com/repos/8ullyMaguire/lorebook/releases/assets/${1000 + index}`,
+  }));
+  const byName = new Map(apiAssets.map((asset) => [asset.name, asset.apiUrl]));
+  const apiManifest = {
+    ...manifest,
+    platforms: Object.fromEntries(
+      Object.entries(manifest.platforms).map(([platform, entry]) => [
+        platform,
+        { ...entry, url: byName.get(entry.url.split("/").at(-1)) },
+      ]),
+    ),
+  };
+  assert.deepEqual(errors({ manifest: apiManifest, assets: apiAssets }), []);
+});
+
+test("an API asset URL that is not in the release is refused", () => {
+  const apiAssets = assets.map((asset, index) => ({
+    ...asset,
+    apiUrl: `https://api.github.com/repos/8ullyMaguire/lorebook/releases/assets/${1000 + index}`,
+  }));
+  const apiManifest = {
+    ...manifest,
+    platforms: {
+      ...manifest.platforms,
+      "linux-x86_64": {
+        ...manifest.platforms["linux-x86_64"],
+        url: "https://api.github.com/repos/8ullyMaguire/lorebook/releases/assets/9999",
+      },
+    },
+  };
+  assert.match(errors({ manifest: apiManifest, assets: apiAssets }).join("\n"), /API asset is not in the release/);
+});
+
 test("a required platform cannot be omitted", () => {
   const platforms = { ...manifest.platforms };
   delete platforms["linux-x86_64"];

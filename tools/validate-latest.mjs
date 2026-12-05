@@ -24,7 +24,7 @@ function oneTrailingNewline(value) {
   return value;
 }
 
-function assetName(url, errors, platform, tag) {
+function assetName(url, errors, platform, tag, byApiUrl) {
   let parsed;
   try {
     parsed = new URL(url);
@@ -36,6 +36,16 @@ function assetName(url, errors, platform, tag) {
     errors.push(`${platform}: url is not https: ${url}`);
   }
   const parts = parsed.pathname.split("/").filter(Boolean);
+  if (parsed.hostname === "api.github.com") {
+    const marker = parts.lastIndexOf("assets");
+    const id = marker >= 0 ? parts[marker + 1] : undefined;
+    const asset = id ? byApiUrl.get(id) : undefined;
+    if (!asset) {
+      errors.push(`${platform}: API asset is not in the release: ${url}`);
+      return null;
+    }
+    return asset.name;
+  }
   const marker = parts.indexOf("download");
   if (marker < 0 || !parts[marker + 1] || !parts[marker + 2]) {
     errors.push(`${platform}: url is not a GitHub release download: ${url}`);
@@ -54,6 +64,7 @@ export function validateManifest(manifest, assets, options = {}) {
   const signatures = options.signatures ?? {};
   const list = assetList(assets);
   const byName = new Map();
+  const byApiUrl = new Map();
   const referenced = new Set();
 
   for (const asset of list) {
@@ -62,6 +73,10 @@ export function validateManifest(manifest, assets, options = {}) {
       continue;
     }
     if (byName.has(asset.name)) errors.push(`duplicate asset: ${asset.name}`);
+    if (typeof asset.apiUrl === "string") {
+      const id = asset.apiUrl.split("/").filter(Boolean).at(-1);
+      if (id) byApiUrl.set(id, asset);
+    }
     if (asset.name.endsWith(".sig") && Number(asset.size) <= 0) {
       errors.push(`signature asset is empty: ${asset.name}`);
     }
@@ -96,7 +111,7 @@ export function validateManifest(manifest, assets, options = {}) {
     if (typeof entry.signature !== "string" || entry.signature.length === 0) {
       errors.push(`${platform}: signature is missing`);
     }
-    const name = assetName(entry.url, errors, platform, tag);
+    const name = assetName(entry.url, errors, platform, tag, byApiUrl);
     if (!name) continue;
     if (referenced.has(name)) {
       errors.push(`${platform}: referenced asset is used by more than one platform: ${name}`);
