@@ -2339,6 +2339,7 @@ dependencies = [
  "anyhow",
  "lorebook-core",
  "lorebook-template",
+ "roxmltree",
  "rusqlite",
  "serde",
  "serde_json",

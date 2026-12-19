@@ -1,0 +1,26 @@
+<?xml version='1.0' encoding='utf-8'?>
+<package xmlns="http://www.idpf.org/2007/opf" unique-identifier="uuid_id" version="2.0">
+    <metadata xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:opf="http://www.idpf.org/2007/opf">
+        <dc:identifier opf:scheme="calibre" id="calibre_id">1</dc:identifier>
+        <dc:identifier opf:scheme="uuid" id="uuid_id">57565b11-de46-45e3-9b8a-da86484774d2</dc:identifier>
+        <dc:title>The Long Way</dc:title>
+        <dc:creator opf:file-as="Example, Ann &amp; Other, Bob" opf:role="aut">Ann Example</dc:creator>
+        <dc:creator opf:file-as="Example, Ann &amp; Other, Bob" opf:role="aut">Bob Other</dc:creator>
+        <dc:contributor opf:file-as="calibre" opf:role="bkp">calibre (9.20.0) [https://calibre-ebook.com]</dc:contributor>
+        <dc:date>0101-01-01T00:00:00+00:00</dc:date>
+        <dc:description>&lt;p&gt;A real Calibre comment.&lt;/p&gt;</dc:description>
+        <dc:publisher>Pub House</dc:publisher>
+        <dc:identifier opf:scheme="ISBN">9781234567890</dc:identifier>
+        <dc:identifier opf:scheme="AMAZON">B00TEST</dc:identifier>
+        <dc:language>en</dc:language>
+        <dc:subject>sci-fi</dc:subject>
+        <dc:subject>space opera</dc:subject>
+        <meta name="calibre:series" content="Voyages"/>
+        <meta name="calibre:series_index" content="2"/>
+        <meta name="calibre:timestamp" content="2026-12-19T19:21:00+00:00"/>
+        <meta name="calibre:title_sort" content="Long Way, The"/>
+    </metadata>
+    <guide>
+        <reference type="cover" title="Cover" href="cover.jpg"/>
+    </guide>
+</package>

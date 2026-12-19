@@ -34,7 +34,9 @@ fn usage() -> &'static str {
        scan <dir> [--recursive] [--json]     report what a scan would add\n\
        import <dir> [--recursive] [--mode managed|reference|symlink]\n\
        export [--out FILE] [--json]          metadata as JSON (stdout or file)\n\
+       export-opf --out DIR                   one metadata.opf per book, Calibre's own format\n\
        apply-metadata FILE                   update books from an export file\n\
+       apply-opf DIR                         apply DIR/<id>/metadata.opf back to its book\n\
        serve --addr IP:PORT --device name:key\n\
                                             read-only OPDS server, one key per device\n"
 }
@@ -240,6 +242,68 @@ fn run(args: Vec<String>) -> Result<(), String> {
                 }
                 None => println!("{json}"),
             }
+        }
+        "export-opf" => {
+            let dir = flag_value(&flags, "--out").ok_or("export-opf needs --out DIR")?;
+            let dir = Path::new(dir);
+            let mut exported = 0;
+            for book in lorebook_calibre::list_books(library.conn()).map_err(|e| e.to_string())? {
+                let metadata = get_book_metadata(library.conn(), book.id)
+                    .map_err(|e| e.to_string())?
+                    .ok_or_else(|| format!("book {} vanished", book.id))?;
+                let target = dir.join(book.id.to_string());
+                std::fs::create_dir_all(&target)
+                    .map_err(|e| format!("create {}: {e}", target.display()))?;
+                let file = target.join("metadata.opf");
+                std::fs::write(&file, lorebook_calibre::to_opf(&book, &metadata))
+                    .map_err(|e| format!("write {}: {e}", file.display()))?;
+                exported += 1;
+            }
+            println!("exported {exported} books to {}", dir.display());
+        }
+        "apply-opf" => {
+            let dir = rest.first().ok_or("apply-opf needs a directory")?;
+            let dir = Path::new(dir);
+            let mut entries: Vec<PathBuf> = std::fs::read_dir(dir)
+                .map_err(|e| format!("read {dir:?}: {e}"))?
+                .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+                .filter(|path| path.join("metadata.opf").is_file())
+                .collect();
+            entries.sort();
+            let mut updated = 0;
+            for entry in entries {
+                let file = entry.join("metadata.opf");
+                let xml = std::fs::read_to_string(&file)
+                    .map_err(|e| format!("read {}: {e}", file.display()))?;
+                let doc = lorebook_calibre::from_opf(&xml)
+                    .map_err(|e| format!("{}: {e}", file.display()))?;
+                let by_uuid = match doc.uuid.as_deref() {
+                    Some(uuid) => lorebook_calibre::find_by_uuid(library.conn(), uuid)
+                        .map_err(|e| e.to_string())?,
+                    None => None,
+                };
+                let by_folder = entry
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .and_then(|name| name.parse::<i64>().ok())
+                    .filter(|id| {
+                        lorebook_calibre::get_book(library.conn(), *id)
+                            .ok()
+                            .flatten()
+                            .is_some()
+                    });
+                let id = by_uuid.or(by_folder).ok_or_else(|| {
+                    format!(
+                        "{}: no book with uuid {} and no folder-named book in the library",
+                        file.display(),
+                        doc.uuid.as_deref().unwrap_or("-")
+                    )
+                })?;
+                lorebook_calibre::apply_opf(library.conn(), id, &doc)
+                    .map_err(|e| format!("book {id}: {e}"))?;
+                updated += 1;
+            }
+            println!("updated {updated} books");
         }
         other => return Err(format!("unknown command {other:?}\n{}", usage())),
     }

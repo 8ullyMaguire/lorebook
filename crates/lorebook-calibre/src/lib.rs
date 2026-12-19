@@ -34,11 +34,13 @@ pub mod additive;
 pub mod error;
 pub mod fts;
 pub mod functions;
+pub mod opf;
 pub mod search;
 
 pub use additive::{apply as migrate, is_applied};
 pub use error::{CalibreError, Result};
 pub use fts::{FtsHit, FtsPage, FtsStatus};
+pub use opf::{apply_opf, find_by_uuid, from_opf, to_opf, OpfBook};
 pub use search::{
     delete_saved_search, facet_counts, list_saved_searches, save_search, search_books,
     virtual_libraries, FacetCount, SavedSearch, SearchPage, VirtualLibrary,
@@ -3587,6 +3589,14 @@ pub fn parse_calibre_time(s: Option<&str>) -> Option<SystemTime> {
     // "YYYY-MM-DD HH:MM:SS[.fff][+ZZ:ZZ]" — lexically comparable, so the
     // common case is a string compare against the epoch rather than a parse.
     let (date_part, time_part) = s.split_once(' ').unwrap_or((s, "00:00:00"));
+    // Calibre writes its own columns with an offset ("…:24.558228+00:00").
+    // The offset is not part of the seconds: without this the fraction failed
+    // to parse and every timestamp lost its seconds.
+    let time_part = time_part
+        .trim_end_matches('Z')
+        .split(['+', '-'])
+        .next()
+        .unwrap_or(time_part);
     let mut d = date_part.split('-');
     let y: i64 = d.next()?.parse().ok()?;
     let m: i64 = d.next()?.parse().ok()?;
