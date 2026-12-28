@@ -568,6 +568,12 @@ fn apply_metadata(
     }
 
     for (scheme, value) in &embedded.identifiers {
+        // Calibre keys identifiers on (book, type) and refuses an empty scheme
+        // or value. Metadata from the wild carries both; skip rather than fail
+        // the whole file after its book row already exists.
+        if scheme.trim().is_empty() || value.trim().is_empty() {
+            continue;
+        }
         lorebook_calibre::add_identifier(conn, book, scheme, value)
             .map_err(|e| ScanError::Sql(e.to_string()))?;
     }
@@ -948,17 +954,36 @@ pub fn import_source(
     library_dir: &Path,
     mode: ImportMode,
 ) -> Result<ImportOutcome> {
-    let (book, src, format, title): (i64, String, String, String) = conn
+    let (book, src, format, title, existing_kind): (i64, String, String, String, String) = conn
         .query_row(
-            "SELECT s.book, s.path, s.format, b.title
+            "SELECT s.book, s.path, s.format, b.title, s.kind
              FROM book_sources s JOIN books b ON b.id = s.book
              WHERE s.id = ?1",
             params![source_id],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
         )
         .map_err(|e| ScanError::Sql(format!("source {source_id}: {e}")))?;
 
     let src = PathBuf::from(&src);
+    if mode != ImportMode::Reference && existing_kind == "symlink" && src.starts_with(library_dir)
+    {
+        // Already imported in place. Re-running the import must leave the link
+        // alone: recreating it would fail with EEXIST and the fallback would
+        // turn the symlink into a full copy of the book.
+        return Ok(ImportOutcome {
+            book,
+            source: source_id,
+            kind: ImportMode::Symlink.as_str().to_string(),
+            path: src,
+            book_path: conn
+                .query_row("SELECT path FROM books WHERE id = ?1", params![book], |r| {
+                    r.get(0)
+                })
+                .optional()
+                .map_err(|e| ScanError::Sql(e.to_string()))?,
+            warnings: Vec::new(),
+        });
+    }
     if mode == ImportMode::Reference || !src.exists() {
         // A reference import is metadata-only; a missing source is reported
         // rather than silently copied from a path that no longer exists.
@@ -1007,8 +1032,20 @@ pub fn import_source(
         .and_then(|e| e.to_str())
         .map(str::to_lowercase)
         .unwrap_or_else(|| format.to_lowercase());
-    let filename = format!("{title} - {author}.{extension}");
-    let book_path = format!("{author}/{title} ({book})");
+    // Calibre lays a format out as "<title> - <author>.<ext>". A real-world
+    // title can exceed NAME_MAX (255 bytes), which the filesystem refuses with
+    // ENAMETOOLONG and which would otherwise abort the whole import run at
+    // that book. Fit the pieces into one path component each instead,
+    // reserving room for the ".tmp" suffix copy_atomically appends.
+    let author_name = truncate_utf8(&author, 100);
+    let budget = 255usize
+        .saturating_sub(4 + extension.len() + 1 + " - ".len() + author_name.len())
+        .max(1);
+    let title_name = truncate_utf8(&title, budget);
+    let filename = format!("{title_name} - {author_name}.{extension}");
+    let dir_author = truncate_utf8(&author, 200);
+    let dir_title = truncate_utf8(&title, 220);
+    let book_path = format!("{dir_author}/{dir_title} ({book})");
     let book_dir = library_dir.join(&book_path);
     let dest = book_dir.join(&filename);
 
@@ -1178,6 +1215,24 @@ fn sanitize_component(value: &str) -> String {
         "Unknown".to_string()
     } else {
         trimmed.to_string()
+    }
+}
+
+/// Shortens a path component to at most `max_bytes`, cutting on a character
+/// boundary and never leaving trailing spaces or dots (Windows refuses both).
+fn truncate_utf8(value: &str, max_bytes: usize) -> String {
+    if value.len() <= max_bytes {
+        return value.to_string();
+    }
+    let mut end = max_bytes;
+    while end > 0 && !value.is_char_boundary(end) {
+        end -= 1;
+    }
+    let cut = value[..end].trim_end().trim_end_matches('.');
+    if cut.is_empty() {
+        "Unknown".to_string()
+    } else {
+        cut.to_string()
     }
 }
 /// Adopts an already-scanned reference as a managed file: copies it into the

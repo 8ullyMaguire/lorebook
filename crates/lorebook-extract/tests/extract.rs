@@ -160,6 +160,37 @@ fn epub_metadata_and_cover_are_extracted() {
 }
 
 #[test]
+fn empty_identifier_scheme_or_value_is_skipped() {
+    let fx = Fixture::new("empty-identifier");
+    let opf = opf().replace(
+        r#"<dc:identifier opf:scheme="ISBN">9780000000001</dc:identifier>"#,
+        r#"<dc:identifier opf:scheme="">9780000000001</dc:identifier>
+    <dc:identifier opf:scheme="   ">9780000000003</dc:identifier>
+    <dc:identifier opf:scheme="ISBN">9780000000002</dc:identifier>
+    <dc:identifier opf:scheme="uuid">   </dc:identifier>
+    <dc:identifier opf:scheme="uuid"></dc:identifier>"#,
+    );
+    let path = fx.zip(
+        "book.epub",
+        &[
+            ("mimetype", b"application/epub+zip"),
+            ("META-INF/container.xml", CONTAINER.as_bytes()),
+            ("OEBPS/content.opf", opf.as_bytes()),
+        ],
+    );
+
+    let found = extract(&path).expect("extract epub");
+    for (scheme, value) in &found.metadata.identifiers {
+        assert!(!scheme.trim().is_empty(), "empty scheme kept: {scheme:?}");
+        assert!(!value.trim().is_empty(), "empty value kept: {value:?}");
+    }
+    assert!(found
+        .metadata
+        .identifiers
+        .contains(&("isbn".to_string(), "9780000000002".to_string())));
+}
+
+#[test]
 fn epub3_series_is_a_fallback_when_calibre_meta_is_absent() {
     let fx = Fixture::new("epub3-series");
     let opf = opf()

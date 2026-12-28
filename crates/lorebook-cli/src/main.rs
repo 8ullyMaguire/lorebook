@@ -31,8 +31,9 @@ fn usage() -> &'static str {
      \n\
      commands:\n\
        query <search> [--limit N] [--json]   search with Calibre syntax\n\
-       scan <dir> [--recursive] [--json]     report what a scan would add\n\
-       import <dir> [--recursive] [--mode managed|reference|symlink]\n\
+       scan <dir> [--recursive] [--json] [--formats epub,pdf,...]\n\
+                                            report what a scan would add\n\
+       import <dir> [--recursive] [--mode managed|reference|symlink] [--formats ...]\n\
        export [--out FILE] [--json]          metadata as JSON (stdout or file)\n\
        export-opf --out DIR                   one metadata.opf per book, Calibre's own format\n\
        apply-metadata FILE                   update books from an export file\n\
@@ -53,7 +54,9 @@ fn run(args: Vec<String>) -> Result<(), String> {
                 at += 1;
                 library = Some(PathBuf::from(args.get(at).ok_or("--library needs a path")?));
             }
-            "--limit" | "--mode" | "--out" | "--addr" | "--device" if at + 1 < args.len() => {
+            "--limit" | "--mode" | "--out" | "--addr" | "--device" | "--formats"
+                if at + 1 < args.len() =>
+            {
                 flags.push(format!("{arg}={}", args[at + 1]));
                 at += 1;
             }
@@ -320,7 +323,15 @@ fn run_scan(
         path: dir.to_path_buf(),
         recursive: flags.iter().any(|f| f == "--recursive"),
     };
-    scan(library.conn(), &root, &ScanOptions::default()).map_err(|e| e.to_string())
+    let mut opts = ScanOptions::default();
+    if let Some(formats) = flag_value(flags, "--formats") {
+        opts.formats = formats
+            .split(',')
+            .map(|f| f.trim().trim_start_matches('.').to_lowercase())
+            .filter(|f| !f.is_empty())
+            .collect();
+    }
+    scan(library.conn(), &root, &opts).map_err(|e| e.to_string())
 }
 
 /// `--flag value`, also accepting `--flag=value`.

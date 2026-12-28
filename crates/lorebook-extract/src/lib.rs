@@ -691,17 +691,28 @@ fn extract_epub(path: &Path) -> Result<Extraction, ExtractError> {
                 "description" if meta.description.is_none() => meta.description = text_of(node),
                 "identifier" => {
                     if let Some(value) = text_of(node) {
+                        let value = value.trim();
+                        if value.is_empty() {
+                            continue;
+                        }
+                        // An `opf:scheme=""` attribute is common in the wild;
+                        // treating the empty string as a scheme would produce an
+                        // identifier Calibre's (book, type) key cannot store.
                         let scheme = node
                             .attributes()
                             .find(|a| a.name() == "scheme")
-                            .map(|a| a.value().to_string())
+                            .map(|a| a.value().trim().to_string())
+                            .filter(|s| !s.is_empty())
                             .or_else(|| value.strip_prefix("urn:isbn:").map(|_| "isbn".to_string()))
                             .unwrap_or_else(|| "uuid".to_string());
                         let value = value
                             .strip_prefix("urn:isbn:")
-                            .unwrap_or(&value)
+                            .unwrap_or(value)
+                            .trim()
                             .to_string();
-                        meta.identifiers.push((scheme.to_lowercase(), value));
+                        if !value.is_empty() {
+                            meta.identifiers.push((scheme.to_lowercase(), value));
+                        }
                     }
                 }
                 _ => {}

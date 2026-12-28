@@ -763,6 +763,47 @@ fn a_symlink_import_puts_a_link_where_calibre_expects_a_file() {
     );
 }
 
+#[cfg(unix)]
+#[test]
+fn a_second_symlink_import_keeps_the_link() {
+    let fx = Fixture::new("import-symlink-twice");
+    let (conn, source) = seed_one(&fx);
+    import_source(&conn, source, &fx.root, ImportMode::Symlink).expect("first import");
+    let again = import_source(&conn, source, &fx.root, ImportMode::Symlink).expect("second import");
+    assert_eq!(again.kind, "symlink");
+    let meta = fs::symlink_metadata(&again.path).expect("link exists");
+    assert!(
+        meta.file_type().is_symlink(),
+        "a re-import must not replace the symlink with a copy"
+    );
+}
+
+#[test]
+fn a_long_title_imports_within_filesystem_name_limits() {
+    let fx = Fixture::new("import-long-title");
+    // A source name that fits NAME_MAX (249 bytes) but whose title alone is
+    // 244 bytes: once the import appends " - Unknown.epub" the name overflows.
+    // The cut point also lands inside the two-byte 'é', so it must back off.
+    let long_title = format!("{}é{}", "A".repeat(238), "TTTT");
+    fx.file(&format!("{long_title}.epub"), b"long title book");
+    let conn = fx.library();
+    scan(&conn, &fx.scan_root(true), &ScanOptions::default()).expect("scan");
+    let source: i64 = conn
+        .query_row("SELECT id FROM book_sources", [], |r| r.get(0))
+        .expect("source");
+
+    let outcome = import_source(&conn, source, &fx.root, ImportMode::Managed)
+        .expect("a long title must not abort the import");
+    let name = outcome.path.file_name().and_then(|n| n.to_str()).unwrap();
+    assert!(name.len() <= 255, "file name is {} bytes", name.len());
+    let book_path = outcome.book_path.as_deref().unwrap();
+    for component in book_path.split('/') {
+        assert!(component.len() <= 255, "component too long: {component}");
+    }
+    assert!(outcome.path.exists());
+    assert_eq!(fs::read(&outcome.path).expect("read"), b"long title book");
+}
+
 #[test]
 fn a_hundred_unique_files_scan_without_duplicate_rows() {
     let fx = Fixture::new("hundred");
